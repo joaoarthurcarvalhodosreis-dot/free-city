@@ -9,7 +9,19 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.0 estável** (28/12/2026) — lançamento oficial do
+> **Estado:** **v1.1.0** (28/12/2026) — atualização pelo GitHub:
+> ao abrir, o jogo procura a release estável mais nova do
+> repositório público em segundo plano e oferece atualizar
+> (menu inicial > PROCURAR ATUALIZACAO p/ procurar na mão); só
+> baixa com aceite, confere tamanho+SHA-256 (digest da API),
+> Xbox instala com backup `default.xex.bak`, Android baixa o APK
+> e abre o instalador. HTTPS no Xbox via BearSSL embutido
+> (`src/bearssl/`, `src/upd_xbox.cpp`); no Android, ajudante Java
+> (`android/java/`). Sem mudança de gameplay/protocolo/save.
+> Pacote `free-city-v1.1.0-xbox.zip` + `FreeCity-1.1.0.apk`
+> (versionCode 1100). Rollback: v1.0.
+>
+> Antes, **v1.0 estável** (28/12/2026) — lançamento oficial do
 > que foi testado e aprovado na v0.9.1 (balanceamento de combate +
 > rename para Free City), sem mudança de gameplay. Novidade só no
 > Android: controles touch refeitos no estilo do controle do Xbox
@@ -30,6 +42,21 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Convenção de release (atualizador)
+
+Para o atualizador do jogo encontrar as próximas versões, cada
+release estável no GitHub deve seguir:
+
+- Tag `vX.Y.Z` (ex.: `v1.2.0`), **não** marcada como pre-release
+  (releases de arquivo histórico continuam pre-release e são
+  ignoradas pelo atualizador, que só olha `/releases/latest`).
+- Assets exatamente com estes nomes:
+  - `free-city-vX.Y.Z-xbox.zip` — dentro, `FreeCity/default.xex`
+    (o atualizador extrai esse arquivo do zip);
+  - `FreeCity-X.Y.Z.apk` — APK par, mesma assinatura.
+- Notas da release em português, curtas: são o texto que aparece
+  na tela de atualização do jogo.
+
 ## Créditos
 
 **Cidade Livre — um jogo de 1616Arth, feito com Caju.** 🍊 A logo do

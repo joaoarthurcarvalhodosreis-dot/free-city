@@ -1,4 +1,5 @@
-// Free City (antes Cidade Livre) -- Android platform layer (NativeActivity, no Java code,
+// Free City (antes Cidade Livre) -- Android platform layer (NativeActivity + ajudante Java minimo
+// p/ atualizacao pelo GitHub na v1.1.0,
 // no android_native_app_glue: the ANativeActivity callbacks, looper/input
 // queue handling and lifecycle below are implemented directly here).
 //
@@ -1109,6 +1110,121 @@ static void audio_set_paused(bool paused) {
     if (!stream) return;
     if (paused) AAudioStream_requestPause(stream);
     else AAudioStream_requestStart(stream);
+}
+
+// ------------------------------------------------- v1.1.0 atualizacao
+// Ponte JNI p/ os metodos estaticos de MainActivity.java (HTTPS +
+// download + instalador). Chamado da thread do jogo; anexa se preciso.
+struct JniScope {
+    JNIEnv *env = nullptr;
+    bool attached = false;
+    jclass cls = nullptr;
+    bool ok() const { return env && cls; }
+    ~JniScope() {
+        if (!env) return;
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (cls) env->DeleteLocalRef(cls);
+        ANativeActivity *act;
+        { std::lock_guard<std::mutex> lk(g_app.m); act = g_app.activity; }
+        if (attached && act && act->vm) act->vm->DetachCurrentThread();
+    }
+};
+static JniScope jni_scope() {
+    JniScope s;
+    ANativeActivity *act;
+    { std::lock_guard<std::mutex> lk(g_app.m); act = g_app.activity; }
+    if (!act || !act->vm || !act->clazz) return s;
+    if (act->vm->GetEnv((void **)&s.env, JNI_VERSION_1_6) != JNI_OK) {
+        if (act->vm->AttachCurrentThread(&s.env, nullptr) != JNI_OK) {
+            s.env = nullptr; return s;
+        }
+        s.attached = true;
+    }
+    s.cls = s.env->GetObjectClass(act->clazz);
+    if (s.env->ExceptionCheck()) { s.env->ExceptionClear(); s.cls = nullptr; }
+    return s;
+}
+static jmethodID jni_static(JniScope &s, const char *name, const char *sig) {
+    if (!s.ok()) return nullptr;
+    jmethodID m = s.env->GetStaticMethodID(s.cls, name, sig);
+    if (s.env->ExceptionCheck()) { s.env->ExceptionClear(); return nullptr; }
+    return m;
+}
+extern "C" int cl_upd_android_check_start(const char *url) {
+    JniScope s = jni_scope();
+    jmethodID m = jni_static(s, "startCheck", "(Ljava/lang/String;)V");
+    if (!m) return 0;
+    jstring u = s.env->NewStringUTF(url);
+    s.env->CallStaticVoidMethod(s.cls, m, u);
+    if (u) s.env->DeleteLocalRef(u);
+    return s.env->ExceptionCheck() ? 0 : 1;
+}
+extern "C" int cl_upd_android_check_state() {
+    JniScope s = jni_scope();
+    jmethodID m = jni_static(s, "getCheckState", "()I");
+    return m ? (int)s.env->CallStaticIntMethod(s.cls, m) : 3;
+}
+static int jni_string(JniScope &s, const char *name, char *buf, int cap) {
+    jmethodID m = jni_static(s, name, "()Ljava/lang/String;");
+    if (!m || cap < 2) return 0;
+    jstring str = (jstring)s.env->CallStaticObjectMethod(s.cls, m);
+    if (!str) { buf[0] = 0; return 0; }
+    const char *utf = s.env->GetStringUTFChars(str, nullptr);
+    int n = 0;
+    if (utf) {
+        n = (int)strlen(utf);
+        if (n > cap - 1) n = cap - 1;
+        memcpy(buf, utf, (size_t)n); buf[n] = 0;
+        s.env->ReleaseStringUTFChars(str, utf);
+    }
+    s.env->DeleteLocalRef(str);
+    return n;
+}
+extern "C" int cl_upd_android_check_json(char *buf, int cap) {
+    JniScope s = jni_scope();
+    return jni_string(s, "getCheckJson", buf, cap);
+}
+extern "C" int cl_upd_android_check_error(char *buf, int cap) {
+    JniScope s = jni_scope();
+    return jni_string(s, "getCheckError", buf, cap);
+}
+extern "C" int cl_upd_android_download_start(const char *url,
+                                             const char *sha256,
+                                             long long size) {
+    JniScope s = jni_scope();
+    jmethodID m = jni_static(s, "startDownload",
+                             "(Ljava/lang/String;Ljava/lang/String;J)V");
+    if (!m) return 0;
+    jstring u = s.env->NewStringUTF(url);
+    jstring h = s.env->NewStringUTF(sha256 ? sha256 : "");
+    s.env->CallStaticVoidMethod(s.cls, m, u, h, (jlong)size);
+    if (u) s.env->DeleteLocalRef(u);
+    if (h) s.env->DeleteLocalRef(h);
+    return s.env->ExceptionCheck() ? 0 : 1;
+}
+extern "C" int cl_upd_android_download_state() {
+    JniScope s = jni_scope();
+    jmethodID m = jni_static(s, "getDownloadState", "()I");
+    return m ? (int)s.env->CallStaticIntMethod(s.cls, m) : 3;
+}
+extern "C" long long cl_upd_android_download_progress() {
+    JniScope s = jni_scope();
+    jmethodID m = jni_static(s, "getDownloadProgress", "()J");
+    return m ? (long long)s.env->CallStaticLongMethod(s.cls, m) : 0;
+}
+extern "C" int cl_upd_android_download_error(char *buf, int cap) {
+    JniScope s = jni_scope();
+    return jni_string(s, "getDownloadError", buf, cap);
+}
+extern "C" void cl_upd_android_download_cancel() {
+    JniScope s = jni_scope();
+    jmethodID m = jni_static(s, "cancelDownload", "()V");
+    if (m) s.env->CallStaticVoidMethod(s.cls, m);
+}
+extern "C" int cl_upd_android_install() {
+    JniScope s = jni_scope();
+    jmethodID m = jni_static(s, "installDownloaded", "()I");
+    return m ? (int)s.env->CallStaticIntMethod(s.cls, m) : -1;
 }
 
 // ------------------------------------------------------- NativeActivity

@@ -6,15 +6,29 @@
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
+# BearSSL/miniz sao C: compila objetos C e linka no host
+mkdir -p /tmp/cidade-livre-cobj
+for f in src/miniz/miniz_tinfl.c src/bearssl/src/*/*.c; do
+    o="/tmp/cidade-livre-cobj/$(echo "$f" | tr / _).o"
+    gcc -O2 -DHOST_TEST -Isrc/bearssl/inc -Isrc/bearssl/src -c "$f" -o "$o"
+done
 g++ -std=c++17 -O2 -Wall -Wextra -DHOST_TEST -Ihost/stubs \
-    src/main.cpp src/lan_net.cpp host/stubs.cpp -o /tmp/cidade-livre-host -lm
+    -Isrc/bearssl/inc -Isrc/bearssl/src \
+    src/main.cpp src/lan_net.cpp src/upd_xbox.cpp \
+    /tmp/cidade-livre-cobj/*.o \
+    host/stubs.cpp -o /tmp/cidade-livre-host -lm -lpthread
 g++ -std=c++17 -O2 -Wall -Wextra -DHOST_TEST -Ihost/stubs \
-    host/blit-test.cpp src/lan_net.cpp host/stubs.cpp -o /tmp/cidade-livre-blit -lm
+    -Isrc/bearssl/inc -Isrc/bearssl/src \
+    host/blit-test.cpp src/lan_net.cpp src/upd_xbox.cpp \
+    /tmp/cidade-livre-cobj/*.o host/stubs.cpp \
+    -o /tmp/cidade-livre-blit -lm -lpthread
 g++ -std=c++17 -O2 -Wall -Wextra -DHOST_TEST \
     host/lan-test.cpp src/lan_net.cpp -o /tmp/cidade-livre-lan-test -lm
 g++ -std=c++17 -O2 -Wall -Wextra -DHOST_TEST -Ihost/stubs \
-    host/lan-menu-test.cpp src/lan_net.cpp host/stubs.cpp \
-    -o /tmp/cidade-livre-lan-menu -lm
+    -Isrc/bearssl/inc -Isrc/bearssl/src \
+    host/lan-menu-test.cpp src/lan_net.cpp src/upd_xbox.cpp \
+    /tmp/cidade-livre-cobj/*.o host/stubs.cpp \
+    -o /tmp/cidade-livre-lan-menu -lm -lpthread
 cd /tmp && rm -f host-save.txt host-config.txt && /tmp/cidade-livre-host
 /tmp/cidade-livre-blit
 /tmp/cidade-livre-lan-test

@@ -4,11 +4,35 @@
 # Output: build/cidade-livre/default.xex
 XEXKIT     := xexkit
 TITLE      := cidade-livre
-TITLE_SRC  := src/main.cpp src/lan_net.cpp
+# v1.1.0: BearSSL 0.6 vendorizado (subconjunto cliente TLS 1.2 do
+# atualizador; ver src/bearssl/README-FREECITY.md). --gc-sections
+# descarta o que o perfil escolhido nao referencia.
+BEARSSL_SRC := \
+    src/bearssl/src/codec/ccopy.c src/bearssl/src/codec/dec16be.c src/bearssl/src/codec/dec32be.c src/bearssl/src/codec/dec64be.c \
+    src/bearssl/src/codec/enc16be.c src/bearssl/src/codec/enc32be.c src/bearssl/src/codec/enc64be.c src/bearssl/src/ec/ec_all_m31.c \
+    src/bearssl/src/ec/ec_c25519_m31.c src/bearssl/src/ec/ec_curve25519.c src/bearssl/src/ec/ec_p256_m31.c src/bearssl/src/ec/ec_prime_i31.c \
+    src/bearssl/src/ec/ec_secp256r1.c src/bearssl/src/ec/ec_secp384r1.c src/bearssl/src/ec/ec_secp521r1.c src/bearssl/src/ec/ecdsa_atr.c \
+    src/bearssl/src/ec/ecdsa_i31_bits.c src/bearssl/src/ec/ecdsa_i31_vrfy_asn1.c src/bearssl/src/ec/ecdsa_i31_vrfy_raw.c src/bearssl/src/ec/ecdsa_rta.c \
+    src/bearssl/src/hash/dig_oid.c src/bearssl/src/hash/dig_size.c src/bearssl/src/hash/ghash_ctmul.c src/bearssl/src/hash/multihash.c \
+    src/bearssl/src/hash/sha1.c src/bearssl/src/hash/sha2big.c src/bearssl/src/hash/sha2small.c src/bearssl/src/int/i31_add.c \
+    src/bearssl/src/int/i31_bitlen.c src/bearssl/src/int/i31_decmod.c src/bearssl/src/int/i31_decode.c src/bearssl/src/int/i31_decred.c \
+    src/bearssl/src/int/i31_encode.c src/bearssl/src/int/i31_fmont.c src/bearssl/src/int/i31_iszero.c src/bearssl/src/int/i31_moddiv.c \
+    src/bearssl/src/int/i31_modpow.c src/bearssl/src/int/i31_modpow2.c src/bearssl/src/int/i31_montmul.c src/bearssl/src/int/i31_mulacc.c \
+    src/bearssl/src/int/i31_muladd.c src/bearssl/src/int/i31_ninv31.c src/bearssl/src/int/i31_reduce.c src/bearssl/src/int/i31_rshift.c \
+    src/bearssl/src/int/i31_sub.c src/bearssl/src/int/i31_tmont.c src/bearssl/src/int/i32_div32.c src/bearssl/src/mac/hmac.c \
+    src/bearssl/src/mac/hmac_ct.c src/bearssl/src/rand/hmac_drbg.c src/bearssl/src/rsa/rsa_i31_pkcs1_vrfy.c src/bearssl/src/rsa/rsa_i31_pub.c \
+    src/bearssl/src/rsa/rsa_pkcs1_sig_unpad.c src/bearssl/src/ssl/prf.c src/bearssl/src/ssl/prf_sha256.c src/bearssl/src/ssl/prf_sha384.c \
+    src/bearssl/src/ssl/ssl_client.c src/bearssl/src/ssl/ssl_engine.c src/bearssl/src/ssl/ssl_hashes.c src/bearssl/src/ssl/ssl_hs_client.c \
+    src/bearssl/src/ssl/ssl_rec_chapol.c src/bearssl/src/ssl/ssl_rec_gcm.c src/bearssl/src/symcipher/aes_common.c src/bearssl/src/symcipher/aes_ct.c \
+    src/bearssl/src/symcipher/aes_ct_ctr.c src/bearssl/src/symcipher/aes_ct_enc.c src/bearssl/src/symcipher/chacha20_ct.c src/bearssl/src/symcipher/poly1305_ctmul.c \
+    src/bearssl/src/x509/x509_minimal.c
+TITLE_SRC  := src/main.cpp src/lan_net.cpp src/miniz/miniz_tinfl.c \
+              src/upd_xbox.cpp $(BEARSSL_SRC)
 TITLE_TOML := xex.toml
 # v3.8: fp-contract=fast lets Xenon emit fmadd in the rasterizer/
 # transforms; trapping-math off is safe (no FP traps used)
-TITLE_FLAGS := -O3 -fno-math-errno -ffp-contract=fast -fno-trapping-math -mcpu=cell -mtune=cell -funroll-loops
+TITLE_FLAGS := -O3 -fno-math-errno -ffp-contract=fast -fno-trapping-math -mcpu=cell -mtune=cell -funroll-loops \
+               -Isrc/bearssl/inc -Isrc/bearssl/src
 
 all: title
 include $(XEXKIT)/mk/xexkit.mk

@@ -132,10 +132,31 @@
 #include "lan_proto.h"
 #include "lan_net.h"
 #include "online.h" // v0.6.0 STUN/UPnP/NAT-PMP/PCP + entrada IP
+#include "update.h" // v1.1.0 atualizacao pelo GitHub (logica pura)
+#ifndef ANDROID
+#include "upd_transport.h" // HTTPS BearSSL (Xbox/host)
+#include "sha256.h"
+extern "C" {
+#include "miniz/miniz_tinfl.h"
+}
+#else
+extern "C" int cl_upd_android_check_start(const char *url);
+extern "C" int cl_upd_android_check_state();
+extern "C" int cl_upd_android_check_json(char *buf, int cap);
+extern "C" int cl_upd_android_check_error(char *buf, int cap);
+extern "C" int cl_upd_android_download_start(const char *url,
+                                             const char *sha256,
+                                             long long size);
+extern "C" int cl_upd_android_download_state();
+extern "C" long long cl_upd_android_download_progress();
+extern "C" int cl_upd_android_download_error(char *buf, int cap);
+extern "C" void cl_upd_android_download_cancel();
+extern "C" int cl_upd_android_install();
+#endif
 #if !defined(HOST_TEST) && !defined(ANDROID)
 #include <xbox360/xboxkrnl.h> // v0.6.2 thread de present (ExCreateThread)
 #endif
-#ifdef HOST_TEST
+#if defined(HOST_TEST) || defined(ANDROID)
 #include <pthread.h> // v0.6.2 simula a thread de present no PC
 #include <time.h>
 #endif
@@ -145,6 +166,7 @@ extern "C" int cl_touch_holstered;     // engine -> button label
 extern "C" int cl_touch_mode;          // 0 foot, 1 vehicle, 2 heli, 3 moto
 extern "C" int cl_touch_assist_held;   // v0.9.1 botao ASSIST segurado
 #endif
+static void upd_start_check(bool manual); // v1.1.0 definido abaixo
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -5428,7 +5450,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.0";
+static const char *VERSION = "V1.1.0";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -23909,7 +23931,7 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
     bool started = false;
 
     if (g_lan_mode == LUI_MENU) {
-        const int main_n = 5; // solo/LAN/sem portas/normal/mudancas
+        const int main_n = 6; // solo/LAN/sem portas/normal/mudancas/atualizar
         bool code_eaten = konami_feed(in, dt, &g_lan_sel);
         if (!code_eaten && in.pressed(XEX_PAD_UP)) {
             g_lan_sel = (g_lan_sel + main_n - 1) % main_n;
@@ -23929,9 +23951,11 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
                 g_sub_kind = g_lan_sel - 1;
                 g_sub_sel = 0;
                 g_lan_mode = LUI_SUBMENU;
-            } else {
+            } else if (g_lan_sel == 4) {
                 g_changelog_scroll = 0;
                 g_overlay = OV_CHANGELOG_TITLE;
+            } else {
+                upd_start_check(true); // v1.1.0 manual
             }
         }
     } else if (g_lan_mode == LUI_SUBMENU) {
@@ -25210,8 +25234,596 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.0", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.1.0", 0x78909C, 1.0f);
 }
+
+// ------------------------------------------------- v1.1.0 atualizacao
+// O jogo procura a release mais recente no GitHub ao abrir (em
+// segundo plano, sem travar a tela inicial) e pelo item PROCURAR
+// ATUALIZACAO do menu. Havendo versao maior, oferece atualizar;
+// nunca baixa nem instala sem o jogador aceitar.
+// Xbox: HTTPS via BearSSL (src/upd_xbox.cpp) numa thread crua do
+// kernel; o zip baixa p/ memoria, confere tamanho+SHA-256 do digest
+// da API, extrai o default.xex e a thread principal instala com
+// backup (default.xex.bak). Save/config nunca sao tocados.
+// Android: HTTPS/download/instalador pelo ajudante Java
+// (MainActivity.java) via JNI; mesma assinatura = atualiza por cima.
+enum UpdUiState {
+    UPDUI_IDLE = 0, UPDUI_CHECKING, UPDUI_AVAILABLE,
+    UPDUI_DOWNLOADING, UPDUI_INSTALLING, UPDUI_DONE, UPDUI_MSG
+};
+static volatile int g_upd_state = UPDUI_IDLE;
+static volatile int g_upd_cancel = 0;
+static volatile long long g_upd_progress = 0;
+static volatile int g_upd_worker_busy = 0;
+static bool g_upd_manual = false;     // veio do menu (mostra resultado)
+static bool g_upd_auto_done = false;  // ja procurou ao abrir
+static float g_upd_title_t = 0;       // tempo na tela inicial
+static int g_upd_sel = 0;             // 0 atualizar, 1 depois
+static UpdRelease g_upd_rel;
+static UpdAsset g_upd_asset;
+static char g_upd_msg[160] = "";
+static char g_upd_err[128] = "";
+static bool g_upd_has_asset = false;
+
+#ifndef ANDROID
+// Buffers estaticos: a thread crua do Xbox nao usa malloc/CRT.
+#define UPD_ZIP_CAP (12 * 1024 * 1024)
+#define UPD_XEX_CAP (4 * 1024 * 1024)
+static uint8_t g_upd_zip[UPD_ZIP_CAP];
+static uint8_t g_upd_xex[UPD_XEX_CAP];
+static volatile int g_upd_xex_len = 0;
+struct UpdMemSink : UpdSink {
+    uint8_t *buf; int cap; int len; bool overflow;
+    UpdMemSink(uint8_t *b, int c, int l, bool o)
+        : buf(b), cap(c), len(l), overflow(o) {}
+    bool write(const uint8_t *data, int n) override {
+        if (len + n > cap) { overflow = true; return false; }
+        memcpy(buf + len, data, (size_t)n); len += n; return true;
+    }
+};
+static uint32_t upd_rd32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static uint16_t upd_rd16(const uint8_t *p) {
+    return (uint16_t)(p[0] | (p[1] << 8));
+}
+// Acha FreeCity/default.xex (ou qualquer */default.xex) no zip em
+// memoria e extrai (store ou deflate via tinfl). Retorna tamanho.
+static int upd_extract_xex(const uint8_t *zip, int zip_len) {
+    // diretorio central: procura EOCD no fim
+    int eocd = -1;
+    for (int i = zip_len - 22; i >= 0 && i > zip_len - 66000; i--)
+        if (upd_rd32(zip + i) == 0x06054b50u) { eocd = i; break; }
+    if (eocd < 0) return 0;
+    int count = upd_rd16(zip + eocd + 10);
+    uint32_t cd = upd_rd32(zip + eocd + 16);
+    for (int i = 0; i < count; i++) {
+        if (cd + 46 > (uint32_t)zip_len) return 0;
+        const uint8_t *e = zip + cd;
+        if (upd_rd32(e) != 0x02014b50u) return 0;
+        int method = upd_rd16(e + 10);
+        uint32_t csize = upd_rd32(e + 20);
+        uint32_t usize = upd_rd32(e + 24);
+        int nlen = upd_rd16(e + 28), elen = upd_rd16(e + 30);
+        int clen = upd_rd16(e + 32);
+        uint32_t lho = upd_rd32(e + 42);
+        char name[128];
+        int nn = nlen < 127 ? nlen : 127;
+        memcpy(name, e + 46, (size_t)nn); name[nn] = 0;
+        bool is_xex = strcmp(name, "default.xex") == 0 ||
+                      upd_ends_with(name, "/default.xex");
+        if (is_xex) {
+            if (lho + 30 > (uint32_t)zip_len) return 0;
+            const uint8_t *lh = zip + lho;
+            if (upd_rd32(lh) != 0x04034b50u) return 0;
+            uint32_t data_off = lho + 30 + upd_rd16(lh + 26) +
+                                upd_rd16(lh + 28);
+            if (data_off + csize > (uint32_t)zip_len) return 0;
+            if (usize == 0 || usize > UPD_XEX_CAP) return 0;
+            if (method == 0) {
+                if (csize != usize) return 0;
+                memcpy(g_upd_xex, zip + data_off, usize);
+                return (int)usize;
+            }
+            if (method == 8) {
+                size_t out = tinfl_decompress_mem_to_mem(
+                    g_upd_xex, UPD_XEX_CAP, zip + data_off, csize, 0);
+                return out == usize ? (int)out : 0;
+            }
+            return 0;
+        }
+        cd += 46 + nlen + elen + clen;
+    }
+    return 0;
+}
+static void upd_worker_check() {
+    static uint8_t json[256 * 1024];
+    UpdMemSink sink{json, (int)sizeof(json) - 1, 0, false};
+    char err[128] = "";
+    bool ok = upd_https_get(UPD_REPO_API, sink, &g_upd_cancel,
+                            nullptr, err, sizeof(err), 12000);
+    if (!ok) {
+        snprintf(g_upd_err, sizeof(g_upd_err), "%s",
+                 err[0] ? err : "sem rede");
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "NAO DEU P/ PROCURAR: %s", g_upd_err);
+        return;
+    }
+    json[sink.len] = 0;
+    UpdRelease rel;
+    if (!upd_parse_release((const char *)json, rel)) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "RESPOSTA DO GITHUB NAO ENTENDIDA");
+        return;
+    }
+    g_upd_rel = rel;
+    const UpdAsset *a = upd_pick_asset(rel, false);
+    g_upd_has_asset = a != nullptr;
+    if (a) g_upd_asset = *a;
+    if (upd_is_newer(rel)) {
+        g_upd_sel = 0;
+        g_upd_state = UPDUI_AVAILABLE;
+    } else {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "VOCE JA ESTA NA VERSAO MAIS NOVA (V%s)", UPD_CURRENT);
+    }
+}
+static void upd_worker_download() {
+    if (!g_upd_has_asset) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "RELEASE SEM PACOTE XBOX P/ BAIXAR");
+        return;
+    }
+    if (g_upd_asset.size <= 0 || g_upd_asset.size > UPD_ZIP_CAP) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg), "PACOTE GRANDE DEMAIS");
+        return;
+    }
+    UpdMemSink sink{g_upd_zip, UPD_ZIP_CAP, 0, false};
+    char err[128] = "";
+    g_upd_progress = 0;
+    bool ok = upd_https_get(g_upd_asset.url, sink, &g_upd_cancel,
+                            &g_upd_progress, err, sizeof(err), 180000);
+    if (g_upd_cancel) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg), "DOWNLOAD CANCELADO");
+        return;
+    }
+    if (!ok || sink.len != g_upd_asset.size) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "DOWNLOAD FALHOU: %s", err[0] ? err : "incompleto");
+        return;
+    }
+    if (g_upd_asset.sha256[0]) {
+        ClSha256 sha; sha.init();
+        sha.update(g_upd_zip, sink.len);
+        char hex[65]; sha.finish_hex(hex);
+        if (strcmp(hex, g_upd_asset.sha256) != 0) {
+            g_upd_state = UPDUI_MSG;
+            snprintf(g_upd_msg, sizeof(g_upd_msg),
+                     "HASH NAO CONFERE: NADA FOI INSTALADO");
+            return;
+        }
+    }
+    int xlen = upd_extract_xex(g_upd_zip, sink.len);
+    if (xlen < 1024 || memcmp(g_upd_xex, "XEX2", 4) != 0) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "PACOTE SEM DEFAULT.XEX VALIDO");
+        return;
+    }
+    g_upd_xex_len = xlen;
+    g_upd_state = UPDUI_INSTALLING; // thread principal instala
+}
+static volatile int g_upd_job = 0; // 1 check, 2 download
+extern "C" void cl_upd_thread_main(void *) {
+    for (;;) {
+        int job = g_upd_job;
+        if (job) {
+            g_upd_job = 0;
+            g_upd_worker_busy = 1;
+            if (job == 1) upd_worker_check();
+            else upd_worker_download();
+            g_upd_worker_busy = 0;
+        }
+#if defined(HOST_TEST)
+        struct timespec ts = {0, 20 * 1000 * 1000};
+        nanosleep(&ts, nullptr);
+#elif !defined(ANDROID)
+        // dorme um pouco sem CRT: busy-wait curto no timebase
+        uint64_t t0 = xex_timebase();
+        uint64_t freq = xex_timebase_freq();
+        while (freq && xex_timebase() - t0 < freq / 20) { }
+#endif
+    }
+}
+#if !defined(HOST_TEST) && !defined(ANDROID)
+extern "C" void cl_upd_thread_entry(void *);
+asm(".section .text.cl_upd_thread_entry,\"ax\",@progbits\n"
+    ".globl cl_upd_thread_entry\n"
+    ".type cl_upd_thread_entry,@function\n"
+    ".balign 4\n"
+    "cl_upd_thread_entry:\n"
+    "\tstwu 1,-0xe0(1)\n"
+    "\tmflr 0\n"
+    "\tstw 0,0x8(1)\n"
+    "\tstd 14,0x50(1)\n\tstd 15,0x58(1)\n\tstd 16,0x60(1)\n"
+    "\tstd 17,0x68(1)\n\tstd 18,0x70(1)\n\tstd 19,0x78(1)\n"
+    "\tstd 20,0x80(1)\n\tstd 21,0x88(1)\n\tstd 22,0x90(1)\n"
+    "\tstd 23,0x98(1)\n\tstd 24,0xa0(1)\n\tstd 25,0xa8(1)\n"
+    "\tstd 26,0xb0(1)\n\tstd 27,0xb8(1)\n\tstd 28,0xc0(1)\n"
+    "\tstd 29,0xc8(1)\n\tstd 30,0xd0(1)\n\tstd 31,0xd8(1)\n"
+    "\tbl cl_upd_thread_main\n"
+    "\tld 14,0x50(1)\n\tld 15,0x58(1)\n\tld 16,0x60(1)\n"
+    "\tld 17,0x68(1)\n\tld 18,0x70(1)\n\tld 19,0x78(1)\n"
+    "\tld 20,0x80(1)\n\tld 21,0x88(1)\n\tld 22,0x90(1)\n"
+    "\tld 23,0x98(1)\n\tld 24,0xa0(1)\n\tld 25,0xa8(1)\n"
+    "\tld 26,0xb0(1)\n\tld 27,0xb8(1)\n\tld 28,0xc0(1)\n"
+    "\tld 29,0xc8(1)\n\tld 30,0xd0(1)\n\tld 31,0xd8(1)\n"
+    "\tlwz 0,0x8(1)\n"
+    "\tmtlr 0\n"
+    "\taddi 1,1,0xe0\n"
+    "\tblr\n"
+    ".size cl_upd_thread_entry,.-cl_upd_thread_entry\n");
+#endif
+static bool g_upd_thread_started = false;
+static bool upd_start_worker() {
+    if (g_upd_thread_started) return true;
+#ifdef HOST_TEST
+    pthread_t th;
+    if (pthread_create(&th, nullptr, [](void *p) -> void * {
+            cl_upd_thread_main(p); return nullptr;
+        }, nullptr) != 0)
+        return false;
+    pthread_detach(th);
+#else
+    static HANDLE th = NULL;
+    ULONG tid = 0;
+    NTSTATUS st = ExCreateThread(
+        &th, 512 * 1024, &tid, NULL,
+        (PKSTART_ROUTINE)cl_upd_thread_entry, NULL,
+        EX_CREATE_FLAG_PROCESSOR3);
+    if (st < 0 || !th) return false;
+#endif
+    g_upd_thread_started = true;
+    return true;
+}
+// Instalacao na thread principal: backup + troca atomica o bastante.
+// Qualquer falha deixa o default.xex atual intacto.
+static bool upd_install_xex() {
+    const char *xex = "game:/default.xex";
+    const char *bak = "game:/default.xex.bak";
+    const char *tmp = "game:/default.xex.novo";
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return false;
+    bool ok = fwrite(g_upd_xex, 1, (size_t)g_upd_xex_len, f) ==
+              (size_t)g_upd_xex_len;
+    if (fclose(f) != 0) ok = false;
+    if (!ok) { remove(tmp); return false; }
+    // backup do atual (copia; se falhar, nao troca)
+    FILE *in = fopen(xex, "rb");
+    FILE *out = in ? fopen(bak, "wb") : nullptr;
+    if (!in || !out) {
+        if (in) fclose(in);
+        if (out) fclose(out);
+        remove(tmp);
+        return false;
+    }
+    static uint8_t chunk[32768];
+    size_t n;
+    ok = true;
+    while ((n = fread(chunk, 1, sizeof(chunk), in)) > 0)
+        if (fwrite(chunk, 1, n, out) != n) { ok = false; break; }
+    fclose(in);
+    if (fclose(out) != 0) ok = false;
+    if (!ok) { remove(tmp); return false; }
+    if (rename(tmp, xex) == 0) return true;
+    // alguns FS nao renomeiam por cima: move atual p/ .velho, novo
+    // p/ lugar, e so entao apaga o velho; se falhar, restaura.
+    const char *old = "game:/default.xex.velho";
+    remove(old);
+    if (rename(xex, old) != 0) { remove(tmp); return false; }
+    if (rename(tmp, xex) != 0) {
+        rename(old, xex);
+        remove(tmp);
+        return false;
+    }
+    remove(old);
+    return true;
+}
+#endif // !ANDROID
+
+static void upd_start_check(bool manual) {
+    if (g_upd_state == UPDUI_CHECKING ||
+        g_upd_state == UPDUI_DOWNLOADING)
+        return;
+    g_upd_manual = manual;
+    g_upd_cancel = 0;
+    g_upd_state = UPDUI_CHECKING;
+#ifdef ANDROID
+    if (!cl_upd_android_check_start(UPD_REPO_API)) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "NAO DEU P/ PROCURAR ATUALIZACAO");
+    }
+#else
+    if (!upd_start_worker()) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "NAO DEU P/ INICIAR A PROCURA");
+        return;
+    }
+    g_upd_job = 1;
+#endif
+}
+static void upd_start_download() {
+    g_upd_cancel = 0;
+    g_upd_progress = 0;
+    g_upd_state = UPDUI_DOWNLOADING;
+#ifdef ANDROID
+    if (!g_upd_has_asset ||
+        !cl_upd_android_download_start(g_upd_asset.url,
+                                       g_upd_asset.sha256,
+                                       g_upd_asset.size)) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "NAO DEU P/ BAIXAR O APK");
+    }
+#else
+    g_upd_job = 2;
+#endif
+}
+
+#ifdef ANDROID
+static void upd_android_poll() {
+    if (g_upd_state == UPDUI_CHECKING) {
+        int st = cl_upd_android_check_state();
+        if (st == 2) {
+            static char json[256 * 1024];
+            cl_upd_android_check_json(json, sizeof(json));
+            UpdRelease rel;
+            if (!upd_parse_release(json, rel)) {
+                g_upd_state = UPDUI_MSG;
+                snprintf(g_upd_msg, sizeof(g_upd_msg),
+                         "RESPOSTA DO GITHUB NAO ENTENDIDA");
+                return;
+            }
+            g_upd_rel = rel;
+            const UpdAsset *a = upd_pick_asset(rel, true);
+            g_upd_has_asset = a != nullptr;
+            if (a) g_upd_asset = *a;
+            if (upd_is_newer(rel)) {
+                g_upd_sel = 0;
+                g_upd_state = UPDUI_AVAILABLE;
+            } else {
+                g_upd_state = UPDUI_MSG;
+                snprintf(g_upd_msg, sizeof(g_upd_msg),
+                         "VOCE JA ESTA NA VERSAO MAIS NOVA (V%s)",
+                         UPD_CURRENT);
+            }
+        } else if (st == 3) {
+            char err[96] = "";
+            cl_upd_android_check_error(err, sizeof(err));
+            g_upd_state = UPDUI_MSG;
+            snprintf(g_upd_msg, sizeof(g_upd_msg),
+                     "NAO DEU P/ PROCURAR: %s", err);
+        }
+    } else if (g_upd_state == UPDUI_DOWNLOADING) {
+        g_upd_progress = cl_upd_android_download_progress();
+        int st = cl_upd_android_download_state();
+        if (st == 2) {
+            int r = cl_upd_android_install();
+            g_upd_state = UPDUI_DONE;
+            snprintf(g_upd_msg, sizeof(g_upd_msg), "%s",
+                     r == 1 ? "INSTALADOR ABERTO: CONFIRME P/ ATUALIZAR"
+                     : r == 0 ? "PERMITA INSTALAR APPS E TENTE DE NOVO"
+                              : "NAO DEU P/ ABRIR O INSTALADOR");
+        } else if (st == 3) {
+            char err[96] = "";
+            cl_upd_android_download_error(err, sizeof(err));
+            g_upd_state = UPDUI_MSG;
+            snprintf(g_upd_msg, sizeof(g_upd_msg),
+                     "DOWNLOAD FALHOU: %s", err);
+        } else if (st == 4) {
+            g_upd_state = UPDUI_MSG;
+            snprintf(g_upd_msg, sizeof(g_upd_msg), "DOWNLOAD CANCELADO");
+        }
+    }
+}
+#endif
+
+static bool upd_screen_active() {
+    if (g_upd_state == UPDUI_AVAILABLE ||
+        g_upd_state == UPDUI_DOWNLOADING ||
+        g_upd_state == UPDUI_INSTALLING ||
+        g_upd_state == UPDUI_DONE)
+        return true;
+    // resultado/erro so aparece se o jogador pediu no menu
+    if ((g_upd_state == UPDUI_CHECKING || g_upd_state == UPDUI_MSG) &&
+        g_upd_manual)
+        return true;
+    return false;
+}
+
+// Chamado todo frame na tela inicial. Retorna true se consumiu o input.
+static bool upd_frame(const Input &in, float dt) {
+#ifdef ANDROID
+    upd_android_poll();
+#else
+    if (g_upd_state == UPDUI_INSTALLING) {
+        bool ok = upd_install_xex();
+        g_upd_state = UPDUI_DONE;
+        snprintf(g_upd_msg, sizeof(g_upd_msg), "%s",
+                 ok ? "ATUALIZADO! FECHE E ABRA O JOGO DE NOVO"
+                    : "NAO DEU P/ INSTALAR: JOGO ATUAL INTACTO");
+    }
+#endif
+    if (!g_upd_auto_done && g_lan_mode == LUI_MENU &&
+        g_overlay == OV_NONE) {
+        g_upd_title_t += dt;
+        if (g_upd_title_t > 2.0f) {
+            g_upd_auto_done = true;
+#ifndef HOST_TEST
+            upd_start_check(false); // silencioso se nao houver nada
+#endif
+        }
+    }
+    if (!upd_screen_active()) return false;
+    if (g_upd_state == UPDUI_AVAILABLE) {
+        if (in.pressed(XEX_PAD_UP) || in.pressed(XEX_PAD_DOWN)) {
+            g_upd_sel ^= 1;
+            sfx(700, 700, 0.05f, 0.1f, 2);
+        }
+        if (in.pressed(XEX_PAD_B)) {
+            g_upd_state = UPDUI_IDLE;
+            return true;
+        }
+        if (in.pressed(XEX_PAD_A)) {
+            sfx(880, 880, 0.08f, 0.15f, 2);
+            if (g_upd_sel == 0) upd_start_download();
+            else g_upd_state = UPDUI_IDLE;
+            return true;
+        }
+    } else if (g_upd_state == UPDUI_DOWNLOADING) {
+        if (in.pressed(XEX_PAD_B)) {
+            g_upd_cancel = 1;
+#ifdef ANDROID
+            cl_upd_android_download_cancel();
+#endif
+            return true;
+        }
+    } else if (g_upd_state == UPDUI_MSG || g_upd_state == UPDUI_DONE) {
+        if (in.pressed(XEX_PAD_A) || in.pressed(XEX_PAD_B)) {
+            g_upd_state = UPDUI_IDLE;
+            g_upd_manual = false;
+            return true;
+        }
+    }
+    return true; // tela aberta consome o menu
+}
+
+static void draw_update_screen() {
+    const float u = (float)g_rw / 512.0f;
+    auto S = [&](float v) { return (int)lroundf(v * u); };
+    auto SM = [&](float v, int m) { int s2 = S(v); return s2 < m ? m : s2; };
+    const float big = 2.0f * u < 1.0f ? 1.0f : 2.0f * u;
+    const bool small = g_rh < 200;
+    const int line_dy = small ? 8 : SM(11, 9);
+    const int title_h = (int)ceilf(7.0f * big);
+    const int opt_dy = title_h + (small ? 2 : SM(5, 3));
+    int bw = S(420);
+    if (bw > g_rw - 2 * SM(8, 4)) bw = g_rw - 2 * SM(8, 4);
+    int bh = SM(190, 120);
+    if (bh > g_rh - 4) bh = g_rh - 4;
+    int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
+    rect2d(0, 0, g_rw, g_rh, 0x000000, 150);
+    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0x69F0AE);
+    rect2d(bx, by, bw, bh, 0x0B0E12, 248);
+    const int pad_x = SM(18, 8);
+    int cy = by + SM(12, 6);
+    draw_text_shadow_f(bx + pad_x, cy, "ATUALIZACAO", 0x69F0AE, big);
+    cy += title_h + SM(6, 3);
+    char buf[160];
+    if (g_upd_state == UPDUI_CHECKING) {
+        draw_text(bx + pad_x, cy, "PROCURANDO NO GITHUB...", 0xFFFFFF, 1);
+        cy += line_dy * 2;
+        draw_text(bx + pad_x, cy, "B: CANCELAR", 0x90A4AE, 1);
+        return;
+    }
+    if (g_upd_state == UPDUI_AVAILABLE) {
+        snprintf(buf, sizeof(buf), "NOVA VERSAO: %s  (VOCE TEM V%s)",
+                 g_upd_rel.tag, UPD_CURRENT);
+        draw_text(bx + pad_x, cy, buf, 0xFFCA28, 1);
+        cy += line_dy;
+        if (g_upd_has_asset) {
+            snprintf(buf, sizeof(buf), "TAMANHO: %.1f MB",
+                     g_upd_asset.size / 1048576.0);
+            draw_text(bx + pad_x, cy, buf, 0xFFFFFF, 1);
+            cy += line_dy;
+        }
+        // notas resumidas, quebradas em linhas curtas
+        const char *notes = g_upd_rel.notes;
+        int shown = 0;
+        while (*notes && shown < 4) {
+            char line[56];
+            int n = 0;
+            while (notes[n] && notes[n] != '\n' && n < 48) n++;
+            if (n == 48) { while (n > 0 && notes[n] != ' ') n--; }
+            if (n == 0) { notes++; continue; }
+            memcpy(line, notes, (size_t)n); line[n] = 0;
+            // tela sem acento: troca bytes nao-ASCII por espaco
+            for (int i = 0; line[i]; i++)
+                if ((unsigned char)line[i] >= 128) line[i] = ' ';
+            draw_text(bx + pad_x, cy, line, 0xB0BEC5, 1);
+            cy += line_dy; shown++;
+            notes += n;
+            while (*notes == ' ' || *notes == '\n') notes++;
+        }
+        cy += SM(4, 2);
+        const char *opts[2] = {"ATUALIZAR AGORA", "DEPOIS"};
+        for (int i = 0; i < 2; i++) {
+            if (i == g_upd_sel)
+                rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                       title_h + 4, 0x37474F, 255);
+            snprintf(buf, sizeof(buf), "%s %s", i == g_upd_sel ? ">" : " ",
+                     opts[i]);
+            draw_text_shadow_f(bx + pad_x, cy, buf,
+                               i == g_upd_sel ? 0xFFCA28 : 0xFFFFFF, big);
+            cy += opt_dy;
+        }
+        draw_text(bx + pad_x, cy, "SEU SAVE E OPCOES FICAM COMO ESTAO",
+                  0x90A4AE, 1);
+        return;
+    }
+    if (g_upd_state == UPDUI_DOWNLOADING ||
+        g_upd_state == UPDUI_INSTALLING) {
+        long long total = g_upd_has_asset ? g_upd_asset.size : 0;
+        long long got = g_upd_progress;
+        int pct = total > 0 ? (int)(got * 100 / total) : 0;
+        if (pct > 100) pct = 100;
+        snprintf(buf, sizeof(buf), "%s %s...",
+                 g_upd_state == UPDUI_INSTALLING ? "INSTALANDO" : "BAIXANDO",
+                 g_upd_rel.tag);
+        draw_text(bx + pad_x, cy, buf, 0xFFFFFF, 1);
+        cy += line_dy * 2;
+        int bar_w = bw - 2 * pad_x;
+        rect2d(bx + pad_x, cy, bar_w, SM(14, 8), 0x37474F);
+        rect2d(bx + pad_x, cy, bar_w * pct / 100, SM(14, 8), 0x69F0AE);
+        cy += SM(14, 8) + line_dy;
+        snprintf(buf, sizeof(buf), "%d%%  %.1f / %.1f MB", pct,
+                 got / 1048576.0, total / 1048576.0);
+        draw_text(bx + pad_x, cy, buf, 0xFFCA28, 1);
+        cy += line_dy * 2;
+        draw_text(bx + pad_x, cy, "B: CANCELAR (NADA E INSTALADO)",
+                  0x90A4AE, 1);
+        return;
+    }
+    // MSG / DONE
+    // quebra a mensagem em linhas de ate 48
+    const char *m = g_upd_msg;
+    while (*m) {
+        char line[56];
+        int n = 0;
+        while (m[n] && n < 48) n++;
+        if (m[n]) { while (n > 0 && m[n] != ' ') n--; }
+        if (n == 0) break;
+        memcpy(line, m, (size_t)n); line[n] = 0;
+        draw_text(bx + pad_x, cy, line, 0xFFFFFF, 1);
+        cy += line_dy;
+        m += n;
+        while (*m == ' ') m++;
+    }
+    cy += line_dy;
+    draw_text(bx + pad_x, cy, "A: OK", 0x90A4AE, 1);
+}
+
 static void lan_draw_menu() {
     const float u = (float)g_rw / 512.0f;
     auto S = [&](float v) { return (int)lroundf(v * u); };
@@ -25278,10 +25890,10 @@ static void lan_draw_menu() {
         cy += line_dy;
     }
 #endif
-    static const char *OPTS_MAIN[5] = {
+    static const char *OPTS_MAIN[6] = {
         "JOGAR SOZINHO", "LAN (MESMO WI-FI) >",
         "ONLINE SEM ABRIR PORTAS >", "ONLINE NORMAL >",
-        "NOVIDADES"};
+        "NOVIDADES", "PROCURAR ATUALIZACAO"};
     static const char *OPTS_LAN[3] = {
         "CRIAR SALA LAN (ATE 8)", "ENTRAR NA SALA LAN", "VOLTAR"};
     static const char *OPTS_PUNCH[7] = {
@@ -25292,7 +25904,7 @@ static void lan_draw_menu() {
         "CRIAR SALA (UPNP + IP)", "ENTRAR (IP:PORTA+CODIGO)",
         "AJUDA: ABRIR PORTA", "AJUDA: QUAL USAR?", "VOLTAR"};
     const char *const *OPTS = OPTS_MAIN;
-    int nopts = 5, sel = g_lan_sel;
+    int nopts = 6, sel = g_lan_sel;
     if (g_lan_mode == LUI_SUBMENU) {
         OPTS = g_sub_kind == 0 ? OPTS_LAN
                : g_sub_kind == 1 ? OPTS_PUNCH : OPTS_DIRECT;
@@ -25314,7 +25926,7 @@ static void lan_draw_menu() {
         }
         cy += SM(6, 3);
     } else {
-        cy += 5 * opt_dy + SM(6, 3);
+        cy += 6 * opt_dy + SM(6, 3);
     }
     if (g_dev_flash_t > 0)
         draw_text_shadow_f(bx + bw - pad_x -
@@ -25339,7 +25951,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.0).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.1.0).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -25416,7 +26028,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.0) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.1.0) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -25444,6 +26056,23 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.1.0 - ATUALIZACAO PELO GITHUB",
+    "  O jogo agora procura",
+    "  versao nova sozinho ao",
+    "  abrir e oferece atualizar",
+    "  direto do GitHub, sem",
+    "  precisar baixar no PC.",
+    "  Tambem da p/ procurar",
+    "  na mao: menu inicial >",
+    "  PROCURAR ATUALIZACAO.",
+    "  So baixa se voce aceitar,",
+    "  confere o arquivo antes",
+    "  de instalar e guarda o",
+    "  jogo anterior de reserva.",
+    "  Save e opcoes intactos.",
+    "  No celular, baixa o APK",
+    "  novo e abre o instalador.",
+    "",
     "V1.0 - LANCAMENTO ESTAVEL",
     "  Free City chegou na 1.0!",
     "  A versao testada e",
@@ -25534,7 +26163,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.0) jogam",
+    "  celular (APK 1.1.0) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -30950,7 +31579,10 @@ int main(int, char **) {
         // LAN menu/lobby/peer traffic; true when gameplay (re)starts.
         // Skipped while the title changelog is open so its B/A presses
         // are not also consumed by the title menu.
-        if (g_overlay != OV_CHANGELOG_TITLE && lan_frame_update(in, dt)) {
+        bool upd_consumed = g_overlay == OV_NONE && lan_menu_active() &&
+                            upd_frame(in, dt);
+        if (!upd_consumed && g_overlay != OV_CHANGELOG_TITLE &&
+            lan_frame_update(in, dt)) {
             g_overlay = OV_NONE;
             show_controls_t = 0.0f;
             g_cam_yaw = P.yaw;
@@ -31075,7 +31707,10 @@ int main(int, char **) {
         else if (g_overlay == OV_CREDITS) draw_credits();
         else if (g_overlay == OV_PAUSE) draw_pause_menu();
         else if (g_overlay == OV_CONTROLS) draw_hud(true, 0);
-        else if (lan_menu_active()) lan_draw_menu();
+        else if (lan_menu_active()) {
+            lan_draw_menu();
+            if (upd_screen_active()) draw_update_screen();
+        }
         else if (g_bigmap) draw_bigmap();
         else draw_hud(false, show_controls_t);
         if (g_defeat_t > 0) draw_defeat();
@@ -33033,7 +33668,7 @@ int main(int, char **) {
                         {
                             int saved_mode = g_lan_mode;
                             g_lan_mode = LUI_MENU;
-                            g_lan_sel = 4; // MUDANCAS (ultimo, v0.6.0)
+                            g_lan_sel = 5; // PROCURAR ATUALIZACAO (ultimo, v1.1.0)
                             Input dn; memset(&dn, 0, sizeof(dn));
                             dn.pad.buttons = XEX_PAD_DOWN;
                             lan_frame_update(dn, 1.0f / 60);
@@ -33041,7 +33676,7 @@ int main(int, char **) {
                             Input up; memset(&up, 0, sizeof(up));
                             up.pad.buttons = XEX_PAD_UP;
                             lan_frame_update(up, 1.0f / 60);
-                            menu5_ok = wrap_down && g_lan_sel == 4;
+                            menu5_ok = wrap_down && g_lan_sel == 5;
                             g_lan_sel = 0;
                             g_lan_mode = saved_mode;
                         }
@@ -38065,7 +38700,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.0") == 0;
+                                    strcmp(VERSION, "V1.1.0") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -38686,7 +39321,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -38792,7 +39427,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -38890,7 +39525,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -39209,7 +39844,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -39577,7 +40212,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -39852,7 +40487,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -40009,7 +40644,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -40207,7 +40842,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -40421,8 +41056,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.0") &&
-                                    strcmp(VERSION, "V1.0") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.1.0") &&
+                                    strcmp(VERSION, "V1.1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -40440,6 +41075,89 @@ int main(int, char **) {
                                        new_still, new_move, new_react,
                                        v091_ok ? "OK" : "FAIL");
                                 if (!v091_ok) return 91;
+
+                                // ---- v1.1.0 atualizacao GitHub ----
+                                {
+                                    // resposta real gravada da API
+                                    // (release v1.0, 28/12/2026)
+                                    const char *json_real =
+                                        "{\"tag_name\":\"v1.0\","
+                                        "\"draft\":false,"
+                                        "\"prerelease\":false,"
+                                        "\"body\":\"Lancamento oficial\","
+                                        "\"assets\":["
+                                        "{\"name\":\"free-city-v1.0-xbox.zip\","
+                                        "\"size\":6645282,"
+                                        "\"digest\":\"sha256:38e39ab4e6b58761b5f554513825243e7411f7de037769196d12dcaf11ac20d8\","
+                                        "\"browser_download_url\":\"https://github.com/joaoarthurcarvalhodosreis-dot/free-city/releases/download/v1.0/free-city-v1.0-xbox.zip\"},"
+                                        "{\"name\":\"FreeCity-1.0.apk\","
+                                        "\"size\":1307470,"
+                                        "\"digest\":\"sha256:828c475aef0b95fa9c7fd343bd9c327e9220e2f5df8b48a2aa1d29f316858383\","
+                                        "\"browser_download_url\":\"https://github.com/joaoarthurcarvalhodosreis-dot/free-city/releases/download/v1.0/FreeCity-1.0.apk\"}"
+                                        "]}";
+                                    UpdRelease rel;
+                                    bool parse_ok =
+                                        upd_parse_release(json_real, rel) &&
+                                        rel.asset_count == 2 &&
+                                        upd_pick_asset(rel, false) &&
+                                        upd_pick_asset(rel, true) &&
+                                        upd_pick_asset(rel, false)->size ==
+                                            6645282 &&
+                                        strlen(upd_pick_asset(rel, true)
+                                                   ->sha256) == 64 &&
+                                        !upd_is_newer(rel); // 1.0 < 1.1.0
+                                    // versao futura simulada
+                                    char json_new[1024];
+                                    snprintf(json_new, sizeof(json_new),
+                                             "%s", json_real);
+                                    char *tagp = strstr(json_new, "v1.0");
+                                    memcpy(tagp, "v9.9", 4);
+                                    UpdRelease rel2;
+                                    bool newer_ok =
+                                        upd_parse_release(json_new, rel2) &&
+                                        upd_is_newer(rel2);
+                                    // pre-release/arquivo nunca contam
+                                    const char *json_pre =
+                                        "{\"tag_name\":\"arquivo-v3\","
+                                        "\"prerelease\":true,"
+                                        "\"assets\":[]}";
+                                    UpdRelease rel3;
+                                    bool pre_ok =
+                                        !upd_parse_release(json_pre, rel3);
+                                    UpdVersion va, vb;
+                                    bool cmp_ok =
+                                        upd_parse_version("v1.1.0", va) &&
+                                        upd_parse_version("1.0.9", vb) &&
+                                        upd_version_cmp(va, vb) > 0 &&
+                                        !upd_parse_version("v1.2-beta", va);
+                                    ClSha256 sha; sha.init();
+                                    sha.update((const uint8_t *)"abc", 3);
+                                    char hex[65]; sha.finish_hex(hex);
+                                    bool sha_ok = strcmp(hex,
+                                        "ba7816bf8f01cfea414140de5dae2223"
+                                        "b00361a396177a9cb410ff61f20015ad")
+                                        == 0;
+                                    // tela de atualizacao (simulada)
+                                    g_upd_rel = rel2;
+                                    g_upd_asset =
+                                        *upd_pick_asset(rel2, false);
+                                    g_upd_has_asset = true;
+                                    g_upd_state = UPDUI_AVAILABLE;
+                                    g_upd_sel = 0;
+                                    draw_scene(); lan_draw_menu();
+                                    draw_update_screen();
+                                    dump_bmp("host-v110-atualizacao.bmp");
+                                    g_upd_state = UPDUI_IDLE;
+                                    bool v110_ok = parse_ok && newer_ok &&
+                                                   pre_ok && cmp_ok &&
+                                                   sha_ok;
+                                    printf("HOSTCHECK v110 parse=%d "
+                                           "nova=%d pre=%d cmp=%d sha=%d "
+                                           "%s\n", parse_ok, newer_ok,
+                                           pre_ok, cmp_ok, sha_ok,
+                                           v110_ok ? "OK" : "FAIL");
+                                    if (!v110_ok) return 110;
+                                }
                             }
                         clear17(); spawn_initial_world();
                     }

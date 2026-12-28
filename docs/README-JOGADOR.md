@@ -1,6 +1,8 @@
-# Free City — v1.0 (lançamento estável)
+# Free City — v1.1.0
 
-> **Versão 1.0 estável**, testada e aprovada. Antes era **Cidade
+> **Versão 1.1.0**: agora o jogo procura atualização sozinho
+> no GitHub e oferece baixar, sem precisar de PC. A base é a
+> 1.0 estável, testada e aprovada. Antes era **Cidade
 > Livre**; seu progresso, opções e capa continuam valendo — nada se
 > perde na atualização.
 
@@ -60,6 +62,23 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
 
+## Atualização automática (v1.1.0)
+
+- Ao abrir, o jogo procura a versão mais nova no GitHub em segundo
+  plano (sem travar a tela inicial). Se houver, aparece a tela
+  **ATUALIZACAO** com versão, tamanho e novidades: **ATUALIZAR
+  AGORA** baixa e instala, **DEPOIS** deixa para outra hora. Nada é
+  baixado sem você aceitar.
+- Também dá para procurar na mão: menu inicial →
+  **PROCURAR ATUALIZACAO**.
+- No Xbox, o arquivo é conferido (tamanho e hash) antes de
+  instalar, o jogo anterior fica guardado como `default.xex.bak`
+  ao lado, e seu save/opções não são tocados. Depois de atualizar,
+  feche e abra o jogo de novo. Sem internet, o jogo abre normal.
+- No celular, o APK novo baixa e o instalador do Android abre para
+  você confirmar; pode ser preciso permitir "instalar apps
+  desconhecidos" para o Free City na primeira vez. O progresso fica.
+
 ## Novidades da v1.0 — lançamento estável
 
 - **Free City oficialmente 1.0**: o jogo testado e aprovado no Xbox
@@ -114,7 +133,7 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 1.0** do Free
+Xbox e celular jogam juntos: no celular, use o **APK 1.1.0** do Free
 City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 
