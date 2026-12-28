@@ -129,6 +129,9 @@ Os binários ficam nas releases deste repositório (o envio de código pelo cone
 | `CidadeLivre-0.6.1.apk` | 2026-12-28 | 1266510 | `0d6f8f1daefa46b0645d70a29dc834b1823781a32c816dba118ad2ff0280a0cc` |
 | `FreeCity-0.9.1.apk` | 2026-12-28 | 1303374 | `6376f9aac3f5d55fb5182783b1ccc9b43269b59162ca5c3bb91637e9ce77b6f6` |
 | `FreeCity-1.0.apk` | 2026-12-28 | 1307470 | `828c475aef0b95fa9c7fd343bd9c327e9220e2f5df8b48a2aa1d29f316858383` |
+| `CidadeLivre-1.0-primeira-versao.apk` | 2026-12-28 | 516942 | `41ec6e29897106699f996f29b8c602b9820871b3f80439cb74677a49352561a6` |
+
+O `CidadeLivre-1.0-primeira-versao.apk` é um APK novo da primeira versão (v1, que só existia no Xbox), reconstruído a partir da especificação dela com os controles touch estilo Xbox da 1.0; fica anexado na release de arquivo v1/v2/v4 e instala ao lado do Free City atual (package separado). Código em `android-v1/`.
 
 ## Releases
 
