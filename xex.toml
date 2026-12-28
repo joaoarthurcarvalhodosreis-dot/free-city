@@ -1,0 +1,4 @@
+# XEX manifest for xex-link. Title id "CLV1" (distinct from xexkit examples).
+title_id = 0x434C5631   # "CLV1"
+load_address = 0x82000000
+module_flags = ["TITLE"]

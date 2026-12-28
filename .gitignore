@@ -1,0 +1,13 @@
+build/
+build-*/
+*.xex
+*.apk
+*.zip
+*.elf
+__pycache__/
+cidade-livre-save*.txt
+cidade-livre-config*.txt
+free-city-save*.txt
+free-city-config*.txt
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*

@@ -1,0 +1,99 @@
+# Cidade Livre — v0.9.0 (candidata final)
+
+Um jogo de cidade aberta para **Xbox 360 desbloqueado (RGH/JTAG)**.
+Campanha de 30 objetivos, trabalhos, corrida, território dos bairros,
+banco, lojas, oficina, garagem, metrô, esgoto, telhados, barco para as
+ilhas, helicóptero e multiplayer para até 8 jogadores — no mesmo Wi-Fi
+ou online, inclusive Xbox com celular.
+
+**Um jogo de 1616Arth, feito com Caju.** 🍊
+
+## Instalar
+
+1. Copie a pasta `CidadeLivre` inteira para o HD/pen drive do Xbox
+   (por FTP ou pelo gerenciador de arquivos do Aurora/Freestyle).
+2. Abra `CidadeLivre/default.xex` pelo Aurora, Freestyle ou DashLaunch.
+3. A capa para a biblioteca está na pasta `art/` (veja
+   `art/LEIA-ME-CAPA.md`).
+
+O progresso e as opções ficam salvos ao lado do jogo
+(`cidade-livre-save.txt` e `cidade-livre-config.txt`). Atualizar o jogo
+não apaga seu progresso: basta trocar o `default.xex` mantendo a pasta.
+
+## Primeiros passos
+
+- **Analógico esquerdo** anda, **segure A** para correr, **direito** é a câmera.
+- Encoste num carro e aperte **Y** para entrar. **RT** acelera, **LT** freia.
+- **Back** abre o mapa grande. No mapa, aperte **X perto do objetivo**
+  para ligar a seta que aponta para ele; **X** em outro lugar coloca seu
+  marcador pessoal.
+- Perto do objetivo, **RB** inicia a missão. A mensagem do objetivo só
+  aparece quando você já está perto o bastante para ativar.
+- **D-pad cima** abre o celular (aliado, carro da garagem, munição e,
+  depois da campanha, contratos). Perto de um pedestre, recruta aliado.
+- **Start** pausa: trabalhos, mapa, personagem, estatísticas, opções,
+  ajuda e controles completos e créditos.
+
+## Controles principais
+
+| Ação | Botão |
+|---|---|
+| Andar / correr | Analógico esquerdo / segurar A |
+| Câmera | Analógico direito |
+| Pular | X ou B |
+| Entrar/sair do veículo | Y (segurar Y pula do carro andando) |
+| Usar / falar / iniciar missão | RB |
+| Mirar / atirar | Segurar LT / RT mirando |
+| Cobertura / roda de armas | Toque LB / segure LB |
+| Mapa grande | Back |
+| Celular | D-pad cima (longe de pedestres) |
+| Cancelar missão/trabalho | Segurar D-pad baixo |
+| Pausa e ajuda | Start |
+
+A lista completa, incluindo veículo, moto, barco e helicóptero, está
+dentro do jogo em **Start → AJUDA E CONTROLES**.
+
+## Jogar com amigos (até 8)
+
+Na tela inicial:
+
+- **LAN (mesmo Wi-Fi):** um cria a sala, os outros entram. Sem digitar nada.
+- **Online sem abrir portas:** o host cria a sala e a tela mostra o IP
+  público e um código de 4 dígitos. O amigo entra com esse IP + código e
+  passa o IP dele para o host, que aperta **X** na sala e digita o IP do
+  amigo. Se não conectar, use a opção **via relay**: um PC ligado roda o
+  programa da pasta `relay/` e todos digitam o IP desse PC + mesmo código.
+  Não existe servidor público do jogo: o relay roda no PC de vocês.
+- **Online normal:** o host cria a sala (o jogo tenta abrir a porta
+  sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
+  **UDP 27960** para o IP do Xbox no roteador.
+
+Xbox e celular jogam juntos: no celular, use o **APK 0.6.1** do Cidade
+Livre. Todos precisam estar em versões compatíveis; se aparecer
+"versão diferente", atualize os dois jogos.
+
+## Opções recomendadas
+
+O jogo já vem ajustado: **resolução 928×520**, **saída automática** e
+todas as opções de desempenho ligadas. É o modo fluido.
+
+- Quer imagem mais nítida? **Start → OPCOES → RESOLUCAO → 1280×720**.
+  A escolha fica salva: sair e voltar mantém.
+- Na chuva, a imagem suaviza sozinha para o jogo não travar
+  (**CHUVA FLUIDA**, ligada por padrão).
+- Se algo travar no seu console, desligue **uma** opção de desempenho
+  por vez em **Start → OPCOES** e teste de novo. Sua escolha fica salva.
+
+## Problemas comuns
+
+- **Não conecta online:** confira se os dois estão na mesma versão, se o
+  código está certo e tente o modo via relay. NAT simétrico costuma
+  precisar do relay.
+- **Imagem pixelada ou esticada:** em OPCOES, deixe a saída em
+  **AUTOMATICA (RECOMENDADA)** e reabra o jogo.
+- **Perdi meu progresso ao atualizar:** o save fica na pasta do jogo;
+  não apague `cidade-livre-save.txt` ao trocar o `default.xex`.
+
+## Créditos
+
+Cidade Livre — um jogo de **1616Arth**, feito com **Caju**. 🍊
