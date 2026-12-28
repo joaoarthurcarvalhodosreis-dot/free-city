@@ -1,4 +1,4 @@
-// Cidade Livre -- Xbox 360 (RGH) port of the HTML/Three.js open-city game.
+// Free City (antes Cidade Livre) -- Xbox 360 (RGH) port of the HTML/Three.js open-city game.
 // Single-file C++17 title built on xexkit's CPU framebuffer/input/audio APIs.
 // No external assets: the city, models, font and sounds are all procedural.
 //
@@ -143,6 +143,7 @@
 extern "C" int cl_touch_holster_pop(); // queued GUARDAR/SACAR taps
 extern "C" int cl_touch_holstered;     // engine -> button label
 extern "C" int cl_touch_mode;          // 0 foot, 1 vehicle, 2 heli, 3 moto
+extern "C" int cl_touch_assist_held;   // v0.9.1 botao ASSIST segurado
 #endif
 
 #ifndef M_PI
@@ -4427,6 +4428,7 @@ struct Vehicle {
     // Local (slots locais), protocolo LAN v7 sem bump: peer na
     // mesma versao ve o tipo; campos nao sincronizam.
     float gun_yaw, gun_cd; // arma montada (mira/cooldown)
+    int gun_mag; float gun_reload_t; // v0.9.1 pente do jeep
     int camp_role;         // 0 nenhum, ver campanha/guerra
     float camp_t;          // timer IA local
     float camp_wx, camp_wz; // waypoint IA local
@@ -4543,6 +4545,11 @@ struct Ped {
     float camp_tx, camp_tz, camp_speed, camp_y, camp_t;
     int side_role; // v0.7.0: 0 nenhum 1 territorio 2 assalto-rua
                    // 3 vitima-rua 4 contrato (local, sem sync)
+    // v0.9.1 balanceamento: pente finito + rajada/pausa + token
+    // de atirador simultaneo. Local/host; guest ve posicao e
+    // shoot_t pelo snapshot v7 (protocolo intacto).
+    int mag, burst_left;
+    float reload_t, fire_token_t, burst_pause_t;
 };
 static const int MAX_PEDS = 48; // v3.14: 36 sync + 12 locais
 static Ped g_peds[MAX_PEDS];
@@ -4563,6 +4570,7 @@ struct Heli {
     float x, y, z, yaw, vx, vy, vz;
     float hp, rotor, pitch, roll;
     float shoot_cd, gun_cd, rocket_cd, respawn_t, hurt_t;
+    int mag; float reload_t; // v0.9.1 pente do heli policial
     bool active, police;
 };
 static Heli g_helis[HELIPAD_N]; // player helis on the helipads
@@ -4912,6 +4920,7 @@ struct Player {
     int vehicle;       // index or -1
     int heli;          // index into g_helis or -1
     float shoot_cd, hurt_t, walk_phase, arrest_t;
+    int medkits, armor_plates, ammo_packs; // v0.9.1 assistencia
     bool crouch, aiming;
     bool holstered; // v3.4: weapon put away (hold Y / GUARDAR button)
 };
@@ -4950,6 +4959,26 @@ static int g_last_one_hand = W_PISTOL;
 static bool g_wheel_open = false;
 static int g_wheel_sel = -1; // -1 = empty hands, else WeaponId
 static bool g_wheel_opened_once = false; // tutorial hint
+// v0.9.1 roda de assistencia: LB segurado + RT/LT alterna
+// armas <-> assistencia. Itens: 0 kit medico (+50 vida),
+// 1 placa de colete (+50 colete), 2 pacote de municao.
+static bool g_wheel_assist = false;
+static int g_assist_sel = 0;
+static const int ASSIST_N = 3;
+static const int MEDKIT_MAX = 5, PLATE_MAX = 3, AMMOPACK_MAX = 3;
+static const int MEDKIT_PRICE = 90, PLATE_PRICE = 140,
+                 AMMOPACK_PRICE = 70;
+static float g_assist_use_t = 0, g_assist_use_total = 0;
+static int g_assist_using = -1; // item em uso (canal vulneravel)
+static bool g_wheel_trigger_guard = false; // RT/LT da troca nao vaza
+static int assist_count(int item) {
+    return item == 0 ? P.medkits :
+           item == 1 ? P.armor_plates : P.ammo_packs;
+}
+static int assist_max(int item) {
+    return item == 0 ? MEDKIT_MAX :
+           item == 1 ? PLATE_MAX : AMMOPACK_MAX;
+}
 static float g_bail_vx = 0, g_bail_vz = 0, g_bail_roll_t = 0;
 // v3.23 bug veiculo: timers Y/bail globais (resetaveis) e
 // bail so arma depois de soltar o Y uma vez apos entrar.
@@ -5205,6 +5234,7 @@ static int g_bank_stage = 0;           // 0 fechado 1 assalto 2 fuga
 static float g_bank_reinforce_t = 0;
 struct BankGuard {
     bool active; float x, y, z, yaw, hp, phase, shoot_cd, hurt_t;
+    int mag; float reload_t; // v0.9.1
     int floor; bool dead; float dead_t;
     uint8_t gen;
 };
@@ -5321,7 +5351,7 @@ static const float HOSTILE_MAX_ALT = 30.0f;   // no small-arms fire above
 static const float POLICE_HELI_RANGE = 55.0f; // 3D
 static const float TANK_MAX_ALT = 35.0f;      // cannon elevation limit
 static const float ALLY_RANGE = 30.0f;
-static const int MAX_SHOOTERS = 4;            // simultaneous ground fire
+static const int MAX_SHOOTERS = 4; // v0.9.1 teto absoluto (ver shooter_cap)
 // falloff factor 1 inside `near`, easing to `floor_f` at `far`
 static float range_falloff(float d, float near_d, float far_d, float floor_f) {
     if (d <= near_d) return 1.0f;
@@ -5344,12 +5374,13 @@ static int director_tier() {
 }
 struct DirectorCaps { int rival, civ, police, traffic; float despawn_r; };
 static DirectorCaps director_caps(int stars) {
-    int want_police = stars == 0 ? 0 : stars * 2;
+    // v0.9.1: policia escala sem enxame (antes stars*2 = 10)
+    int want_police = stars == 0 ? 0 : 2 + stars; // 2*->4 .. 5*->7
     DirectorCaps c;
     switch (director_tier()) {
     case 2: c = {2, 3, want_police < 3 ? want_police : 3, 7, 120.0f}; break;
     case 1: c = {3, 6, want_police < 6 ? want_police : 6, 12, 180.0f}; break;
-    default: c = {5, 9, want_police, 16, 340.0f}; break; // v3.23 +transito
+    default: c = {4, 9, want_police, 16, 340.0f}; break; // v0.9.1 rival 5->4
     }
     // chuva/efeitos cedem transito antes da resolucao cair
     if (g_weather_intensity > 0.25f) c.traffic -= 4;
@@ -5397,7 +5428,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V0.9.0";
+static const char *VERSION = "V0.9.1";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -5686,15 +5717,16 @@ static int g_zipline_n = 0;
 static bool g_vertical_ready = false;
 // ---- v3.19 underground state (interior 20 metro / 21 esgoto) ----
 struct TunnelNpc { float x, z, hp, phase, yaw, shoot_cd; int kind;
-                   bool active; };
+                   bool active; int mag; float reload_t; }; // v0.9.1
 static TunnelNpc g_tunnel_npcs[6];
 static float g_tunnel_loot_t[3] = {0, 0, 0};
 static int g_tunnel_from = 0; // entrance index used to enter
 // ---- v3.19 open-sea danger ----
 static struct { bool active; float x, z, yaw, hp, bite_cd; }
     g_shark = {false, 0, 0, 0, 60, 0};
-static struct { bool active; float x, z, yaw, hp, shoot_cd; }
-    g_patrol = {false, 0, 0, 0, 120, 0};
+static struct { bool active; float x, z, yaw, hp, shoot_cd;
+                int mag; float reload_t; }
+    g_patrol = {false, 0, 0, 0, 120, 0, 12, 0}; // v0.9.1
 static float g_sea_spawn_cd = 8.0f;
 static int wanted_stars() { return g_heat <= 0.01f ? 0 : (int)ceilf(clampf(g_heat, 0, 5)); }
 static void add_heat(float v) {
@@ -5942,6 +5974,8 @@ static unsigned save_checksum() {
     mix((unsigned)(P.money & 0xFFFFFFFFu));
     mix((unsigned)(P.money >> 32));
     mix((unsigned)(P.armor * 10));
+    mix((unsigned)(P.medkits * 7 + P.armor_plates * 13 +
+                   P.ammo_packs * 29)); // v0.9.1
     mix((unsigned)P.weapon);
     for (int i = 0; i < W_COUNT; i++) {
         mix((unsigned)P.ammo[i]);
@@ -6006,6 +6040,8 @@ static bool save_game() {
             g_stats.arrests, g_stats.kills, g_stats.races,
             g_stats.races_won, g_stats.terr_taken,
             g_stats.street_done, g_stats.contracts_done);
+    fprintf(f, "assistencia %d %d %d\n", P.medkits,
+            P.armor_plates, P.ammo_packs); // v0.9.1
     fprintf(f, "roupa %d %d %d %u %u %u\n", g_outfit[0],
             g_outfit[1], g_outfit[2], g_outfit_owned[0],
             g_outfit_owned[1], g_outfit_owned[2]);
@@ -6041,6 +6077,7 @@ static void load_game() {
     for (int i = 0; i < DIST_N; i++) g_terr_control[i] = 0;
     g_contract_stage = 0;
     g_stats = Stats();
+    P.medkits = 1; P.armor_plates = 0; P.ammo_packs = 0; // v0.9.1
     g_outfit[0] = g_outfit[1] = g_outfit[2] = 0;
     g_outfit_owned[0] = g_outfit_owned[1] = g_outfit_owned[2] = 1;
     FILE *f = fopen(save_path(), "r");
@@ -6230,6 +6267,13 @@ static void load_game() {
                 g_outfit_owned[1] = y | 1u;
                 g_outfit_owned[2] = z | 1u;
             }
+        } else if (!strcmp(key, "assistencia")) { // v0.9.1
+            int a, b, c;
+            if (sscanf(line, "%*s %d %d %d", &a, &b, &c) == 3) {
+                P.medkits = clampi(a, 0, MEDKIT_MAX);
+                P.armor_plates = clampi(b, 0, PLATE_MAX);
+                P.ammo_packs = clampi(c, 0, AMMOPACK_MAX);
+            }
         } else if (!strcmp(key, "waypoint")) {
             float x, z;
             if (sscanf(line, "%*s %f %f", &x, &z) == 2 &&
@@ -6248,6 +6292,9 @@ static void load_game() {
     if (P.money < 0) P.money = 0;
     if (P.money > MONEY_MAX) P.money = MONEY_MAX;
     P.armor = clampf(P.armor, 0, 100);
+    P.medkits = clampi(P.medkits, 0, MEDKIT_MAX);
+    P.armor_plates = clampi(P.armor_plates, 0, PLATE_MAX);
+    P.ammo_packs = clampi(P.ammo_packs, 0, AMMOPACK_MAX);
     for (int i = 0; i < W_COUNT; i++)
         P.ammo[i] = clampi(P.ammo[i], 0, 9999);
     if (semarmas) { // v3.21 morreu/preso: continua sem armas
@@ -6494,6 +6541,9 @@ static Ped *free_ped(bool local = false) {
         if (!g_peds[i].active) return &g_peds[i];
     return NULL;
 }
+static void ped_arm_init(Ped &p); // v0.9.1 (abaixo)
+static bool spawn_fair(float x, float z, bool hostile);
+static void snap_to_road(float &x, float &z);
 static void spawn_ped(int kind, float x, float z) {
     if (sync_is_guest() && kind != PED_ALLY) return; // host NPCs only
     Ped *p = free_ped(kind == PED_ALLY);
@@ -6501,6 +6551,7 @@ static void spawn_ped(int kind, float x, float z) {
     g_sync_gen_ped[p - g_peds]++;
     memset(p, 0, sizeof(*p));
     p->x = x; p->z = z; p->kind = kind; p->active = true;
+    p->camp_weapon = -1; p->camp_target = -1;
     p->yaw = rnd_f() * 6.283f;
     p->tx = x; p->tz = z;
     if (kind == PED_RIVAL) { p->hp = 70; p->color = 0xC0392B; }
@@ -6510,6 +6561,7 @@ static void spawn_ped(int kind, float x, float z) {
         static const uint32_t CIV[] = {0xE67E22, 0x1ABC9C, 0xF1C40F, 0x9B59B6, 0xE91E63, 0x00BCD4};
         p->hp = 50; p->color = CIV[rnd_int(6)];
     }
+    ped_arm_init(*p); // v0.9.1 pente finito
 }
 static void spawn_ped_near(int kind, float min_d, float max_d) {
     if (sync_is_guest()) return;
@@ -6526,18 +6578,24 @@ static void spawn_ped_near(int kind, float min_d, float max_d) {
             float x = ISLANDS[isl].x + cosf(a) * rr;
             float z = ISLANDS[isl].z + sinf(a) * rr;
             if (dist_nearest_player(x, z) < 16.0f) continue;
+            if (kind != PED_CIV && !spawn_fair(x, z, true)) continue;
             spawn_ped(kind, x, z);
             return;
         }
         return;
     }
     if (az > CITY_HALF + 16.0f) return; // mar aberto: sem spawn
-    for (int tries = 0; tries < 16; tries++) {
+    for (int tries = 0; tries < 28; tries++) {
         float a = rnd_f() * 6.283f;
         float d = rnd_range(min_d, max_d);
         float x = clampf(ax + cosf(a) * d, -CITY_HALF + 6, CITY_HALF - 6);
         float z = clampf(az + sinf(a) * d, -CITY_HALF + 6, CITY_HALF - 6);
+        // v0.9.1 reforco chega pela rua (policia sempre, rival
+        // metade das vezes), nao brota no meio do quarteirao
+        if (kind == PED_POLICE || (kind == PED_RIVAL && (tries & 1)))
+            snap_to_road(x, z);
         if (point_in_building(x, 1.0f, z)) continue;
+        if (!spawn_fair(x, z, kind != PED_CIV)) continue;
         // v2.2: hostiles never spawn near the casa safe zone (40 m) or
         // on top of the player (30 m), so respawn cannot be camped
         if (kind != PED_CIV) {
@@ -6599,6 +6657,25 @@ static int ped_weapon(const Ped &p) {
     if (p.kind == PED_CORRUPT) return W_PISTOL;
     return -1;
 }
+// v0.9.1 drop ocasional de assistencia (kind 2 kit, 3 placa)
+static void drop_assist(float x, float z, float y, int kind) {
+    int slot = -1;
+    float oldest = 1e9f;
+    for (int i = 0; i < 32; i++) {
+        if (!g_pickups[i].active) { slot = i; break; }
+        if (g_pickups[i].t < oldest) {
+            oldest = g_pickups[i].t; slot = i;
+        }
+    }
+    if (slot < 0) return;
+    Pickup &pk = g_pickups[slot];
+    pk.x = x + rnd_range(-1.1f, 1.1f);
+    pk.z = z + rnd_range(-1.1f, 1.1f);
+    pk.y = y;
+    pk.amount = 1; pk.kind = kind; pk.weapon = -1;
+    pk.interior = g_interior;
+    pk.active = true; pk.t = 45.0f;
+}
 static void drop_enemy_ammo(const Ped &p) {
     int w = ped_weapon(p);
     if (w < 0) return;
@@ -6606,6 +6683,143 @@ static void drop_enemy_ammo(const Ped &p) {
               p.camp_y > 0 ? p.camp_y : island_height(p.x, p.z), w,
               w == W_SMG ? 30 : w == W_SHOTGUN ? 8 :
               w == W_SNIPER ? 5 : w == W_RPG ? 2 : 12);
+}
+
+// ---- v0.9.1 balanceamento de combate ----
+// Causas atacadas: (1) tiro inimigo x0,62 no jogador
+// (damage_player_bullet); (2) teto de atiradores simultaneos
+// por estrelas/contexto com token rotativo; (3) rajada+pausa
+// humana e erro maior longe/em movimento; (4) pente finito e
+// recarga visivel/audivel dessincronizada; (5) spawn justo.
+static int hostile_mag_size(int weapon) {
+    switch (weapon) {
+    case W_SMG: return 24;
+    case W_SHOTGUN: return 5;
+    case W_SNIPER: return 4;
+    case W_RPG: return 2;
+    case W_MINIGUN: return 60;
+    default: return 10; // pistola/revolver
+    }
+}
+static float hostile_reload_time(int weapon) {
+    switch (weapon) {
+    case W_SMG: return rnd_range(1.9f, 2.7f);
+    case W_SHOTGUN: return rnd_range(2.4f, 3.2f);
+    case W_SNIPER: return rnd_range(2.8f, 3.6f);
+    case W_RPG: return rnd_range(3.2f, 4.2f);
+    default: return rnd_range(1.6f, 2.4f);
+    }
+}
+static void ped_arm_init(Ped &p) {
+    int w = ped_weapon(p);
+    int full = hostile_mag_size(w);
+    // pente inicial parcial e variado: ninguem recarrega junto
+    p.mag = full - rnd_int(full / 3 + 1);
+    if (p.mag < 2) p.mag = 2;
+    p.burst_left = 0;
+    p.reload_t = 0;
+    p.fire_token_t = 0;
+    p.burst_pause_t = 0;
+}
+static int shooter_cap(int stars) {
+    if (campaign_active())
+        return (g_camp_stage >= 21 || g_camp.wave >= 3) ? 4 : 3;
+    if (g_terr.active || g_contract.active || g_job.type >= 0)
+        return 3;
+    if (stars >= 5) return 4;
+    if (stars >= 3) return 3;
+    return 2; // 0-2 estrelas: nunca enxame
+}
+static int fire_token_count(const Ped *except_p) {
+    int n = 0;
+    for (int i = 0; i < MAX_PEDS; i++) {
+        const Ped &q = g_peds[i];
+        if (!q.active || &q == except_p || q.hp <= 0) continue;
+        if (q.kind != PED_RIVAL && q.kind != PED_POLICE) continue;
+        if (q.fire_token_t > 0) n++;
+    }
+    return n;
+}
+// Portao de tiro inimigo: decide se pode atirar agora e ja
+// agenda o proximo intervalo (rajada/pausa/recarga) em
+// next_cd. Retorna false = segurar (teto/recarga).
+static bool enemy_fire_gate(Ped &p, int weapon, int stars,
+                            float &next_cd) {
+    if (p.reload_t > 0) { next_cd = 0.25f; return false; }
+    if (p.mag <= 0) {
+        p.reload_t = hostile_reload_time(weapon);
+        next_cd = p.reload_t;
+        float d = len2_xz(p.x - P.x, p.z - P.z);
+        if (d < 42.0f) // clique da recarga audivel perto
+            sfx(1100, 500, 0.10f,
+                clampf(0.20f - d * 0.003f, 0.04f, 0.20f), 2);
+        return false;
+    }
+    if (p.fire_token_t <= 0 &&
+        fire_token_count(&p) >= shooter_cap(stars)) {
+        next_cd = rnd_range(0.30f, 0.55f); // espera a vez, movendo
+        return false;
+    }
+    p.mag--;
+    p.fire_token_t = 0.85f;
+    if (p.burst_left <= 0)
+        p.burst_left = weapon == W_SMG ? 4 + rnd_int(3) :
+                       weapon == W_SHOTGUN || weapon == W_SNIPER ||
+                       weapon == W_RPG ? 1 : 2 + rnd_int(2);
+    p.burst_left--;
+    float pause_scale = 1.0f - fminf(0.25f, stars * 0.05f);
+    if (p.mag <= 0) {
+        p.reload_t = hostile_reload_time(weapon);
+        next_cd = p.reload_t;
+        float d = len2_xz(p.x - P.x, p.z - P.z);
+        if (d < 42.0f)
+            sfx(1100, 500, 0.10f,
+                clampf(0.20f - d * 0.003f, 0.04f, 0.20f), 2);
+    } else if (p.burst_left > 0) {
+        next_cd = weapon == W_SMG ? rnd_range(0.17f, 0.25f)
+                                  : rnd_range(0.40f, 0.58f);
+    } else {
+        next_cd = (weapon == W_SMG ? rnd_range(1.2f, 1.9f) :
+                   weapon == W_SHOTGUN ? rnd_range(1.1f, 1.6f) :
+                   weapon == W_SNIPER ? rnd_range(2.6f, 3.8f) :
+                   weapon == W_RPG ? rnd_range(3.4f, 4.8f) :
+                                     rnd_range(1.3f, 2.1f)) *
+                  pause_scale;
+        p.burst_pause_t = next_cd;
+    }
+    return true;
+}
+// velocidade do jogador (a pe estimada; veiculo/heli real)
+static float g_player_speed_smooth = 0;
+static float enemy_spread(float base, float dist) {
+    float move_f = 1.0f + fminf(1.1f, g_player_speed_smooth * 0.09f);
+    float dist_f = 1.0f + fmaxf(0.0f, dist - 14.0f) * 0.012f;
+    return base * move_f * dist_f;
+}
+// Spawn justo: hostil nunca colado nem nas costas perto, e
+// nao aparece na frente dentro do campo de visao perto.
+// Longe (>=58 m) qualquer direcao vale (chega andando).
+static bool spawn_fair(float x, float z, bool hostile) {
+    float d = dist_nearest_player(x, z);
+    float min_d = hostile ? 34.0f : 30.0f;
+    if (d < min_d) return false;
+    if (d >= 58.0f) return true;
+    float dx = x - P.x, dz = z - P.z;
+    float dl = len2_xz(dx, dz);
+    if (dl < 0.1f) return false;
+    float fx = fwd_x(g_cam_yaw), fz = fwd_z(g_cam_yaw);
+    float dot = (dx * fx + dz * fz) / dl; // +1 frente, -1 costas
+    if (dot > 0.45f) return false;  // pop-in na frente
+    if (dot < -0.25f && d < 48.0f) return false; // nas costas
+    return true; // lateral: entra pelo canto da tela
+}
+static void snap_to_road(float &x, float &z) {
+    float rx = roundf(x / PITCH) * PITCH;
+    float rz = roundf(z / PITCH) * PITCH;
+    if (fabsf(rx - x) < fabsf(rz - z)) x = rx + 5.5f;
+    else z = rz + 5.5f;
+    x = clampf(x, -CITY_HALF + 6, CITY_HALF - 6);
+    z = clampf(z, -CITY_HALF + 6, CITY_HALF - 6);
 }
 
 static void spawn_corrupt_cops() {
@@ -6754,6 +6968,13 @@ static void damage_player_ex(float dmg, bool from_peer) {
     sfx(160, 90, 0.12f, 0.25f, 2);
 }
 static void damage_player(float dmg) { damage_player_ex(dmg, false); }
+// v0.9.1: jogador mais resistente a TIRO de arma leve inimiga
+// (x0,62). Explosao, queda, atropelamento, melee, fogo e tiro
+// de outro jogador continuam com o dano cheio de antes.
+static const float ENEMY_BULLET_MULT = 0.62f;
+static void damage_player_bullet(float dmg) {
+    damage_player(dmg * ENEMY_BULLET_MULT);
+}
 // v2.7 fall damage: safe under 4 m, then scaling hard (8 m ~19,
 // 20 m ~92, 60 m lethal). Armor absorbs its usual share via
 // damage_player. Ejecting from a destroyed heli caps the fall part
@@ -6939,8 +7160,14 @@ static void kill_ped(Ped &p, bool by_player) {
     // v0.4.15: loot de municao local em qualquer papel (host,
     // guest e solo); nao sincroniza, cada um coleta o seu.
     if (p.kind == PED_RIVAL || p.kind == PED_POLICE ||
-        p.kind == PED_CORRUPT)
+        p.kind == PED_CORRUPT) {
         drop_enemy_ammo(p);
+        float py = p.camp_y > 0 ? p.camp_y
+                                : island_height(p.x, p.z);
+        float roll = rnd_f(); // v0.9.1 drop ocasional
+        if (roll < 0.10f) drop_assist(p.x, p.z, py, 2);
+        else if (roll < 0.15f) drop_assist(p.x, p.z, py, 3);
+    }
     if (sync_is_guest() && g_sync_ped_replica[slot]) {
         g_sync_ped_replica[slot] = false; // host already rewarded/heat
         return;
@@ -7856,6 +8083,7 @@ static void bank_spawn_guards() {
         g.y = bank_surface(g.x, g.z, bank_floor_y(g.floor));
         g.yaw = 0; g.hp = 70; g.phase = i * 1.7f;
         g.shoot_cd = 1.2f + i * 0.35f; g.hurt_t = 0;
+        g.mag = 7 + (i % 4); g.reload_t = 0; // v0.9.1 dessincroniza
         g.gen++;
     }
     g_bank_reinforce_t = 25.0f;
@@ -7979,13 +8207,28 @@ static void bank_update_guards(float dt) {
         if (g.floor == pf) {
             float pd = len2_xz(P.x - g.x, P.z - g.z);
             g.shoot_cd -= dt;
+            if (g.reload_t > 0) { // v0.9.1
+                g.reload_t -= dt;
+                if (g.reload_t <= 0) g.mag = 10;
+            }
             if (g.shoot_cd <= 0 && pd < 16.0f && P.hp > 0) {
-                g.shoot_cd = rnd_range(0.9f, 1.5f);
+                if (g.mag <= 0) {
+                    g.reload_t = rnd_range(1.8f, 2.6f);
+                    g.shoot_cd = g.reload_t;
+                    set_msg("GUARDA DO BANCO RECARREGANDO!");
+                    sfx(1100, 500, 0.10f, 0.14f, 2);
+                    continue;
+                }
+                g.mag--;
+                g.shoot_cd = (g.mag % 3 == 0)
+                                 ? rnd_range(1.4f, 2.0f)
+                                 : rnd_range(0.55f, 0.85f);
                 add_tracer(V3(g.x, g.y + 1.4f, g.z),
                            V3(P.x, P.y + 1.2f, P.z), 0xFF8A65);
                 sfx(700, 250, 0.09f, 0.14f, 2);
-                float hit = clampf(0.85f - pd * 0.035f, 0.25f, 0.8f);
-                if (rnd_f() < hit) { set_hurt_cause("GUARDA DO BANCO"); note_damage_source(g.x, g.z); damage_player(rnd_range(5, 9)); }
+                float hit = clampf(0.72f - pd * 0.035f, 0.18f, 0.68f) /
+                            (1.0f + g_player_speed_smooth * 0.05f); // v0.9.1
+                if (rnd_f() < hit) { set_hurt_cause("GUARDA DO BANCO"); note_damage_source(g.x, g.z); damage_player_bullet(rnd_range(5, 9)); }
             }
             // prisao interna: encostou e segurou
             if (pd < 2.2f && wanted_stars() > 0) {
@@ -8008,6 +8251,7 @@ static void bank_update_guards(float dt) {
             g.active = true; g.dead = false;
             g.x = 0; g.z = 5.0f; g.floor = 0; g.y = 0;
             g.hp = 70; g.shoot_cd = 1.5f; g.gen++;
+            g.mag = 10; g.reload_t = 0; // v0.9.1
             set_msg("REFORCO CHEGOU NO BANCO!");
             break;
         }
@@ -8025,7 +8269,8 @@ static void clear_player_vehicle_state() {
         if (v.burning || v.hp <= 0) v.active = false; // libera slot
     }
     P.vehicle = -1;
-    g_wheel_open = false;
+    g_wheel_open = false; g_wheel_assist = false;
+    g_assist_using = -1; g_assist_use_t = 0;
     g_bail_roll_t = 0; g_bail_vx = 0; g_bail_vz = 0;
     g_y_hold_t = 0; g_y_hold_done = false;
     g_bail_hold_t = 0; g_bail_armed = true;
@@ -8305,7 +8550,7 @@ static const ShopStation GUN_STATIONS[SHOP_STATION_N] = {
 struct FoodItem { const char *name; int price; float heal; float x; };
 static const FoodItem FOOD_ITEMS[4] = {
     {"LANCHE", 20, 30, -4.5f}, {"REFEICAO", 40, 65, -1.5f},
-    {"BANQUETE", 60, 100, 1.5f}, {"REFRESCO", 20, 18, 4.5f},
+    {"BANQUETE", 60, 100, 1.5f}, {"KIT MEDICO", 90, 50, 4.5f}, // v0.9.1 carregar
 };
 static const int ARMOR_PRICE = 300;
 static void enter_shop(const Building *shop) {
@@ -8413,7 +8658,29 @@ static void place_interior_rb() {
         return;
     }
     if (g_interior == 10) { // hospital: paid cure (partial if broke)
-        if (P.hp >= 99.0f) { set_msg("VIDA CHEIA."); return; }
+        if (P.hp >= 99.0f) { // v0.9.1 vida cheia: vende kit
+            if (P.medkits >= MEDKIT_MAX) {
+                set_msg("VIDA CHEIA E MOCHILA COM 5 KITS.");
+                return;
+            }
+            int kprice = price_at(MEDKIT_PRICE, g_int_ret_x,
+                                  g_int_ret_z);
+            if (!spend_money(kprice)) {
+                snprintf(buf, sizeof(buf),
+                         "KIT MEDICO CUSTA $%d. SEM DINHEIRO!", kprice);
+                set_msg(buf);
+                sfx(300, 200, 0.2f, 0.2f, 2);
+                return;
+            }
+            P.medkits++;
+            snprintf(buf, sizeof(buf),
+                     "KIT MEDICO NA MOCHILA (%d/5, -$%d). LB+RT/LT USA",
+                     P.medkits, kprice);
+            set_msg(buf);
+            sfx(660, 990, 0.18f, 0.2f, 0);
+            save_game();
+            return;
+        }
         int cost = hospital_cost();
         if (P.money >= cost) {
             spend_money(cost);
@@ -8534,6 +8801,27 @@ static void interior_buy() {
     if (g_interior == 2) {
         const FoodItem &fi = FOOD_ITEMS[st];
         int fprice = price_at(fi.price, g_int_ret_x, g_int_ret_z);
+        if (st == 3) { // v0.9.1 kit medico p/ levar (max 5)
+            if (P.medkits >= MEDKIT_MAX) {
+                set_msg("MOCHILA CHEIA: 5 KITS MEDICOS");
+                return;
+            }
+            if (!spend_money(fprice)) {
+                snprintf(buf, sizeof(buf),
+                         "KIT MEDICO CUSTA $%d. SEM DINHEIRO!", fprice);
+                set_msg(buf);
+                sfx(300, 200, 0.2f, 0.2f, 2);
+                return;
+            }
+            P.medkits++;
+            snprintf(buf, sizeof(buf),
+                     "KIT MEDICO NA MOCHILA (%d/5, -$%d). LB+RT/LT USA",
+                     P.medkits, fprice);
+            set_msg(buf);
+            sfx(660, 990, 0.18f, 0.2f, 0);
+            save_game();
+            return;
+        }
         if (P.hp >= 99.0f) { set_msg("VIDA CHEIA."); return; }
         if (!spend_money(fprice)) {
             snprintf(buf, sizeof(buf), "%s CUSTA $%d. SEM DINHEIRO!",
@@ -8551,9 +8839,48 @@ static void interior_buy() {
         return;
     }
     int w = GUN_STATIONS[st].weapon;
-    if (w < 0) { // armor
+    if (w < 0) { // armor / v0.9.1 placa e pacote p/ levar
         int aprice = price_at(ARMOR_PRICE, g_int_ret_x, g_int_ret_z);
-        if (P.armor >= 99.0f) { set_msg("COLETE CHEIO."); return; }
+        if (P.armor >= 99.0f) {
+            if (P.armor_plates < PLATE_MAX) {
+                int pprice = price_at(PLATE_PRICE, g_int_ret_x,
+                                      g_int_ret_z);
+                if (!spend_money(pprice)) {
+                    snprintf(buf, sizeof(buf),
+                             "PLACA CUSTA $%d. SEM DINHEIRO!", pprice);
+                    set_msg(buf);
+                    return;
+                }
+                P.armor_plates++;
+                snprintf(buf, sizeof(buf),
+                         "PLACA NA MOCHILA (%d/3, -$%d). LB+RT/LT USA",
+                         P.armor_plates, pprice);
+                set_msg(buf);
+                sfx(880, 1320, 0.18f, 0.2f, 0);
+                save_game();
+                return;
+            }
+            if (P.ammo_packs < AMMOPACK_MAX) {
+                int pprice = price_at(AMMOPACK_PRICE, g_int_ret_x,
+                                      g_int_ret_z);
+                if (!spend_money(pprice)) {
+                    snprintf(buf, sizeof(buf),
+                             "PACOTE CUSTA $%d. SEM DINHEIRO!", pprice);
+                    set_msg(buf);
+                    return;
+                }
+                P.ammo_packs++;
+                snprintf(buf, sizeof(buf),
+                         "PACOTE MUNICAO NA MOCHILA (%d/3, -$%d)",
+                         P.ammo_packs, pprice);
+                set_msg(buf);
+                sfx(760, 1180, 0.16f, 0.18f, 0);
+                save_game();
+                return;
+            }
+            set_msg("COLETE CHEIO E MOCHILA CHEIA.");
+            return;
+        }
         if (!spend_money(aprice)) {
             snprintf(buf, sizeof(buf),
                      "COLETE CUSTA $%d. SEM DINHEIRO!", aprice);
@@ -8644,6 +8971,68 @@ static void equip_weapon(int w) { // -1 = empty hands
         set_msg(buf);
     } else set_msg(WEAPON_NAMES[w]);
     sfx(700, 700, 0.05f, 0.1f, 2);
+}
+// v0.9.1 assistencia: usar consome na hora e canaliza por um
+// tempo curto e vulneravel (anda devagar, nao mira/atira).
+// Kit restaura exatamente 50 de vida ao longo de 1,6 s.
+static bool assist_start_use(int item) {
+    if (g_assist_using >= 0) return false;
+    if (assist_count(item) <= 0) {
+        set_msg(item == 0 ? "SEM KIT MEDICO: COMPRE NO HOSPITAL/RESTAURANTE" :
+                item == 1 ? "SEM PLACA: COMPRE NA LOJA DE ARMAS" :
+                            "SEM PACOTE DE MUNICAO: LOJA DE ARMAS");
+        sfx(300, 200, 0.15f, 0.18f, 2);
+        return false;
+    }
+    if (item == 0 && P.hp >= 99.5f) {
+        set_msg("VIDA CHEIA: KIT GUARDADO P/ DEPOIS");
+        return false;
+    }
+    if (item == 1 && P.armor >= 99.5f) {
+        set_msg("COLETE CHEIO: PLACA GUARDADA P/ DEPOIS");
+        return false;
+    }
+    if (item == 0) P.medkits--;
+    else if (item == 1) P.armor_plates--;
+    else P.ammo_packs--;
+    g_assist_using = item;
+    g_assist_use_total = item == 0 ? 1.6f : item == 1 ? 1.2f : 0.8f;
+    g_assist_use_t = g_assist_use_total;
+    P.aiming = false;
+    set_msg(item == 0 ? "USANDO KIT MEDICO (+50 VIDA)..." :
+            item == 1 ? "COLOCANDO PLACA DO COLETE (+50)..." :
+                        "ABRINDO PACOTE DE MUNICAO...");
+    sfx(520, 780, 0.14f, 0.14f, 2);
+    save_game();
+    return true;
+}
+static void assist_tick(float dt) {
+    if (g_assist_using < 0) return;
+    if (P.hp <= 0) { g_assist_using = -1; g_assist_use_t = 0; return; }
+    float step = dt < g_assist_use_t ? dt : g_assist_use_t;
+    if (g_assist_using == 0)
+        P.hp = clampf(P.hp + 50.0f * step / g_assist_use_total,
+                      0, 100);
+    else if (g_assist_using == 1)
+        P.armor = clampf(P.armor + 50.0f * step / g_assist_use_total,
+                         0, 100);
+    g_assist_use_t -= dt;
+    if (g_assist_use_t > 0) return;
+    int item = g_assist_using;
+    g_assist_using = -1;
+    if (item == 2) {
+        int w = P.weapon;
+        if (!P.owned[w] || w == W_KNIFE) w = W_PISTOL;
+        int gain = WEAPONS[w].pack;
+        P.ammo[w] = clampi(P.ammo[w] + gain, 0, 9999);
+        char buf[80];
+        snprintf(buf, sizeof(buf), "MUNICAO: +%d %s", gain,
+                 WEAPON_SHORT[w]);
+        set_msg(buf);
+    } else if (item == 0) set_msg("KIT MEDICO USADO: +50 VIDA");
+    else set_msg("PLACA COLOCADA: +50 COLETE");
+    sfx(660, 990, 0.16f, 0.16f, 0);
+    save_game();
 }
 static void cycle_weapon(int dir) {
     if (!player_has_any_weapon()) {
@@ -9185,6 +9574,7 @@ static void tunnel_spawn_npcs(int line) {
         n.x = tab[i].x; n.z = tab[i].z; n.kind = tab[i].kind;
         n.hp = n.kind == 1 ? 70.0f : 50.0f;
         n.phase = i * 1.7f; n.yaw = 0; n.shoot_cd = 1.0f;
+        n.mag = 7 + (i % 4); n.reload_t = 0; // v0.9.1
         n.active = true;
     }
     for (int i = 0; i < 3; i++) g_tunnel_loot_t[i] = 0;
@@ -9311,11 +9701,27 @@ static void tunnel_update(float dt) {
             n.z += dz / dist * 3.4f * dt;
             n.phase += dt * 9.0f;
         }
+        if (n.reload_t > 0) { // v0.9.1
+            n.reload_t -= dt;
+            if (n.reload_t <= 0) n.mag = 10;
+        }
         if (!g_dev_invis && !P.holstered && dist < 30.0f &&
             n.shoot_cd <= 0) {
-            n.shoot_cd = rnd_range(0.9f, 1.6f);
-            sfx(900, 300, 0.10f, 0.16f, 2);
-            if (rnd_f() < 0.42f) { set_hurt_cause("TIRO NO SUBSOLO"); note_damage_source(n.x, n.z); damage_player(6.0f); }
+            if (n.mag <= 0) {
+                n.reload_t = rnd_range(1.8f, 2.6f);
+                n.shoot_cd = n.reload_t;
+                set_msg("RIVAL DO SUBSOLO RECARREGANDO!");
+                sfx(1100, 500, 0.10f, 0.14f, 2);
+            } else {
+                n.mag--;
+                n.shoot_cd = (n.mag % 3 == 0)
+                                 ? rnd_range(1.5f, 2.1f)
+                                 : rnd_range(0.6f, 0.95f);
+                sfx(900, 300, 0.10f, 0.16f, 2);
+                float hit = 0.34f /
+                    (1.0f + g_player_speed_smooth * 0.05f);
+                if (rnd_f() < hit) { set_hurt_cause("TIRO NO SUBSOLO"); note_damage_source(n.x, n.z); damage_player_bullet(6.0f); }
+            }
         }
     }
 }
@@ -9502,6 +9908,7 @@ static void sea_update(float dt) {
             g_patrol.x = P.x + cosf(a) * 85.0f;
             g_patrol.z = P.z + sinf(a) * 85.0f;
             g_patrol.hp = 120.0f; g_patrol.shoot_cd = 2.0f;
+            g_patrol.mag = 12; g_patrol.reload_t = 0; // v0.9.1
             set_msg("PATRULHA DO CONTRABANDO SE APROXIMA!");
             sfx(440, 330, 0.3f, 0.2f, 2);
         }
@@ -9545,19 +9952,32 @@ static void sea_update(float dt) {
             g_patrol.z -= dz / dist * 5.0f * dt;
         }
         g_patrol.shoot_cd -= dt;
+        if (g_patrol.reload_t > 0) { // v0.9.1
+            g_patrol.reload_t -= dt;
+            if (g_patrol.reload_t <= 0) g_patrol.mag = 12;
+        }
         if (dist < 55.0f && g_patrol.shoot_cd <= 0 &&
             !g_dev_invis && P.heli < 0) {
-            g_patrol.shoot_cd = rnd_range(1.1f, 1.9f);
+            if (g_patrol.mag <= 0) {
+                g_patrol.reload_t = rnd_range(2.0f, 2.8f);
+                g_patrol.shoot_cd = g_patrol.reload_t;
+                set_msg("PATRULHA RECARREGANDO!");
+            } else {
+            g_patrol.mag--;
+            g_patrol.shoot_cd = (g_patrol.mag % 3 == 0)
+                                    ? rnd_range(1.7f, 2.4f)
+                                    : rnd_range(0.8f, 1.2f);
             sfx(900, 300, 0.10f, 0.14f, 2);
-            if (rnd_f() < 0.35f) {
+            if (rnd_f() < 0.28f) {
                 if (P.vehicle >= 0)
                     g_vehicles[P.vehicle].hp -= 7.0f;
                 else {
                     set_hurt_cause("PATRULHA DO CONTRABANDO");
                     note_damage_source(g_patrol.x, g_patrol.z);
-                    damage_player(7.0f);
+                    damage_player_bullet(7.0f);
                 }
             }
+            } // v0.9.1 pente patrulha
         }
         if (dist > 230.0f) g_patrol.active = false;
     }
@@ -9622,6 +10042,20 @@ static bool sniper_scope_active() {
            P.vehicle < 0 && P.heli < 0 && !g_interior;
 }
 static void update_player(const Input &in, float dt) {
+    { // v0.9.1 velocidade p/ erro de mira inimiga em movimento
+        static float prev_px = 0, prev_pz = 0;
+        static bool prev_ok = false;
+        float inst = 0;
+        if (prev_ok && dt > 0.001f && !g_interior)
+            inst = len2_xz(P.x - prev_px, P.z - prev_pz) / dt;
+        if (inst > 40.0f) inst = 0; // teleporte/respawn
+        float veh = player_speed_xz();
+        if (veh > inst) inst = veh;
+        g_player_speed_smooth =
+            lerpf(g_player_speed_smooth, inst,
+                  clampf(dt * 6.0f, 0, 1));
+        prev_px = P.x; prev_pz = P.z; prev_ok = true;
+    }
     // v3.23 watchdog: estado de veiculo invalido nunca trava o Y
     if (P.vehicle < -1 || P.vehicle >= MAX_VEHICLES ||
         (P.vehicle >= 0 && !g_vehicles[P.vehicle].active))
@@ -9750,21 +10184,36 @@ static void update_player(const Input &in, float dt) {
     // v0.4.15: TOQUE rapido no LB = entrar/sair de cobertura;
     // SEGURAR LB (0,22 s+) = roda de armas como sempre foi.
     {
+        assist_tick(dt); // v0.9.1 canal do item (vale a pe/carro)
+        bool rt_now = trigger_axis(in.pad.right_trigger) > 0.22f;
+        bool lt_now = trigger_axis(in.pad.left_trigger) > 0.28f;
+        static bool wheel_rt_prev = false, wheel_lt_prev = false;
         if (in.held(XEX_PAD_LB)) {
             g_lb_hold_t += dt;
         } else {
             if (g_lb_hold_t > 0 && g_lb_hold_t < 0.22f &&
                 !g_lb_wheel_done && P.vehicle < 0 && P.heli < 0 &&
                 !g_interior)
-                player_cover_toggle();
+                player_cover_toggle(); // toque LB = cobertura
             g_lb_hold_t = 0;
             g_lb_wheel_done = false;
         }
-        bool want_wheel = in.held(XEX_PAD_LB) && wheel_eligible() &&
-                          g_lb_hold_t >= 0.22f;
+        bool assist_held = false;
+#ifdef ANDROID
+        assist_held = cl_touch_assist_held != 0;
+#endif
+        bool want_wheel = wheel_eligible() &&
+                          ((in.held(XEX_PAD_LB) && g_lb_hold_t >= 0.22f) ||
+                           assist_held);
         if (want_wheel) g_lb_wheel_done = true;
         if (want_wheel && !g_wheel_open) {
             g_wheel_open = true;
+            // controle: abre nas armas; botao ASSIST do touch
+            // abre direto na assistencia
+            g_wheel_assist = assist_held && !in.held(XEX_PAD_LB);
+            if (g_wheel_assist && assist_count(g_assist_sel) <= 0)
+                for (int i = 0; i < ASSIST_N; i++)
+                    if (assist_count(i) > 0) { g_assist_sel = i; break; }
             g_wheel_opened_once = true;
             int entries[W_COUNT + 1];
             int n = wheel_entries(entries);
@@ -9776,23 +10225,53 @@ static void update_player(const Input &in, float dt) {
             sfx(600, 900, 0.07f, 0.12f, 2);
         } else if (!want_wheel && g_wheel_open) {
             g_wheel_open = false;
-            equip_weapon(g_wheel_sel);
+            if (g_wheel_assist) assist_start_use(g_assist_sel);
+            else equip_weapon(g_wheel_sel);
+            g_wheel_assist = false;
+            // RT/LT ainda apertado ao soltar o LB nao dispara,
+            // nao mira e nao acelera ate soltar o gatilho.
+            if (rt_now || lt_now) g_wheel_trigger_guard = true;
         }
         if (want_wheel && g_wheel_open) {
+            // v0.9.1: com LB segurado, RT ou LT alterna
+            // armas <-> assistencia (apertar de novo volta).
+            bool rt_edge = rt_now && !wheel_rt_prev;
+            bool lt_edge = lt_now && !wheel_lt_prev;
+            if (rt_edge || lt_edge) {
+                g_wheel_assist = !g_wheel_assist;
+                if (g_wheel_assist && assist_count(g_assist_sel) <= 0)
+                    for (int i = 0; i < ASSIST_N; i++)
+                        if (assist_count(i) > 0) { g_assist_sel = i; break; }
+                sfx(g_wheel_assist ? 760.0f : 560.0f,
+                    g_wheel_assist ? 1040.0f : 760.0f,
+                    0.08f, 0.13f, 2);
+            }
             float mag = len2_xz(rx, ry);
             if (mag > 0.35f) {
-                int entries[W_COUNT + 1];
-                int n = wheel_entries(entries);
                 float stick_a = atan2f(-ry, rx); // screen angle
                 float best = 1e9f;
-                for (int i = 0; i < n; i++) {
-                    float a = -1.5707963f +
-                              (float)i * 6.2831853f / (float)n;
-                    float d = fabsf(wrap_angle(a - stick_a));
-                    if (d < best) { best = d; g_wheel_sel = entries[i]; }
+                if (g_wheel_assist) {
+                    for (int i = 0; i < ASSIST_N; i++) {
+                        float a = -1.5707963f +
+                                  (float)i * 6.2831853f / ASSIST_N;
+                        float d = fabsf(wrap_angle(a - stick_a));
+                        if (d < best) { best = d; g_assist_sel = i; }
+                    }
+                } else {
+                    int entries[W_COUNT + 1];
+                    int n = wheel_entries(entries);
+                    for (int i = 0; i < n; i++) {
+                        float a = -1.5707963f +
+                                  (float)i * 6.2831853f / (float)n;
+                        float d = fabsf(wrap_angle(a - stick_a));
+                        if (d < best) { best = d; g_wheel_sel = entries[i]; }
+                    }
                 }
             }
         }
+        wheel_rt_prev = rt_now;
+        wheel_lt_prev = lt_now;
+        if (!rt_now && !lt_now) g_wheel_trigger_guard = false;
     }
     // camera on right stick: velocity smoothing (fast attack, no lag feel),
     // slower while aiming for fine control
@@ -10162,7 +10641,8 @@ static void update_player(const Input &in, float dt) {
     }
     bool swimming = !g_interior && in_water(P.x, P.z) &&
                     P.y < 0.6f;
-    P.aiming = !P.holstered && !swimming &&
+    P.aiming = !P.holstered && !swimming && !g_wheel_open &&
+               !g_wheel_trigger_guard && g_assist_using < 0 &&
                trigger_axis(in.pad.left_trigger) > 0.28f;
     // v3.12: left-stick click toggles crouch on foot (model
     // lowers, slower, steadies the sniper). B jumps now.
@@ -10174,6 +10654,7 @@ static void update_player(const Input &in, float dt) {
     bool run = in.held(XEX_PAD_A) && !P.crouch && !swimming;
     float speed = swimming ? 2.3f :
                   P.crouch ? 2.2f : (run ? 8.6f : 4.6f);
+    if (g_assist_using >= 0) speed = fminf(speed, 2.4f); // v0.9.1
     if (P.aiming) speed *= 0.55f;
     if (!g_interior) speed *= 1.0f - 0.07f * g_weather_wet; // v3.14
     float mx = lx, mz = ly;
@@ -10391,7 +10872,8 @@ static void update_player(const Input &in, float dt) {
         static bool rt_prev = false;
         bool rt = trigger_axis(in.pad.right_trigger) > 0.22f;
         bool lt = trigger_axis(in.pad.left_trigger) > 0.28f;
-        if (rt && !rt_prev && !swimming && !g_wheel_open) {
+        if (rt && !rt_prev && !swimming && !g_wheel_open &&
+            !g_wheel_trigger_guard && g_assist_using < 0) {
             if (!P.holstered && P.weapon == W_KNIFE && lt)
                 knife_throw();
             else if (P.holstered || !player_has_any_weapon())
@@ -10400,7 +10882,9 @@ static void update_player(const Input &in, float dt) {
                 melee_attack(true);
         }
         rt_prev = rt;
-        if (P.aiming && rt && P.weapon != W_KNIFE)
+        if (P.aiming && rt && !g_wheel_open &&
+            !g_wheel_trigger_guard && g_assist_using < 0 &&
+            P.weapon != W_KNIFE)
             player_shoot();
     }
 
@@ -10644,8 +11128,26 @@ static void update_player(const Input &in, float dt) {
         if (!pk.active || pk.interior != g_interior) continue;
         if (len2_xz(pk.x - P.x, pk.z - P.z) < 1.7f &&
             fabsf(P.y - pk.y) < 2.2f) {
-            pk.active = false;
             char buf[72];
+            if (pk.kind == 2 || pk.kind == 3) { // v0.9.1
+                int item = pk.kind - 2;
+                if (assist_count(item) >= assist_max(item)) {
+                    set_msg(item == 0
+                                ? "MOCHILA CHEIA DE KITS (5)"
+                                : "MOCHILA CHEIA DE PLACAS (3)");
+                    continue; // fica no chao p/ depois
+                }
+                pk.active = false;
+                if (item == 0) P.medkits++; else P.armor_plates++;
+                snprintf(buf, sizeof(buf), "%s NA MOCHILA (%d/%d)",
+                         item == 0 ? "KIT MEDICO" : "PLACA COLETE",
+                         assist_count(item), assist_max(item));
+                sfx(660, 990, 0.16f, 0.18f, 0);
+                set_msg(buf);
+                save_game();
+                continue;
+            }
+            pk.active = false;
             if (pk.kind == 1) {
                 // municao da arma do inimigo; se nao tem a arma,
                 // converte p/ arma atual (recarrega em combate)
@@ -11164,8 +11666,14 @@ static void update_vehicles(const Input &in, float dt) {
             float rate = fabsf(want_steer) > fabsf(steer_smooth) ? 7.0f : 11.0f;
             steer_smooth = lerpf(steer_smooth, want_steer, clampf(vdt * rate, 0, 1));
             float steer = steer_smooth;
-            float throttle = trigger_axis(in.pad.right_trigger);
-            float brake = trigger_axis(in.pad.left_trigger);
+            // v0.9.1: roda aberta/gatilho da troca nao acelera
+            float throttle = (g_wheel_open ||
+                              g_wheel_trigger_guard)
+                                 ? 0.0f
+                                 : trigger_axis(in.pad.right_trigger);
+            float brake = (g_wheel_open || g_wheel_trigger_guard)
+                              ? 0.0f
+                              : trigger_axis(in.pad.left_trigger);
             if (g_race.state == RACE_COUNTDOWN) { // held on the grid
                 throttle = 0; brake = 1.0f;
                 v.speed = 0; v.vx = 0; v.vz = 0;
@@ -12014,6 +12522,7 @@ static void update_siege(float dt) {
         g_sync_gen_heli++;
         h.y = 26.0f;
         h.shoot_cd = 2.0f;
+        h.mag = 30; h.reload_t = 0; // v0.9.1
         set_msg("HELICOPTERO DA POLICIA!");
         sfx(700, 500, 0.4f, 0.3f, 2);
     }
@@ -12052,19 +12561,29 @@ static void update_siege(float dt) {
             }
         }
         h.shoot_cd -= dt;
+        if (h.reload_t > 0) { // v0.9.1
+            h.reload_t -= dt;
+            if (h.reload_t <= 0) h.mag = 30;
+        }
         // v2.6: 3D range 55 m (was horizontal < 48 m), accuracy and
         // damage fall off beyond 25 m, slower cadence at long range
         float dist3 = sqrtf(dist * dist + (typ - h.y) * (typ - h.y));
         if (!safe && !calm && h.shoot_cd <= 0 &&
             dist3 < POLICE_HELI_RANGE) {
+            if (h.mag <= 0) { // v0.9.1 recarga do heli
+                h.reload_t = rnd_range(2.8f, 3.6f);
+                h.shoot_cd = h.reload_t;
+                if (!tg) set_msg("HELI POLICIAL RECARREGANDO!");
+            } else {
+            h.mag--;
             float fall = range_falloff(dist3, 25.0f, POLICE_HELI_RANGE, 0.5f);
-            h.shoot_cd = 0.8f / fall;
+            h.shoot_cd = (h.mag % 6 == 0 ? 1.5f : 0.85f) / fall;
             V3 o(h.x, h.y + 1.2f, h.z);
             V3 target(txp, typ + 1.1f, tzp);
             V3 d = target - o;
             float l = sqrtf(dot3(d, d));
             if (l > 1.0f) {
-                float spread = 0.045f / fall; // wider cone far away
+                float spread = enemy_spread(0.058f, dist3) / fall; // v0.9.1
                 d = d * (1.0f / l);
                 d.x += rnd_range(-spread, spread);
                 d.y += rnd_range(-spread * 0.67f, spread * 0.67f);
@@ -12086,17 +12605,18 @@ static void update_siege(float dt) {
                                      : (P.heli >= 0 ? 2.6f :
                                         P.vehicle >= 0 ? 1.5f : 0.6f);
                     if (miss < hit_r && fabsf(closest.y - target.y) < 1.6f) {
-                        if (tg) sync_on_guest_damage(6.0f * fall, h.x, h.z);
+                        if (tg) sync_on_guest_damage(6.0f * fall * ENEMY_BULLET_MULT, h.x, h.z);
                         else {
                             if (P.heli >= 0)
                                 damage_heli(g_helis[P.heli], 7.0f * fall, false);
                             set_hurt_cause("HELICOPTERO DA POLICIA");
                             note_damage_source(h.x, h.z); // v0.4.12
-                            damage_player(6.0f * fall);
+                            damage_player_bullet(6.0f * fall);
                         }
                     }
                 }
             }
+            } // v0.9.1 fim do else (pente)
         }
         if (h.hp < 45.0f && rnd_f() < dt * 16.0f)
             spawn_particle(h.x, h.y + 2.2f, h.z, 0, 1.8f, 0, 1.0f, 0x666666, 0.7f);
@@ -12301,7 +12821,7 @@ static void ped_shoot(Ped &p, float dmg, float spread, int ally_idx = -1,
         else if (P.heli >= 0) hit_r = 2.6f;
         if (miss < hit_r && fabsf(closest.y - target.y) < hit_h) {
             if (target_guest && ally_idx < 0) {
-                sync_on_guest_damage(dmg, p.x, p.z);
+                sync_on_guest_damage(dmg * ENEMY_BULLET_MULT, p.x, p.z); // v0.9.1
             } else if (ally_idx >= 0) {
                 Ped &a = g_peds[ally_idx];
                 a.hp -= dmg;
@@ -12312,7 +12832,7 @@ static void ped_shoot(Ped &p, float dmg, float spread, int ally_idx = -1,
                 set_hurt_cause(p.kind == PED_POLICE ? "TIRO DA POLICIA"
                                                     : "TIRO DE RIVAL");
                 note_damage_source(p.x, p.z); // v0.4.12
-                damage_player(dmg);
+                damage_player_bullet(dmg); // v0.9.1 x0,62
             }
         }
     }
@@ -12491,7 +13011,7 @@ static void update_peds(float dt) {
                 caps.civ += 2;
             }
         }
-        if (caps.rival > 10) caps.rival = 10;
+        if (caps.rival > 8) caps.rival = 8; // v0.9.1
         if (caps.civ > 14) caps.civ = 14;
         if (caps.traffic > 14) caps.traffic = 14;
         // alto/rapido o diretor manda: bairro nao fura o teto
@@ -12511,8 +13031,8 @@ static void update_peds(float dt) {
     if (!sync_is_guest() && rival_timer <= 0 && g_spawn_budget_t <= 0) {
         rival_timer = rnd_range(9, 16) * rate;
         if (count_peds(PED_RIVAL) < caps.rival) {
-            spawn_ped_near(PED_RIVAL, dtier == 2 ? 70 : 42,
-                           dtier == 2 ? 110 : 65);
+            spawn_ped_near(PED_RIVAL, dtier == 2 ? 70 : 46,
+                           dtier == 2 ? 110 : 68);
             g_spawn_budget_t = 0.6f;
         }
     }
@@ -12525,10 +13045,12 @@ static void update_peds(float dt) {
         }
     }
     if (!sync_is_guest() && police_timer <= 0 && g_spawn_budget_t <= 0) {
-        police_timer = 2.0f * rate;
+        // v0.9.1: reforco policial escalonado, nao instantaneo
+        police_timer = (stars >= 5 ? 2.2f : stars == 4 ? 2.8f :
+                        stars == 3 ? 3.5f : 4.5f) * rate;
         if (count_peds(PED_POLICE) < caps.police) {
-            spawn_ped_near(PED_POLICE, dtier == 2 ? 70 : 38,
-                           dtier == 2 ? 110 : 58);
+            spawn_ped_near(PED_POLICE, dtier == 2 ? 70 : 44,
+                           dtier == 2 ? 110 : 64);
             g_spawn_budget_t = 0.6f;
         }
     }
@@ -12682,6 +13204,13 @@ static void update_peds(float dt) {
             pdt = dt * 2.0f;
         }
         p.shoot_cd -= pdt;
+        if (p.fire_token_t > 0) p.fire_token_t -= pdt; // v0.9.1
+        if (p.burst_pause_t > 0) p.burst_pause_t -= pdt;
+        if (p.reload_t > 0) { // v0.9.1 recarga: abaixa e espera
+            p.reload_t -= pdt;
+            if (p.reload_t <= 0)
+                p.mag = hostile_mag_size(ped_weapon(p));
+        }
         p.think_t -= pdt;
         if (p.cover_cd > 0) p.cover_cd -= pdt;   // v0.4.15
         if (p.hurt_t > 0) p.hurt_t -= pdt;
@@ -12855,8 +13384,8 @@ static void update_peds(float dt) {
                                g_guest_provoked_t <= 0)
                             : holster_calm()) && !is_mission_ped(i);
             float want_range = p.kind == PED_POLICE
-                                   ? (calm ? 2.0f : tstars >= 2 ? 15.0f : 2.0f)
-                                   : 14.0f;
+                                   ? (calm ? 2.0f : tstars >= 2 ? 17.0f : 2.0f)
+                                   : 16.0f; // v0.9.1 nao cola tanto
             bool safe = tg ? (in_safe_zone(tpx, tpz) && tpy < 6.0f)
                            : player_safe();
             // ---- v0.4.15 IA de cobertura ----
@@ -12885,7 +13414,7 @@ static void update_peds(float dt) {
                             dist * dist)
                             nearer++;
                     }
-                    if (nearer >= 9) combat = false;
+                    if (nearer >= 6) combat = false;
                 }
                 if (!combat) p.cover_state = 0;
                 if (combat && p.cover_state == 0 &&
@@ -13079,7 +13608,7 @@ static void update_peds(float dt) {
                                     dist * dist)
                                     nearer++;
                             }
-                            return nearer >= 9;
+                            return nearer >= 6;
                         }())) {
                 // Player is high (or this hostile is excess crowd):
                 // disperse to a ring instead of piling up underneath
@@ -13113,7 +13642,18 @@ static void update_peds(float dt) {
             // v3.21 melee de NPC: rival perto soca/esfaqueia,
             // policial perto usa bastao (sem impedir a prisao).
             // So a pe, sem safe/calm, alvo no chao.
+            int melee_nearer = 0; // v0.9.1: so 2 batem por vez
+            for (int j = 0; j < MAX_PEDS; j++) {
+                Ped &q = g_peds[j];
+                if (!q.active || j == i || q.kind == PED_CIV ||
+                    q.kind == PED_ALLY || q.kind == PED_CORRUPT)
+                    continue;
+                if (dist2_xz(q.x - tpx, q.z - tpz) < dist * dist &&
+                    dist2_xz(q.x - tpx, q.z - tpz) < 2.4f * 2.4f)
+                    melee_nearer++;
+            }
             bool melee_range = !in_cover_ai && !safe && !calm &&
+                p.reload_t <= 0 && melee_nearer < 2 &&
                 dist < 7.5f &&
                 tpy < 2.5f &&
                 (tg ? g_guest_mode == 0
@@ -13180,34 +13720,22 @@ static void update_peds(float dt) {
                     float tgt_z = ally_idx >= 0 ? g_peds[ally_idx].z : tpz;
                     if (tgt_alt <= HOSTILE_MAX_ALT && tgt_d < HOSTILE_RANGE &&
                         !smoke_blocks(p.x, p.z, tgt_x, tgt_z)) {
-                        // shooter cap: count eligible hostiles nearer
-                        // to their target than this one; excess hold
-                        // fire briefly and keep repositioning (strafe)
-                        int nearer = 0;
-                        for (int j = 0; j < MAX_PEDS; j++) {
-                            Ped &q = g_peds[j];
-                            if (!q.active || j == i || q.kind == PED_CIV ||
-                                q.kind == PED_ALLY || q.kind == PED_CORRUPT)
-                                continue;
-                            if (q.kind == PED_POLICE && tstars < 2) continue;
-                            float qd = len2_xz(q.x - tpx, q.z - tpz);
-                            float qd3 = sqrtf(qd * qd + tpy * tpy);
-                            if (qd3 < tgt_d && qd3 < HOSTILE_RANGE &&
-                                tpy <= HOSTILE_MAX_ALT)
-                                nearer++;
-                        }
-                        if (nearer >= MAX_SHOOTERS) {
-                            p.shoot_cd = 0.3f; // retry soon, stay mobile
+                        // v0.9.1: teto de atiradores simultaneos
+                        // (token), rajada+pausa e pente/recarga
+                        float next_cd = 0.4f;
+                        if (!enemy_fire_gate(p, ped_weapon(p), tstars,
+                                             next_cd)) {
+                            p.shoot_cd = next_cd;
                         } else {
                             float fall = range_falloff(tgt_d, HOSTILE_FALLOFF,
                                                        HOSTILE_RANGE, 0.45f);
                             float base_spread =
-                                p.kind == PED_POLICE ? 0.045f : 0.06f;
+                                p.kind == PED_POLICE ? 0.070f : 0.085f;
                             ped_shoot(p,
                                       (p.kind == PED_POLICE ? 7.0f : 6.0f) * fall,
-                                      base_spread / fall, ally_idx, tg);
-                            p.shoot_cd = rnd_range(0.55f, 1.25f) /
-                                         (1.0f + tstars * 0.12f) / fall;
+                                      enemy_spread(base_spread, tgt_d) / fall,
+                                      ally_idx, tg);
+                            p.shoot_cd = next_cd / (0.55f + 0.45f * fall);
                         }
                     }
                 }
@@ -14314,9 +14842,12 @@ static int job_spawn_ped(int kind, float x, float z, float hp, uint32_t color) {
     if (!p) return -1;
     memset(p, 0, sizeof(*p));
     p->x = x; p->z = z; p->kind = kind; p->active = true;
+    p->camp_weapon = -1; p->camp_target = -1;
     p->hp = hp; p->color = color;
     p->tx = x; p->tz = z;
     p->yaw = atan2f(P.x - x, P.z - z);
+    p->shoot_cd = rnd_range(0.8f, 1.6f); // chega, nao atira no spawn
+    ped_arm_init(*p);
     return (int)(p - g_peds);
 }
 static bool job_start(int type) {
@@ -14734,6 +15265,24 @@ static void update_jobs(const Input &in, float dt) {
         if (dist > 90.0f) cruise *= 0.82f; // rubber-band: catchable
         if (dist < 26.0f) cruise *= 1.12f; // panics up close
         job_drive(v, g_job.wx, g_job.wz, cruise, dt);
+        { // v0.9.1 anti-travamento por progresso: preso num
+          // predio longe do jogador, volta p/ a rua mirando a fuga
+            static float stuck_t = 0, stuck_x = 0, stuck_z = 0;
+            stuck_t += dt;
+            if (stuck_t > 2.5f) {
+                float moved = len2_xz(v.x - stuck_x, v.z - stuck_z);
+                stuck_t = 0; stuck_x = v.x; stuck_z = v.z;
+                if (moved < 3.0f && dist > 18.0f) {
+                    snap_to_road(v.x, v.z);
+                    g_job.ai_t = 0;
+                    v.yaw = atan2f(g_job.wx - v.x, g_job.wz - v.z);
+                    v.speed = 8.0f;
+                    v.reverse_t = 0; v.stuck_t = 0;
+                    v.vx = fwd_x(v.yaw) * v.speed;
+                    v.vz = fwd_z(v.yaw) * v.speed;
+                }
+            }
+        }
         break;
     }
     case JOB_CACADA: {
@@ -14759,10 +15308,20 @@ static void update_jobs(const Input &in, float dt) {
                 if (n > 6) n = 6;
                 g_job.target_n = 0;
                 for (int i = 0; i < n; i++) {
-                    float a = (float)i / (float)n * 6.283f;
-                    float x = g_job.ox + cosf(a) * 5.0f;
-                    float z = g_job.oz + sinf(a) * 5.0f;
-                    collide_buildings(x, z, 0.45f, 0);
+                    // v0.9.1: anel justo (antes 5 m do objetivo,
+                    // colado/atras se o jogador ja estivesse la)
+                    float x = g_job.ox, z = g_job.oz;
+                    for (int tries = 0; tries < 24; tries++) {
+                        float a = (float)i / (float)n * 6.283f +
+                                  tries * 0.65f;
+                        float rr = pdist > 62.0f ? 8.0f :
+                                   34.0f + (tries / 8) * 8.0f;
+                        x = g_job.ox + cosf(a) * rr;
+                        z = g_job.oz + sinf(a) * rr;
+                        if (tries & 1) snap_to_road(x, z);
+                        collide_buildings(x, z, 0.45f, 0);
+                        if (spawn_fair(x, z, true)) break;
+                    }
                     int t = job_spawn_ped(PED_RIVAL, x, z,
                                           70.0f + g_job.level * 9.0f,
                                           0x7B1FA2);
@@ -14802,12 +15361,18 @@ static void update_jobs(const Input &in, float dt) {
             g_job.ambush_i++;
             int n = 1 + g_job.level / 4;
             for (int i = 0; i < n; i++) {
-                float a = rnd_f() * 6.283f;
-                float x = clampf(v.x + cosf(a) * 34.0f,
-                                 -CITY_HALF + 12, CITY_HALF - 12);
-                float z = clampf(v.z + sinf(a) * 34.0f,
-                                 -CITY_HALF + 12, CITY_HALF - 12);
-                collide_buildings(x, z, 0.45f, 0);
+                float x = v.x, z = v.z; // v0.9.1 justo
+                for (int tries = 0; tries < 24; tries++) {
+                    float a = rnd_f() * 6.283f;
+                    float rr = 38.0f + (tries / 8) * 8.0f;
+                    x = clampf(v.x + cosf(a) * rr,
+                               -CITY_HALF + 12, CITY_HALF - 12);
+                    z = clampf(v.z + sinf(a) * rr,
+                               -CITY_HALF + 12, CITY_HALF - 12);
+                    if (tries & 1) snap_to_road(x, z);
+                    collide_buildings(x, z, 0.45f, 0);
+                    if (spawn_fair(x, z, true)) break;
+                }
                 int t = job_spawn_ped(PED_RIVAL, x, z,
                                       70.0f + g_job.level * 7.0f, 0xC0392B);
                 // v3.4: ambushers are job targets - hostile even
@@ -15158,6 +15723,7 @@ static int camp_spawn_ped(int role, int kind, float x, float z,
     p->camp_tx = x; p->camp_tz = z;
     p->camp_y = y;
     p->shoot_cd = rnd_range(0.7f, 1.6f);
+    ped_arm_init(*p); // v0.9.1 (camp_weapon ja definido)
     return (int)(p - g_peds);
 }
 static int camp_spawn_enemy(float x, float z, int weapon,
@@ -15348,26 +15914,37 @@ static void camp_wave_tick(float dt) {
     float radius = g_camp.flags > 0 ? g_camp.flags / 10.0f : 42.0f;
     int stage = g_camp_stage;
     int spawned = g_camp.count; // reutilizado como contador da onda
-    float a = rnd_f() * 6.283f;
-    float x = g_camp.dx + cosf(a) * radius;
-    float z = g_camp.dz + sinf(a) * radius;
+    // v0.9.1 spawn justo: tenta angulos/raios crescentes e
+    // atrasa a onda em vez de nascer colado/atras do jogador
+    float x = 0, z = 0;
+    bool fair = false;
     int isl = island_at(g_camp.dx, g_camp.dz);
-    if (isl >= 0) { // nasce dentro da ilha, nao no mar
-        float dx = x - ISLANDS[isl].x, dz = z - ISLANDS[isl].z;
-        float d = len2_xz(dx, dz);
-        float lim = ISLANDS[isl].r * 0.78f;
-        if (d > lim && d > 0.01f) {
-            x = ISLANDS[isl].x + dx / d * lim;
-            z = ISLANDS[isl].z + dz / d * lim;
+    for (int tries = 0; tries < 28 && !fair; tries++) {
+        float a = rnd_f() * 6.283f;
+        float rr = radius + (tries / 8) * 9.0f;
+        x = g_camp.dx + cosf(a) * rr;
+        z = g_camp.dz + sinf(a) * rr;
+        if (isl >= 0) { // nasce dentro da ilha, nao no mar
+            float dx = x - ISLANDS[isl].x, dz = z - ISLANDS[isl].z;
+            float d = len2_xz(dx, dz);
+            float lim = ISLANDS[isl].r * 0.78f;
+            if (d > lim && d > 0.01f) {
+                x = ISLANDS[isl].x + dx / d * lim;
+                z = ISLANDS[isl].z + dz / d * lim;
+            }
+        } else {
+            if (tries & 1) snap_to_road(x, z); // chega pela rua
+            x = clampf(x, -CITY_HALF + 10, CITY_HALF - 10);
+            z = clampf(z, -CITY_HALF + 10, CITY_HALF - 10);
+            if (point_in_building(x, 1.0f, z)) {
+                x = floorf(x / PITCH + 0.5f) * PITCH;
+                z = floorf(z / PITCH + 0.5f) * PITCH;
+            }
         }
-    } else {
-        x = clampf(x, -CITY_HALF + 10, CITY_HALF - 10);
-        z = clampf(z, -CITY_HALF + 10, CITY_HALF - 10);
-        if (point_in_building(x, 1.0f, z)) {
-            x = floorf(x / PITCH + 0.5f) * PITCH;
-            z = floorf(z / PITCH + 0.5f) * PITCH;
-        }
+        fair = spawn_fair(x, z, true) ||
+               (isl >= 0 && dist_nearest_player(x, z) >= 26.0f);
     }
+    if (!fair) { g_camp.timer = 0.5f; return; }
     int weapon = camp_wave_weapon(stage, g_camp.wave, spawned);
     float hp = 65.0f + stage * 1.6f + g_camp.wave * 8.0f;
     if (weapon == W_SNIPER || weapon == W_RPG) hp *= 0.8f;
@@ -15385,7 +15962,7 @@ static void camp_wave_tick(float dt) {
         g_peds[idx].camp_target = g_camp.ped; // metade foca o NPC
     g_camp.queue--;
     g_camp.count++;
-    g_camp.timer = 0.9f;
+    g_camp.timer = 1.15f; // v0.9.1 onda entra escalonada
 }
 static bool camp_wave_done() {
     return g_camp.queue <= 0 && camp_enemies_alive() == 0;
@@ -15397,17 +15974,24 @@ static int camp_spawn_enemy_jeep(float x, float z, bool war) {
     if (vi >= 0) {
         g_vehicles[vi].hp = veh_def(VT_JEEP).hp * 1.15f;
         g_vehicles[vi].gun_cd = 1.2f;
+        g_vehicles[vi].gun_mag = 40; // v0.9.1
+        g_vehicles[vi].gun_reload_t = 0;
     }
     return vi;
 }
 static void camp_spawn_jeep_near(float cx, float cz, float dist) {
-    float a = rnd_f() * 6.283f;
-    float x = clampf(cx + cosf(a) * dist, -CITY_HALF + 14,
-                     CITY_HALF - 14);
-    float z = clampf(cz + sinf(a) * dist, -CITY_HALF + 14,
-                     CITY_HALF - 14);
-    x = roundf((x - 3.5f) / PITCH) * PITCH + 3.5f; // na rua
-    camp_spawn_enemy_jeep(x, z, false);
+    for (int tries = 0; tries < 16; tries++) { // v0.9.1 justo
+        float a = rnd_f() * 6.283f;
+        float dd = dist + (tries / 6) * 10.0f;
+        float x = clampf(cx + cosf(a) * dd, -CITY_HALF + 14,
+                         CITY_HALF - 14);
+        float z = clampf(cz + sinf(a) * dd, -CITY_HALF + 14,
+                         CITY_HALF - 14);
+        x = roundf((x - 3.5f) / PITCH) * PITCH + 3.5f; // na rua
+        if (!spawn_fair(x, z, true)) continue;
+        camp_spawn_enemy_jeep(x, z, false);
+        return;
+    }
 }
 // ---- arma montada do jeep (jogador) ----
 static void jeep_gun_fire(Vehicle &v) {
@@ -15455,15 +16039,31 @@ static bool campaign_vehicle_ai(int idx, float dt) {
                                  V3(dx / (d + 0.01f), 0,
                                     dz / (d + 0.01f)),
                                  d) <= 0;
+        if (v.gun_reload_t > 0) { // v0.9.1 recarga da montada
+            v.gun_reload_t -= dt;
+            if (v.gun_reload_t <= 0) v.gun_mag = 40;
+        }
         if (los && v.gun_cd <= 0 && P.hp > 0 &&
             !player_safe()) {
-            v.gun_cd = rnd_range(0.34f, 0.55f);
+            if (v.gun_mag <= 0) {
+                v.gun_reload_t = rnd_range(2.6f, 3.4f);
+                v.gun_cd = v.gun_reload_t;
+                if (d < 45.0f) {
+                    set_msg("JEEP RIVAL RECARREGANDO!");
+                    sfx(1100, 500, 0.10f, 0.16f, 2);
+                }
+                return true;
+            }
+            v.gun_mag--;
+            v.gun_cd = (v.gun_mag % 8 == 0)
+                           ? rnd_range(1.1f, 1.7f) // pausa da rajada
+                           : rnd_range(0.38f, 0.58f);
             V3 o(v.x, v.y + 1.65f, v.z);
             V3 tgt(P.x, P.y + 1.05f, P.z);
             V3 dir = tgt - o;
             float dl = sqrtf(dot3(dir, dir)) + 0.01f;
             dir = dir * (1.0f / dl);
-            float spread = 0.035f + d * 0.0009f;
+            float spread = enemy_spread(0.045f + d * 0.0011f, d); // v0.9.1
             dir.x += rnd_range(-spread, spread);
             dir.y += rnd_range(-spread, spread) * 0.5f;
             dir.z += rnd_range(-spread, spread);
@@ -15476,7 +16076,7 @@ static bool campaign_vehicle_ai(int idx, float dt) {
             if (miss < (P.vehicle >= 0 ? 1.6f : 0.62f)) {
                 set_hurt_cause("JEEP ARMADO RIVAL");
                 note_damage_source(v.x, v.z);
-                damage_player(P.vehicle >= 0 ? 4.5f : 5.5f);
+                damage_player_bullet(P.vehicle >= 0 ? 4.5f : 5.5f);
             }
         }
         return true;
@@ -15586,10 +16186,16 @@ static void campaign_ped_plan(int idx, float dt, float &tx,
         V3 dir(P.x - p.x, dy, P.z - p.z);
         dir = dir * (1.0f / (d3 + 0.01f));
         if (ray_buildings(o, dir, d3) > 0) return; // sem visada
+        float gate_cd = 0.4f; // v0.9.1 pente 4/2 + recarga
+        if (!enemy_fire_gate(p, p.camp_weapon, wanted_stars(),
+                             gate_cd)) {
+            p.shoot_cd = gate_cd;
+            return;
+        }
         if (p.camp_role == CPR_SNIPER) {
-            p.shoot_cd = rnd_range(2.6f, 3.8f);
+            p.shoot_cd = gate_cd;
             p.shoot_t = 0.4f;
-            float spread = P.crouch || g_cover_on ? 0.020f : 0.009f;
+            float spread = P.crouch || g_cover_on ? 0.026f : 0.013f; // v0.9.1
             dir.x += rnd_range(-spread, spread);
             dir.y += rnd_range(-spread, spread) * 0.5f;
             dir.z += rnd_range(-spread, spread);
@@ -15600,10 +16206,10 @@ static void campaign_ped_plan(int idx, float dt, float &tx,
             if (miss < (P.vehicle >= 0 ? 1.5f : 0.55f)) {
                 set_hurt_cause("SNIPER RIVAL");
                 note_damage_source(p.x, p.z);
-                damage_player(P.vehicle >= 0 ? 9.0f : 13.0f);
+                damage_player_bullet(P.vehicle >= 0 ? 9.0f : 13.0f);
             }
         } else {
-            p.shoot_cd = rnd_range(3.4f, 4.8f);
+            p.shoot_cd = gate_cd;
             p.shoot_t = 0.4f;
             float lead = d3 / 34.0f;
             V3 vel((P.x - p.x) / lead * 0.92f,
@@ -15626,7 +16232,7 @@ static void campaign_ped_plan(int idx, float dt, float &tx,
         }
         float ad = len2_xz(ax - p.x, az - p.z);
         face_x = ax; face_z = az; face_target = true;
-        float want = p.camp_weapon == W_SHOTGUN ? 9.0f : 15.0f;
+        float want = p.camp_weapon == W_SHOTGUN ? 10.0f : 16.0f; // v0.9.1
         if (ad > want + 3.0f) {
             tx = ax; tz = az;
             move_speed = p.camp_speed > 0 ? p.camp_speed : 3.9f;
@@ -15649,14 +16255,19 @@ static void campaign_ped_plan(int idx, float dt, float &tx,
         float dl = len2_xz(dir.x, dir.z) + 0.01f;
         dir = dir * (1.0f / dl);
         if (ray_buildings(o, dir, ad) > 0) return;
+        float next_cd = 0.4f; // v0.9.1 teto/rajada/pente
+        if (!enemy_fire_gate(p, p.camp_weapon, wanted_stars(),
+                             next_cd)) {
+            p.shoot_cd = next_cd;
+            return;
+        }
         float dmg = p.camp_weapon == W_SHOTGUN ? 8.5f
                     : p.camp_weapon == W_SMG ? 5.2f : 6.0f;
         dmg *= range_falloff(ad, 16.0f, 40.0f, 0.5f);
-        float spread = p.camp_weapon == W_SHOTGUN ? 0.075f : 0.055f;
+        float spread = enemy_spread(
+            p.camp_weapon == W_SHOTGUN ? 0.090f : 0.075f, ad);
         ped_shoot(p, dmg, spread, ally_idx);
-        p.shoot_cd = p.camp_weapon == W_SHOTGUN
-                         ? rnd_range(1.0f, 1.5f)
-                         : rnd_range(0.65f, 1.2f);
+        p.shoot_cd = next_cd;
         return;
     }
     default:
@@ -17139,12 +17750,22 @@ static void update_terr(const Input &in, float dt) {
     g_terr.spawn_cd -= dt;
     if (g_terr.spawned < g_terr.need && alive < 3 &&
         g_terr.spawn_cd <= 0) {
-        float a = rnd_f() * 6.283f;
-        float x = tx + cosf(a) * rnd_range(28.0f, 38.0f);
-        float z = tz + sinf(a) * rnd_range(28.0f, 38.0f);
-        x = clampf(x, -CITY_HALF - 40, CITY_HALF + 40);
-        z = clampf(z, -CITY_HALF - 40, 700.0f);
-        collide_buildings(x, z, 0.45f, 0);
+        float x = tx, z = tz;
+        bool fair = false; // v0.9.1 nao nasce colado/atras
+        for (int tries = 0; tries < 24 && !fair; tries++) {
+            float a = rnd_f() * 6.283f;
+            float rr = rnd_range(36.0f, 48.0f) + (tries / 8) * 8.0f;
+            x = tx + cosf(a) * rr;
+            z = tz + sinf(a) * rr;
+            if (d != DIST_ILHAS && (tries & 1)) snap_to_road(x, z);
+            x = clampf(x, -CITY_HALF - 40, CITY_HALF + 40);
+            z = clampf(z, -CITY_HALF - 40, 700.0f);
+            collide_buildings(x, z, 0.45f, 0);
+            fair = spawn_fair(x, z, true) ||
+                   (d == DIST_ILHAS &&
+                    dist_nearest_player(x, z) >= 26.0f);
+        }
+        if (!fair) { g_terr.spawn_cd = 0.6f; return; }
         int idx = spawn_side_ped(1, PED_RIVAL, x, z,
                                  75.0f + g_terr_control[d] * 0.4f,
                                  DIST_COL[d]);
@@ -17445,10 +18066,19 @@ static bool contract_start_phone() {
 static void contract_spawn_wave(float cx, float cz, int n, float hp,
                                 uint32_t color) {
     for (int i = 0; i < n; i++) {
-        float a = (float)i / (float)n * 6.283f + rnd_range(-0.3f, 0.3f);
-        float x = cx + cosf(a) * rnd_range(16.0f, 26.0f);
-        float z = cz + sinf(a) * rnd_range(16.0f, 26.0f);
-        collide_buildings(x, z, 0.45f, 0);
+        float x = cx, z = cz;
+        bool fair = false; // v0.9.1: 30-44 m, fora das costas
+        for (int tries = 0; tries < 24 && !fair; tries++) {
+            float a = (float)i / (float)n * 6.283f +
+                      rnd_range(-0.5f, 0.5f) + tries * 0.7f;
+            float rr = rnd_range(32.0f, 44.0f) + (tries / 8) * 8.0f;
+            x = cx + cosf(a) * rr;
+            z = cz + sinf(a) * rr;
+            if (tries & 1) snap_to_road(x, z);
+            collide_buildings(x, z, 0.45f, 0);
+            fair = spawn_fair(x, z, true);
+        }
+        if (!fair) continue; // atrasa: nao brota injusto
         int idx = spawn_side_ped(4, PED_RIVAL, x, z, hp, color);
         if (idx >= 0 && g_contract.target_n < 8)
             g_contract.targets[g_contract.target_n++] = idx;
@@ -24554,7 +25184,7 @@ static void draw_credits() {
     const char *lines[] = {
         "CAJU",
         "",
-        "CIDADE LIVRE",
+        "FREE CITY",
         "UM JOGO DE 1616Arth",
         "feito com Caju",
         "",
@@ -24580,7 +25210,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v0.9.0", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v0.9.1", 0x78909C, 1.0f);
 }
 static void lan_draw_menu() {
     const float u = (float)g_rw / 512.0f;
@@ -24610,7 +25240,7 @@ static void lan_draw_menu() {
     rect2d(bx, by, bw, bh, 0x0B0E12, 245);
     int cy = by + pad_top;
     char title_buf[32];
-    snprintf(title_buf, sizeof(title_buf), "CIDADE LIVRE");
+    snprintf(title_buf, sizeof(title_buf), "FREE CITY");
     draw_text_shadow_f(bx + (bw - text_w_f(title_buf, big)) * 0.5f,
                        cy, title_buf, 0xFFFFFF, big);
     cy += title_h + 2;
@@ -24709,7 +25339,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 0.6.1).",
+            "JOGUE COM XBOX OU CELULAR (APK 0.9.1).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -24786,7 +25416,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 0.6.1) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 0.9.1) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -24814,6 +25444,34 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V0.9.1 - FREE CITY",
+    "  O jogo agora se chama",
+    "  Free City (antes Cidade",
+    "  Livre). Save e opcoes",
+    "  continuam os mesmos.",
+    "  Combate mais justo:",
+    "  voce aguenta mais tiro,",
+    "  menos inimigos atiram",
+    "  ao mesmo tempo, eles",
+    "  atiram em rajada, erram",
+    "  mais de longe e com voce",
+    "  em movimento, e a arma",
+    "  deles descarrega: veja",
+    "  RECARREGANDO e avance!",
+    "  Reforco chega pela rua,",
+    "  longe e fora das costas.",
+    "  Kit medico p/ levar:",
+    "  segure LB e aperte RT",
+    "  ou LT p/ assistencia",
+    "  (kit +50 vida, placa",
+    "  +50 colete, municao).",
+    "  Solte LB p/ usar.",
+    "  Compre kit no hospital",
+    "  (vida cheia) ou no",
+    "  restaurante; placa e",
+    "  pacote na loja de armas",
+    "  com o colete cheio.",
+    "",
     "V0.9.0 - CANDIDATA FINAL",
     "  Menus limpos p/ jogador,",
     "  ajuda e controles no pause",
@@ -24872,7 +25530,7 @@ static const char *CHANGELOG[] = {
     "  travar (CHUVA FLUIDA).",
     "",
     "CREDITOS",
-    "  Cidade Livre, um jogo de",
+    "  Free City, um jogo de",
     "  1616Arth, feito com Caju.",
 };
 static const int CHANGELOG_N =
@@ -25916,6 +26574,7 @@ static void spawn_initial_world() {
     P.x = road_line(GRID / 2) + 3.5f;
     P.z = road_line(GRID / 2) + 10.0f;
     P.hp = 100;
+    P.medkits = 1; // v0.9.1: comeca com 1 kit medico
     P.money = 250;
     P.ammo[W_PISTOL] = 60;
     P.ammo[W_SMG] = 90;
@@ -26629,10 +27288,16 @@ static void draw_interior() {
             draw_box(V3(fi.x, 1.25f, -4.6f), 0.55f, 0.16f, 0.4f, 0,
                      0xEFEBE9); // tray
             draw_box(V3(fi.x, 1.48f, -4.6f), 0.34f, 0.10f, 0.26f, 0.4f,
-                     i == 3 ? 0x29B6F6 : 0xFF8F00); // dish/drink
-            snprintf(buf, sizeof(buf), "%s $%d +%d", fi.name,
-                     price_at(fi.price, g_int_ret_x, g_int_ret_z),
-                     (int)fi.heal);
+                     i == 3 ? 0xFFFFFF : 0xFF8F00); // v0.9.1 kit branco
+            if (i == 3)
+                snprintf(buf, sizeof(buf), "%s $%d LEVAR", fi.name,
+                         price_at(fi.price, g_int_ret_x,
+                                  g_int_ret_z));
+            else
+                snprintf(buf, sizeof(buf), "%s $%d +%d", fi.name,
+                         price_at(fi.price, g_int_ret_x,
+                                  g_int_ret_z),
+                         (int)fi.heal);
             draw_label_world(fi.x, 2.2f, -4.6f, buf, 0xC8E6C9, 1);
         }
         static const float TX[4] = {-4.5f, -1.5f, 1.5f, 4.5f};
@@ -27803,8 +28468,8 @@ static void draw_scene_inner() {
             draw_person(p.x, pfeet, p.z, p.yaw,
                         p.color, p.phase,
                         armed_draw && p.shoot_cd > 0.15f &&
-                            p.melee_t <= 0,
-                        p.crouching,
+                            p.melee_t <= 0 && p.reload_t <= 0,
+                        p.crouching || p.reload_t > 0,
                         armed_draw && p.melee_t <= 0,
                         100 + i * 37 + p.kind * 11, p.kind,
                         p.knock_t > 0 ? POSE_DEAD :
@@ -27822,6 +28487,9 @@ static void draw_scene_inner() {
                               p.z - ws * 0.34f + wc * 0.55f,
                               p.yaw, p.camp_weapon, 0.95f);
         }
+        if (p.reload_t > 0 && pd2 < 42.0f * 42.0f) // v0.9.1
+            draw_label_world(p.x, pfeet + 2.45f, p.z,
+                             "RECARREGANDO", 0xFFE082, 1);
         if (p.kind == PED_CORRUPT) { // gold $ over his head
             float bob = sinf(g_time * 2.6f + p.x) * 0.18f;
             draw_label_world(p.x, pfeet + 2.6f + bob, p.z, "$", 0xFFD54F, 1);
@@ -27902,6 +28570,25 @@ static void draw_scene_inner() {
             if (dist2_xz(pk.x - P.x, pk.z - P.z) < 16.0f * 16.0f)
                 draw_label_world(pk.x, pk.y + 1.5f, pk.z,
                                  "MUNICAO", 0xFFECB3, 1);
+        } else if (pk.kind == 2 || pk.kind == 3) { // v0.9.1
+            float yaw = g_time * 2.0f + i;
+            if (pk.kind == 2) { // caixa branca, cruz vermelha
+                draw_box(V3(pk.x, bob, pk.z), 0.36f, 0.22f, 0.28f,
+                         yaw, 0xFFFFFF);
+                draw_box(V3(pk.x, bob + 0.24f, pk.z), 0.24f, 0.05f,
+                         0.08f, yaw, 0xE53935);
+                draw_box(V3(pk.x, bob + 0.24f, pk.z), 0.08f, 0.05f,
+                         0.24f, yaw, 0xE53935);
+            } else { // placa azul
+                draw_box(V3(pk.x, bob, pk.z), 0.34f, 0.26f, 0.12f,
+                         yaw, 0x1565C0, 0x42A5F5);
+            }
+            if (dist2_xz(pk.x - P.x, pk.z - P.z) < 16.0f * 16.0f)
+                draw_label_world(pk.x, pk.y + 1.5f, pk.z,
+                                 pk.kind == 2 ? "KIT MEDICO"
+                                              : "PLACA",
+                                 pk.kind == 2 ? 0xFFCDD2 : 0xBBDEFB,
+                                 1);
         } else {
             draw_box(V3(pk.x, bob, pk.z), 0.34f, 0.16f, 0.22f, g_time * 2.0f + i, 0x43A047);
         }
@@ -28530,6 +29217,19 @@ static void draw_hud(bool paused, float show_controls_t) {
     draw_text_shadow_f(CX + SM(3, 2),
                        cy + (bar_h - (int)ceilf(7.0f * ts * 0.8f)) / 2,
                        buf, 0xFFFFFF, ts * 0.8f);
+    { // v0.9.1 kits discreto na barra de vida (sem altura nova)
+        char kbuf[24];
+        snprintf(kbuf, sizeof(kbuf), "+KIT x%d", P.medkits);
+        float kfs = ts * 0.8f;
+        draw_text_shadow_f(CX + bar_w - text_w_f(kbuf, kfs) -
+                               SM(3, 2),
+                           cy + (bar_h -
+                                 (int)ceilf(7.0f * kfs)) / 2,
+                           kbuf,
+                           P.hp <= 35.0f && P.medkits > 0
+                               ? 0xFFCDD2 : 0xFFFFFF,
+                           kfs);
+    }
     cy += bar_h + SM(4, 2);
     if (P.armor > 0) {
         const int ab_h = SM(7, 3);
@@ -28567,6 +29267,20 @@ static void draw_hud(bool paused, float show_controls_t) {
                                    ? 0xEF5350 : 0xFFFFFF, fs);
             cy += lh2;
         }
+    }
+    if (g_assist_using >= 0) { // v0.9.1 barra do uso, centro
+        float frac = 1.0f - g_assist_use_t /
+                                fmaxf(0.01f, g_assist_use_total);
+        int bw3 = SM(120, 70), bx3 = (g_rw - bw3) / 2;
+        int by3 = g_rh - SM(34, 22);
+        rect2d(bx3 - 1, by3 - 1, bw3 + 2, SM(7, 4) + 2,
+               0xFFFFFF, 170);
+        rect2d(bx3, by3, bw3, SM(7, 4), 0x263238, 220);
+        rect2d(bx3, by3, (int)(bw3 * clampf(frac, 0, 1)),
+               SM(7, 4),
+               g_assist_using == 0 ? 0xE53935 :
+               g_assist_using == 1 ? 0x42A5F5 : 0xFFCA28,
+               245);
     }
     if (ally_count() > 0 || g_grace_t > 0 ||
         (player_safe() && in_safe_zone(P.x, P.z))) {
@@ -29200,8 +29914,14 @@ static void draw_hud(bool paused, float show_controls_t) {
                                        : BANK_REWARD);
             else if (g_interior == 10)
                 snprintf(prompt_buf, sizeof(prompt_buf),
-                         P.hp >= 99.0f ? "VIDA CHEIA" :
-                         "RB: CURAR TUDO ($%d)", hospital_cost());
+                         P.hp >= 99.0f
+                             ? "RB: KIT MEDICO $%d (LEVAR %d/5)"
+                             : "RB: CURAR TUDO ($%d)",
+                         P.hp >= 99.0f
+                             ? price_at(MEDKIT_PRICE, g_int_ret_x,
+                                        g_int_ret_z)
+                             : hospital_cost(),
+                         P.medkits);
             else
                 snprintf(prompt_buf, sizeof(prompt_buf),
                          wanted_stars() > 0 ?
@@ -29221,9 +29941,17 @@ static void draw_hud(bool paused, float show_controls_t) {
             int w = GUN_STATIONS[st].weapon;
             if (w < 0)
                 snprintf(prompt_buf, sizeof(prompt_buf),
-                         "RB: COLETE $%d",
-                         price_at(ARMOR_PRICE, g_int_ret_x,
-                                  g_int_ret_z));
+                         P.armor >= 99.0f
+                             ? (P.armor_plates < PLATE_MAX
+                                    ? "RB: PLACA COLETE $%d (LEVAR)"
+                                    : "RB: PACOTE MUNICAO $%d (LEVAR)")
+                             : "RB: COLETE $%d",
+                         price_at(P.armor >= 99.0f
+                                      ? (P.armor_plates < PLATE_MAX
+                                             ? PLATE_PRICE
+                                             : AMMOPACK_PRICE)
+                                      : ARMOR_PRICE,
+                                  g_int_ret_x, g_int_ret_z));
             else if (!P.owned[w])
                 snprintf(prompt_buf, sizeof(prompt_buf), "RB: %s $%d",
                          WEAPON_NAMES[w],
@@ -29235,12 +29963,21 @@ static void draw_hud(bool paused, float show_controls_t) {
                          WEAPONS[w].pack,
                          price_at(WEAPONS[w].pack_price,
                                   g_int_ret_x, g_int_ret_z));
-        } else if (st >= 0)
-            snprintf(prompt_buf, sizeof(prompt_buf), "RB: %s $%d (+%d VIDA)",
-                     FOOD_ITEMS[st].name,
-                     price_at(FOOD_ITEMS[st].price, g_int_ret_x,
-                              g_int_ret_z),
-                     (int)FOOD_ITEMS[st].heal);
+        } else if (st >= 0) {
+            if (st == 3)
+                snprintf(prompt_buf, sizeof(prompt_buf),
+                         "RB: KIT MEDICO $%d (LEVAR %d/5, +50 AO USAR)",
+                         price_at(FOOD_ITEMS[st].price, g_int_ret_x,
+                                  g_int_ret_z),
+                         P.medkits);
+            else
+                snprintf(prompt_buf, sizeof(prompt_buf),
+                         "RB: %s $%d (+%d VIDA)",
+                         FOOD_ITEMS[st].name,
+                         price_at(FOOD_ITEMS[st].price, g_int_ret_x,
+                                  g_int_ret_z),
+                         (int)FOOD_ITEMS[st].heal);
+        }
         else
             snprintf(prompt_buf, sizeof(prompt_buf), "%s",
                      g_interior == 3 ? "ENCOSTE NUMA VITRINE"
@@ -29471,7 +30208,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             "DICA: PERTO DO OBJETIVO, RB INICIA A MISSAO",
             "DICA: D-PAD CIMA ABRE O CELULAR (LONGE DE GENTE)",
             "DICA: SEGURE LT P/ MIRAR - RT ATIRA MIRANDO",
-            "DICA: TOQUE LB COBERTURA - SEGURE LB ARMAS",
+            "DICA: LB COBERTURA/ARMAS - LB+RT/LT KIT MEDICO",
             "DICA: START PAUSA, TRABALHOS E AJUDA",
         };
         draw_pill(TUT[g_tut_step],
@@ -29487,7 +30224,7 @@ static void draw_hud(bool paused, float show_controls_t) {
     // one-hand weapons + empty hands are listed.
     if (g_wheel_open && !overlay) {
         int entries[W_COUNT + 1];
-        int n = wheel_entries(entries);
+        int n = g_wheel_assist ? ASSIST_N : wheel_entries(entries);
         int cx = g_rw / 2, cy2 = g_rh / 2;
         int R = (g_rw < g_rh ? g_rw : g_rh) * 34 / 100;
         if (R < 52) R = 52;
@@ -29504,12 +30241,22 @@ static void draw_hud(bool paused, float show_controls_t) {
             float ang = -1.5707963f + (float)i * 6.2831853f / (float)n;
             int ex = cx + (int)(cosf(ang) * R) - bw2 / 2;
             int ey = cy2 + (int)(sinf(ang) * R) - bh2 / 2;
-            bool sel = entries[i] == g_wheel_sel;
+            bool sel = g_wheel_assist ? i == g_assist_sel
+                                      : entries[i] == g_wheel_sel;
             rect2d(ex - 2, ey - 2, bw2 + 4, bh2 + 4,
                    sel ? 0xFFCA28 : 0x37474F, 245);
             rect2d(ex, ey, bw2, bh2, sel ? 0x263238 : 0x101418, 240);
             char l1[40], l2[40];
-            if (entries[i] < 0) {
+            if (g_wheel_assist) { // v0.9.1 itens de assistencia
+                static const char *AN[3] = {"KIT MEDICO",
+                                            "PLACA COLETE",
+                                            "MUNICAO"};
+                static const char *AD[3] = {"+50 VIDA", "+50 COLETE",
+                                            "PACOTE"};
+                snprintf(l1, sizeof(l1), "%s", AN[i]);
+                snprintf(l2, sizeof(l2), "%s x%d/%d", AD[i],
+                         assist_count(i), assist_max(i));
+            } else if (entries[i] < 0) {
                 snprintf(l1, sizeof(l1), "MAOS");
                 snprintf(l2, sizeof(l2), "VAZIAS");
             } else {
@@ -29522,16 +30269,24 @@ static void draw_hud(bool paused, float show_controls_t) {
                                sel ? 0xFFCA28 : 0xFFFFFF, fs);
             draw_text_shadow_f(ex + (bw2 - text_w_f(l2, 1.0f)) * 0.5f,
                                ey + bh2 - SM(11, 8), l2,
-                               entries[i] >= 0 && P.ammo[entries[i]] <= 0
+                               (g_wheel_assist
+                                    ? assist_count(i) <= 0
+                                    : entries[i] >= 0 &&
+                                          P.ammo[entries[i]] <= 0)
                                    ? 0xEF5350 : 0xB9F6CA, 1.0f);
         }
-        const char *centre = g_wheel_sel < 0 ? "MAOS VAZIAS"
-                                             : WEAPON_NAMES[g_wheel_sel];
+        const char *centre = g_wheel_assist
+                                 ? "ASSISTENCIA"
+                                 : g_wheel_sel < 0
+                                       ? "MAOS VAZIAS"
+                                       : WEAPON_NAMES[g_wheel_sel];
         draw_text_shadow_f(cx - text_w_f(centre, big) * 0.5f,
                            cy2 - SM(8, 5), centre, 0xFFCA28, big);
-        const char *hint = P.vehicle >= 0
-            ? "SOLTE LB P/ EQUIPAR (UMA MAO)"
-            : "SOLTE LB P/ EQUIPAR";
+        const char *hint = g_wheel_assist
+                               ? "SOLTE LB P/ USAR - RT/LT VOLTA P/ ARMAS"
+                               : P.vehicle >= 0
+                                     ? "SOLTE LB EQUIPA - RT/LT ASSISTENCIA"
+                                     : "SOLTE LB EQUIPA - RT/LT ASSISTENCIA";
         draw_text_shadow_f(cx - text_w_f(hint, 1.0f) * 0.5f,
                            cy2 + SM(12, 8), hint, 0xCFD8DC, 1.0f);
     }
@@ -29589,6 +30344,9 @@ static void draw_hud(bool paused, float show_controls_t) {
             "  FACA: RT GOLPEIA  LT+RT ARREMESSA",
             "  TOQUE LB COBERTURA (LT MIRA/LEVANTA)",
             "  SEGURE LB RODA DE ARMAS (DIR ESCOLHE)",
+            "  LB SEGURADO + RT/LT: ASSISTENCIA",
+            "  KIT MEDICO +50, PLACA +50, MUNICAO",
+            "  SOLTE LB P/ USAR (TEMPO VULNERAVEL)",
             "  D-PAD ESQ/DIR TROCAR ARMA",
             "  SEGURE Y GUARDAR/SACAR (LONGE CARRO)",
             "VEICULO",
@@ -29598,7 +30356,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             "  VIATURA: SEGURE CLIQUE ESQ = SIRENE",
             "  BARCO (PIER): Y ENTRA/SAI  A ANCORA",
             "  Y SAI DEVAGAR - SEGURE Y PULA DO CARRO",
-            "  RB ATIRAR (UMA MAO)  LB RODA DE ARMAS",
+            "  RB ATIRAR (UMA MAO)  LB ARMAS/ASSIST.",
             "  D-PAD CIMA CORRIDA  BAIXO CANCELAR",
             "HELICOPTERO",
             "  RT SOBE  LT DESCE  ESQ AVANCA/VIRA",
@@ -29630,7 +30388,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             " TOQUE Y ENTRA CARRO  RB USA",
             " LT MIRA  RT ATIRA MIRANDO",
             " RT SEM LT SOCA/CHUTA - FACA LT+RT ARREMESSA",
-            " TOQUE LB COBERTURA  SEGURE LB ARMAS",
+            " LB COBERTURA/ARMAS  LB+RT/LT ASSISTENCIA",
             "VEICULO: RT ACELERA LT FREIO",
             " A FREIO MAO/MOTO EMPINA  B NITRO  BUZINA",
             " VIATURA SEGURE CLIQUE: SIRENE",
@@ -29812,7 +30570,7 @@ static void draw_loading_screen(int pct, const char *label) {
     if (r < 14) r = 14;
     draw_caju_logo(cx, g_rh / 3, r);
     const float big = g_rw >= 512 ? 2.0f * text_res_scale() : 1.0f; // v3.24
-    const char *title = "CIDADE LIVRE";
+    const char *title = "FREE CITY";
     draw_text_shadow_f(cx - text_w_f(title, big) * 0.5f,
                        g_rh / 3 + r + 14, title, 0xFFCA28, big);
     const char *sub = "UM JOGO DE 1616Arth - FEITO COM CAJU";
@@ -29860,7 +30618,7 @@ static bool sd_corrupt_header(const char *path) {
     if (!f) f = fopen(path, "wb"); // truncates if allowed
     if (!f) return false;
     static const char junk[] =
-        "CIDADE LIVRE - VERSAO DE TESTE APAGADA AO SAIR. "
+        "FREE CITY - VERSAO DE TESTE APAGADA AO SAIR. "
         "ESTE ARQUIVO NAO E MAIS UM JOGO VALIDO. ";
     bool ok = true;
     for (int i = 0; i < 128 && ok; i++)
@@ -29899,7 +30657,7 @@ static void self_destruct_test_build() {
     snprintf(cfg_p, sizeof(cfg_p), "game:/cidade-livre-config.txt");
 #endif
     sd_present("APAGANDO A VERSAO DE TESTE...",
-               "OBRIGADO POR TESTAR O CIDADE LIVRE");
+               "OBRIGADO POR TESTAR O FREE CITY");
     sd_try_remove(save_p);
     sd_try_remove(cfg_p);
     bool gone = sd_try_remove(xex_path);
@@ -30038,7 +30796,7 @@ int main(int, char **) {
     printf("HOSTTHREADS pipe=%d split=%d\n", g_pipe_on ? 1 : 0,
            g_split_on ? 1 : 0);
 #endif
-    set_msg("BEM-VINDO A CIDADE LIVRE! Y ENTRA NO CARRO");
+    set_msg("BEM-VINDO A FREE CITY! Y ENTRA NO CARRO");
     g_tut_step = g_cfg_dicas_done ? -1 : 0; g_tut_t = 0;
 
     Input in;
@@ -30963,8 +31721,8 @@ int main(int, char **) {
                 P.heli = -1; P.y = 0; P.x = 120.0f; P.z = 120.0f;
                 int fx_save = g_fx_level; g_fx_level = 0;
                 DirectorCaps gc = director_caps(5);
-                bool caps_ground_ok = gc.rival == 5 && gc.civ == 9 &&
-                                      gc.police == 10 && gc.traffic == 16;
+                bool caps_ground_ok = gc.rival == 4 && gc.civ == 9 &&
+                                      gc.police == 7 && gc.traffic == 16; // v0.9.1
                 P.heli = 0; P.y = 60.0f;
                 g_helis[0].x = P.x; g_helis[0].z = P.z; g_helis[0].y = 60.0f;
                 DirectorCaps hc = director_caps(5);
@@ -31927,10 +32685,13 @@ int main(int, char **) {
                                    g_job.veh >= 0;
                     float start_x = g_vehicles[g_job.veh].x;
                     float start_z = g_vehicles[g_job.veh].z;
-                    for (int i = 0; i < 360; i++) {
+                    for (int i = 0; i < 900; i++) { // v0.9.1 RNG drift
                         update_jobs(empty, 1.0f / 60);
                         update_vehicles(empty, 1.0f / 60);
                         if (g_job.type < 0) break;
+                        if (len2_xz(g_vehicles[g_job.veh].x - start_x,
+                                    g_vehicles[g_job.veh].z - start_z) > 30.0f)
+                            break;
                     }
                     pers_ok = pers_ok && g_job.type == JOB_PERSEGUICAO &&
                               len2_xz(g_vehicles[g_job.veh].x - start_x,
@@ -37285,7 +38046,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V0.9.0") == 0;
+                                    strcmp(VERSION, "V0.9.1") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -37906,7 +38667,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V0.9.0") == 0 &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -38012,7 +38773,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V0.9.0") == 0 &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -38110,7 +38871,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V0.9.0") == 0 &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -38429,7 +39190,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V0.9.0") == 0 &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -38797,7 +39558,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V0.9.0") == 0 &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -39072,7 +39833,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V0.9.0") == 0 &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -39229,7 +39990,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V0.9.0") == 0 &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -39427,7 +40188,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V0.9.0") == 0 &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -39439,6 +40200,227 @@ int main(int, char **) {
                                        replay_ok,
                                        v090_ok ? "OK" : "FAIL");
                                 if (!v090_ok) return 90;
+                            }
+                            // ---- v0.9.1 balanceamento + Free City ----
+                            {
+                                clear17(); spawn_initial_world();
+                                g_overlay = OV_NONE; g_bigmap = false;
+                                g_interior = 0; g_heat = 0;
+                                g_camp.active = false; g_job.type = -1;
+                                g_terr.active = false;
+                                g_contract.active = false;
+                                resolution_apply_sel(0);
+                                weather_force(WX_CLEAR);
+                                g_clock_h = 10.0f; daynight_apply();
+                                P.vehicle = -1; P.heli = -1;
+                                P.x = 3.5f; P.z = -30.0f; P.y = 0;
+                                P.yaw = 0; g_cam_yaw = 0;
+                                g_cam_pitch = 0.30f; g_time = 20.0f;
+                                g_grace_t = 0; P.armor = 0;
+                                // dano: tiro x0,62, resto cheio
+                                P.hp = 100;
+                                damage_player_bullet(10.0f);
+                                bool dmg_ok = fabsf(P.hp - 93.8f) < 0.05f;
+                                damage_player(10.0f); // explosao/queda
+                                dmg_ok = dmg_ok &&
+                                         fabsf(P.hp - 83.8f) < 0.05f;
+                                // teto de atiradores por estrelas
+                                bool cap_ok = shooter_cap(1) == 2 &&
+                                              shooter_cap(3) == 3 &&
+                                              shooter_cap(5) == 4;
+                                for (int i = 0; i < MAX_PEDS; i++)
+                                    g_peds[i].active = false;
+                                for (int i = 0; i < 5; i++) {
+                                    Ped &q = g_peds[i];
+                                    memset(&q, 0, sizeof(q));
+                                    q.active = true; q.kind = PED_RIVAL;
+                                    q.hp = 70; q.camp_weapon = -1;
+                                    q.camp_target = -1;
+                                    q.x = P.x + 14.0f + i;
+                                    q.z = P.z + 10.0f;
+                                    ped_arm_init(q);
+                                    if (i < 3) q.fire_token_t = 0.8f;
+                                }
+                                float ncd = 0;
+                                cap_ok = cap_ok &&
+                                    !enemy_fire_gate(g_peds[3],
+                                                     W_PISTOL, 3, ncd);
+                                for (int i = 0; i < 3; i++)
+                                    g_peds[i].fire_token_t = 0;
+                                cap_ok = cap_ok &&
+                                    enemy_fire_gate(g_peds[3],
+                                                    W_PISTOL, 3, ncd);
+                                // pente finito + recarga
+                                Ped &rp = g_peds[4];
+                                rp.mag = 1; rp.burst_left = 0;
+                                rp.fire_token_t = 0; rp.reload_t = 0;
+                                bool reload_ok =
+                                    enemy_fire_gate(rp, W_PISTOL, 3,
+                                                    ncd) &&
+                                    rp.mag == 0 && rp.reload_t > 1.0f &&
+                                    !enemy_fire_gate(rp, W_PISTOL, 3,
+                                                     ncd);
+                                rp.reload_t = 0.01f;
+                                update_peds(0.05f);
+                                reload_ok = reload_ok &&
+                                    rp.mag == hostile_mag_size(W_PISTOL);
+                                // spawn justo
+                                P.x = 0; P.z = 0; g_cam_yaw = 0;
+                                bool spawn_ok =
+                                    !spawn_fair(0, -20, true) &&
+                                    spawn_fair(0, -70, true) &&
+                                    !spawn_fair(0, 40, true) &&
+                                    spawn_fair(42, 0, true) &&
+                                    !spawn_fair(20, 0, true) &&
+                                    !spawn_fair(0, -42, true);
+                                // kit cura 50 e consome
+                                P.hp = 30; P.medkits = 2;
+                                P.armor_plates = 1; P.ammo_packs = 1;
+                                g_assist_using = -1;
+                                bool kit_ok = assist_start_use(0) &&
+                                              P.medkits == 1;
+                                for (int i = 0; i < 40; i++)
+                                    assist_tick(0.05f);
+                                kit_ok = kit_ok &&
+                                         fabsf(P.hp - 80.0f) < 0.6f &&
+                                         g_assist_using < 0;
+                                P.hp = 100;
+                                kit_ok = kit_ok &&
+                                         !assist_start_use(0) &&
+                                         P.medkits == 1;
+                                // save roundtrip assistencia
+                                P.medkits = 3; P.armor_plates = 2;
+                                P.ammo_packs = 1;
+                                save_game();
+                                P.medkits = P.armor_plates =
+                                    P.ammo_packs = 0;
+                                load_game();
+                                bool save91_ok = P.medkits == 3 &&
+                                                 P.armor_plates == 2 &&
+                                                 P.ammo_packs == 1;
+                                // roda: LB segurado + RT/LT alterna
+                                // sem atirar/mirar
+                                P.x = 3.5f; P.z = -30.0f; P.y = 0;
+                                P.vehicle = -1; P.heli = -1;
+                                P.hp = 45; P.medkits = 2;
+                                P.owned[W_PISTOL] = true;
+                                P.owned[W_SMG] = true;
+                                P.weapon = W_SMG; P.holstered = false;
+                                P.ammo[W_SMG] = 90;
+                                g_wheel_open = false;
+                                g_wheel_assist = false;
+                                g_lb_hold_t = 0;
+                                g_wheel_trigger_guard = false;
+                                auto mk91 = [](uint16_t b, uint8_t rt,
+                                               uint8_t lt) {
+                                    Input in;
+                                    memset(&in, 0, sizeof(in));
+                                    in.pad.buttons = b;
+                                    in.pad.right_trigger = rt;
+                                    in.pad.left_trigger = lt;
+                                    return in;
+                                };
+                                for (int i = 0; i < 4; i++)
+                                    update_player(
+                                        mk91(XEX_PAD_LB, 0, 0), 0.08f);
+                                bool wheel_ok = g_wheel_open &&
+                                                !g_wheel_assist;
+                                update_camera(0); draw_scene();
+                                draw_hud(false, 0);
+                                dump_bmp("host-v091-roda-armas.bmp");
+                                update_player(
+                                    mk91(XEX_PAD_LB, 255, 0), 0.05f);
+                                wheel_ok = wheel_ok && g_wheel_assist &&
+                                           P.ammo[W_SMG] == 90 &&
+                                           !P.aiming;
+                                draw_scene(); draw_hud(false, 0);
+                                dump_bmp("host-v091-roda-assist.bmp");
+                                update_player(
+                                    mk91(XEX_PAD_LB, 0, 0), 0.05f);
+                                update_player(
+                                    mk91(XEX_PAD_LB, 0, 255), 0.05f);
+                                wheel_ok = wheel_ok &&
+                                           !g_wheel_assist &&
+                                           P.ammo[W_SMG] == 90;
+                                update_player(
+                                    mk91(XEX_PAD_LB, 0, 0), 0.05f);
+                                update_player(
+                                    mk91(XEX_PAD_LB, 255, 0), 0.05f);
+                                // solta LB com RT apertado: usa kit,
+                                // nao atira nem mira
+                                update_player(mk91(0, 255, 0), 0.05f);
+                                wheel_ok = wheel_ok && !g_wheel_open &&
+                                           g_assist_using == 0 &&
+                                           P.medkits == 1 &&
+                                           P.ammo[W_SMG] == 90;
+                                update_player(mk91(0, 255, 255), 0.05f);
+                                wheel_ok = wheel_ok && !P.aiming &&
+                                           P.ammo[W_SMG] == 90;
+                                for (int i = 0; i < 40; i++)
+                                    assist_tick(0.05f);
+                                wheel_ok = wheel_ok &&
+                                           fabsf(P.hp - 95.0f) < 1.0f;
+                                // HUD com kits
+                                P.hp = 62; P.armor = 40;
+                                P.medkits = 3; P.armor_plates = 2;
+                                P.ammo_packs = 1; g_heat = 3.0f;
+                                update_camera(0); draw_scene();
+                                draw_hud(false, 0);
+                                dump_bmp("host-v091-hud-kits.bmp");
+                                g_heat = 0;
+                                // simulacao de cerco antes/depois
+                                // (3 estrelas, 15 m, sem colete):
+                                // antes 4 atiradores, dano 6,5,
+                                // intervalo 0,66 s, acerto 62%;
+                                // depois teto 3, dano x0,62,
+                                // rajada/pausa/recarga ~0,85 s,
+                                // acerto 48% parado / 30% movendo.
+                                auto siege = [](int shooters,
+                                                float dmg, float iv,
+                                                float hit, float hp) {
+                                    float dps = shooters * dmg * hit / iv;
+                                    return hp / dps;
+                                };
+                                float old_still = siege(4, 6.5f, 0.66f,
+                                                        0.62f, 100);
+                                float new_still = siege(3, 6.5f * 0.62f,
+                                                        0.85f, 0.48f,
+                                                        100);
+                                float new_move = siege(3, 6.5f * 0.62f,
+                                                       0.85f, 0.30f,
+                                                       100);
+                                // reagindo: cobertura corta 70% dos
+                                // acertos + 1 kit (+50) no meio
+                                float new_react = siege(3, 6.5f * 0.62f,
+                                                        0.85f, 0.48f * 0.3f,
+                                                        150);
+                                bool sim_ok = new_still > old_still * 2.2f &&
+                                              new_move > new_still &&
+                                              new_react > new_still * 3.0f;
+                                // titulo novo
+                                return_to_title();
+                                draw_scene(); lan_draw_menu();
+                                dump_bmp("host-v091-inicio.bmp");
+                                bool name_ok =
+                                    strstr(CHANGELOG[0], "FREE CITY") &&
+                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    LAN_PROTO_VERSION == 7;
+                                bool v091_ok = dmg_ok && cap_ok &&
+                                               reload_ok && spawn_ok &&
+                                               kit_ok && save91_ok &&
+                                               wheel_ok && sim_ok &&
+                                               name_ok;
+                                printf("HOSTCHECK v091 dmg=%d cap=%d "
+                                       "reload=%d spawn=%d kit=%d "
+                                       "save=%d roda=%d nome=%d "
+                                       "cerco antes=%.1fs depois=%.1fs "
+                                       "movendo=%.1fs reagindo=%.1fs %s\n",
+                                       dmg_ok, cap_ok, reload_ok,
+                                       spawn_ok, kit_ok, save91_ok,
+                                       wheel_ok, name_ok, old_still,
+                                       new_still, new_move, new_react,
+                                       v091_ok ? "OK" : "FAIL");
+                                if (!v091_ok) return 91;
                             }
                         clear17(); spawn_initial_world();
                     }

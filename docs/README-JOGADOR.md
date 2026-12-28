@@ -1,4 +1,7 @@
-# Cidade Livre — v0.9.0 (candidata final)
+# Free City — v0.9.1
+
+> O jogo mudou de nome: antes era **Cidade Livre**. Seu progresso,
+> opções e capa continuam valendo — nada se perde na troca.
 
 Um jogo de cidade aberta para **Xbox 360 desbloqueado (RGH/JTAG)**.
 Campanha de 30 objetivos, trabalhos, corrida, território dos bairros,
@@ -10,15 +13,17 @@ ou online, inclusive Xbox com celular.
 
 ## Instalar
 
-1. Copie a pasta `CidadeLivre` inteira para o HD/pen drive do Xbox
+1. Copie a pasta `FreeCity` inteira para o HD/pen drive do Xbox
    (por FTP ou pelo gerenciador de arquivos do Aurora/Freestyle).
-2. Abra `CidadeLivre/default.xex` pelo Aurora, Freestyle ou DashLaunch.
+2. Abra `FreeCity/default.xex` pelo Aurora, Freestyle ou DashLaunch.
 3. A capa para a biblioteca está na pasta `art/` (veja
    `art/LEIA-ME-CAPA.md`).
 
 O progresso e as opções ficam salvos ao lado do jogo
 (`cidade-livre-save.txt` e `cidade-livre-config.txt`). Atualizar o jogo
 não apaga seu progresso: basta trocar o `default.xex` mantendo a pasta.
+Se você já jogava como Cidade Livre, pode manter a pasta antiga e só
+trocar o `default.xex` dentro dela — o save continua o mesmo.
 
 ## Primeiros passos
 
@@ -45,6 +50,7 @@ não apaga seu progresso: basta trocar o `default.xex` mantendo a pasta.
 | Usar / falar / iniciar missão | RB |
 | Mirar / atirar | Segurar LT / RT mirando |
 | Cobertura / roda de armas | Toque LB / segure LB |
+| Roda de assistência (kit médico) | Segure LB e aperte RT ou LT |
 | Mapa grande | Back |
 | Celular | D-pad cima (longe de pedestres) |
 | Cancelar missão/trabalho | Segurar D-pad baixo |
@@ -52,6 +58,31 @@ não apaga seu progresso: basta trocar o `default.xex` mantendo a pasta.
 
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
+
+## Novidades da v0.9.1 — combate mais justo
+
+- **Você aguenta mais tiro**: dano de bala inimiga reduzido. Explosão,
+  queda e atropelamento continuam perigosos.
+- **Sem cerco impossível**: só alguns inimigos atiram ao mesmo tempo
+  (mais com mais estrelas), eles atiram em rajadas com pausa, erram
+  mais se você estiver correndo ou longe, e a polícia chega aos
+  poucos, pela rua — ninguém nasce colado atrás de você.
+- **Arma deles descarrega**: inimigo armado tem pente finito e
+  recarrega agachado, com aviso "RECARREGANDO" — é sua janela para
+  revidar, avançar ou fugir. Nem todos recarregam juntos.
+- **Kit médico e assistência**: segure **LB** (roda de armas) e, sem
+  soltar, aperte **RT ou LT** para trocar para a **roda de
+  assistência**. Analógico direito escolhe, soltar o LB usa o item:
+  - **Kit médico** (+50 de vida, até 5): restaurante e hospital, $90.
+  - **Placa de colete** (+50 de colete, até 3): loja de armas com o
+    colete cheio, $140.
+  - **Pacote de munição** (munição da arma atual, até 3): loja de
+    armas depois das placas, $70.
+  Usar item leva um instante e você fica vulnerável (anda devagar e
+  não atira) — use atrás de cobertura. A quantidade de kits aparece
+  na barra de vida (`+KIT xN`). Inimigo armado morto às vezes deixa
+  kit ou placa no chão. No celular, segure o botão **ASSIST**, arraste
+  para escolher e solte para usar.
 
 ## Jogar com amigos (até 8)
 
@@ -68,8 +99,8 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 0.6.1** do Cidade
-Livre. Todos precisam estar em versões compatíveis; se aparecer
+Xbox e celular jogam juntos: no celular, use o **APK 0.9.1** do Free
+City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 
 ## Opções recomendadas
@@ -96,4 +127,4 @@ todas as opções de desempenho ligadas. É o modo fluido.
 
 ## Créditos
 
-Cidade Livre — um jogo de **1616Arth**, feito com **Caju**. 🍊
+Free City — um jogo de **1616Arth**, feito com **Caju**. 🍊

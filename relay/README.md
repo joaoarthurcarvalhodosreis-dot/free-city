@@ -1,4 +1,4 @@
-# Cidade Livre — relay (túnel)
+# Free City — relay (túnel)
 
 O relay junta até 8 jogadores de redes diferentes **sem abrir porta no
 roteador de casa** (efeito VPN): os dois conectam "para fora" num
@@ -26,7 +26,7 @@ roda o relay (redirecionamento de porta) e libere no firewall.
    RELAY**, digita o **IP do relay** (porta `00000` = 27961) e um
    **código** de sala.
 2. Amigos (até 7): **ENTRAR VIA RELAY**, mesmo IP do relay +
-   **mesmo código**. Todos em versões compatíveis (Xbox v0.9.0 / APK 0.6.1).
+   **mesmo código**. Todos em versões compatíveis (Xbox v0.9.1 / APK 0.9.1).
 3. A tela mostra `RELAY RESPONDEU: SIM` e quantos estão na sala.
    Conectando, o HUD mostra `RELAY <ping>MS`.
 

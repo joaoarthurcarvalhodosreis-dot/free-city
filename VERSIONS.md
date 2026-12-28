@@ -3,7 +3,7 @@
 Pacotes gerados durante o desenvolvimento (antes com o nome Cidade Livre).
 Os binários não estão neste repositório: o envio pelo conector do GitHub aceita apenas arquivos de texto, sem binários nem criação de releases com assets. Esta lista guarda nome, data, tamanho e SHA-256 de cada pacote para anexar como release quando houver caminho para isso.
 
-**Atual:** `cidade-livre-v0.9.0-xbox.zip` (candidata). **Rollback:** `cidade-livre-v0.7.3-xbox.zip`. v0.9.1 em desenvolvimento.
+**Atual:** `free-city-v0.9.1-xbox.zip` + `FreeCity-0.9.1.apk` (balanceamento de combate + rename para Free City). **Rollback:** `cidade-livre-v0.9.0-xbox.zip`.
 
 ## Pacotes Xbox (.zip)
 
@@ -94,6 +94,7 @@ Os binários não estão neste repositório: o envio pelo conector do GitHub ace
 | `cidade-livre-v0.7.2-xbox.zip` | 2026-12-28 | 6886409 | `be97d20262ac62971b2725dcc9e60a4a105ed1260fad652bb0f3658cde7944e1` |
 | `cidade-livre-v0.7.3-xbox.zip` | 2026-12-28 | 6890190 | `7e9975c55c4b938331d33f78097742d4d033d7ef07b4a718cfc0d13bd20666cd` |
 | `cidade-livre-v0.9.0-xbox.zip` | 2026-12-28 | 6809127 | `a88c8beda1c97bccefa84c40bd33506bb5b99852bca4ecfc3698875f5744087a` |
+| `free-city-v0.9.1-xbox.zip` | 2026-12-28 | 6645335 | `c58419d736b7c37b488cf9f5294d3a39479802c41991c484e1c8e06a394ad07d` |
 
 ## APKs Android (.apk)
 
@@ -125,3 +126,16 @@ Os binários não estão neste repositório: o envio pelo conector do GitHub ace
 | `CidadeLivre-3.17.apk` | 2026-12-27 | 1004366 | `ea24485b8aa58642737d1d3610433c13cd543c93e748b0ad0965609d01995e30` |
 | `CidadeLivre-0.6.0.apk` | 2026-12-28 | 1262414 | `3f5475c3b149dbfc0df56a0cc097e6d62c3283b5e85a989d90bc3a258febfaca` |
 | `CidadeLivre-0.6.1.apk` | 2026-12-28 | 1266510 | `0d6f8f1daefa46b0645d70a29dc834b1823781a32c816dba118ad2ff0280a0cc` |
+| `FreeCity-0.9.1.apk` | 2026-12-28 | 1303374 | `6376f9aac3f5d55fb5182783b1ccc9b43269b59162ca5c3bb91637e9ce77b6f6` |
+
+## Como anexar os binários (release)
+
+O envio pelo conector do GitHub aceita só arquivos de texto, sem
+binários nem criação de release com assets. Para publicar o
+`free-city-v0.9.1-xbox.zip` e o `FreeCity-0.9.1.apk`:
+
+1. Abra https://github.com/joaoarthurcarvalhodosreis-dot/Free-City-/releases
+2. **Draft a new release** → tag `v0.9.1`, título `Free City v0.9.1`.
+3. Arraste os dois arquivos para **Attach binaries** e publique.
+
+Confira tamanho e SHA-256 nas tabelas acima depois do upload.
