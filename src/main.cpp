@@ -5428,7 +5428,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V0.9.1";
+static const char *VERSION = "V1.0";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -25210,7 +25210,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v0.9.1", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.0", 0x78909C, 1.0f);
 }
 static void lan_draw_menu() {
     const float u = (float)g_rw / 512.0f;
@@ -25339,7 +25339,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 0.9.1).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.0).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -25416,7 +25416,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 0.9.1) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.0) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -25444,6 +25444,25 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.0 - LANCAMENTO ESTAVEL",
+    "  Free City chegou na 1.0!",
+    "  A versao testada e",
+    "  aprovada, agora oficial:",
+    "  campanha, trabalhos,",
+    "  territorio, online e LAN",
+    "  ate 8 jogadores, Xbox e",
+    "  celular juntos.",
+    "  No celular, controles",
+    "  novos no estilo do",
+    "  controle do Xbox: dois",
+    "  analogicos, ABXY colorido,",
+    "  LB/RB, LT/RT, D-pad,",
+    "  Back e Start na tela.",
+    "  Segure LB p/ armas e",
+    "  aperte RT/LT p/ kit.",
+    "  Obrigado por jogar!",
+    "  - 1616Arth + Caju",
+    "",
     "V0.9.1 - FREE CITY",
     "  O jogo agora se chama",
     "  Free City (antes Cidade",
@@ -25515,7 +25534,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 0.6.1) jogam",
+    "  celular (APK 1.0) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -38046,7 +38065,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V0.9.1") == 0;
+                                    strcmp(VERSION, "V1.0") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -38667,7 +38686,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -38773,7 +38792,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -38871,7 +38890,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -39190,7 +39209,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -39558,7 +39577,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -39833,7 +39852,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -39990,7 +40009,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -40188,7 +40207,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -40402,8 +40421,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "FREE CITY") &&
-                                    strcmp(VERSION, "V0.9.1") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.0") &&
+                                    strcmp(VERSION, "V1.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&

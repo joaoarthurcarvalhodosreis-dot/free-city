@@ -1,7 +1,8 @@
-# Free City — v0.9.1
+# Free City — v1.0 (lançamento estável)
 
-> O jogo mudou de nome: antes era **Cidade Livre**. Seu progresso,
-> opções e capa continuam valendo — nada se perde na troca.
+> **Versão 1.0 estável**, testada e aprovada. Antes era **Cidade
+> Livre**; seu progresso, opções e capa continuam valendo — nada se
+> perde na atualização.
 
 Um jogo de cidade aberta para **Xbox 360 desbloqueado (RGH/JTAG)**.
 Campanha de 30 objetivos, trabalhos, corrida, território dos bairros,
@@ -59,7 +60,21 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
 
-## Novidades da v0.9.1 — combate mais justo
+## Novidades da v1.0 — lançamento estável
+
+- **Free City oficialmente 1.0**: o jogo testado e aprovado no Xbox
+  e no celular, sem mudar o que você já conhece.
+- **Controles do celular estilo Xbox**: dois analógicos virtuais
+  (esquerdo move/dirige, direito câmera/mira e escolhe nas rodas),
+  botões **A B X Y** coloridos em losango com as mesmas funções do
+  controle, **LB/RB** e **LT/RT** nos ombros, **D-pad**, **Back**
+  (mapa) e **Start** (pausa). Segure **LB** para a roda de armas e,
+  sem soltar, aperte **RT ou LT** para a roda de assistência (kit
+  médico) — igual ao Xbox. Dá para mover, mirar e atirar ao mesmo
+  tempo. Controle Bluetooth pareado continua funcionando e esconde
+  os botões da tela enquanto você usa ele.
+
+## Combate justo (desde a v0.9.1)
 
 - **Você aguenta mais tiro**: dano de bala inimiga reduzido. Explosão,
   queda e atropelamento continuam perigosos.
@@ -81,8 +96,8 @@ dentro do jogo em **Start → AJUDA E CONTROLES**.
   Usar item leva um instante e você fica vulnerável (anda devagar e
   não atira) — use atrás de cobertura. A quantidade de kits aparece
   na barra de vida (`+KIT xN`). Inimigo armado morto às vezes deixa
-  kit ou placa no chão. No celular, segure o botão **ASSIST**, arraste
-  para escolher e solte para usar.
+  kit ou placa no chão. No celular é o mesmo gesto do Xbox: segure
+  **LB**, aperte **RT/LT**, escolha no analógico direito e solte o LB.
 
 ## Jogar com amigos (até 8)
 
@@ -99,7 +114,7 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 0.9.1** do Free
+Xbox e celular jogam juntos: no celular, use o **APK 1.0** do Free
 City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 

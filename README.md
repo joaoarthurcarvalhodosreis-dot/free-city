@@ -9,8 +9,13 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v0.9.1** (28/12/2026) — balanceamento de combate +
-> rename para Free City, antes da 1.0. Dano de bala inimiga ×0,62
+> **Estado:** **v1.0 estável** (28/12/2026) — lançamento oficial do
+> que foi testado e aprovado na v0.9.1 (balanceamento de combate +
+> rename para Free City), sem mudança de gameplay. Novidade só no
+> Android: controles touch refeitos no estilo do controle do Xbox
+> 360 (dois analógicos virtuais, ABXY colorido em losango, LB/RB,
+> LT/RT, D-pad, Back/Start; LB segurado + RT/LT = assistência,
+> sem botão ASSIST; controle Bluetooth esconde o touch). Dano de bala inimiga ×0,62
 > (explosão/queda/atropelamento cheios); limite de atiradores
 > simultâneos (2 até 2 estrelas, 3 com 3–4, 4 com 5; campanha 3–4);
 > rajada+pausa e pente finito com recarga visível/audível
@@ -21,10 +26,10 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > LB segurado + RT/LT (kit médico +50 vida até 5/$90, placa de
 > colete +50 até 3/$140, pacote de munição até 3/$70; uso com
 > canal vulnerável, drops, HUD `+KIT xN`, save `assistencia`).
-> APK Android **0.9.1** par (versionCode 901, mesma assinatura e
-> package, botão ASSIST no touch). Protocolo v7 intacto.
-> Pacote `free-city-v0.9.1-xbox.zip` + `FreeCity-0.9.1.apk`.
-> Rollback: v0.9.0.
+> APK Android **1.0** par (versionCode 1000, mesma assinatura e
+> package). Protocolo v7 intacto.
+> Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
+> Rollback: v0.9.1.
 ## Créditos
 
 **Cidade Livre — um jogo de 1616Arth, feito com Caju.** 🍊 A logo do

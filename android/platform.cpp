@@ -97,13 +97,15 @@ struct Btn {
     float cx, cy, r;
     uint16_t bits;   // XEX_PAD_* set while held (0 if trigger-only)
     int trigger;     // 0 none, 1 = LT, 2 = RT
-    int action;      // 0 none, 1 = holster toggle (queued tap),
-                     // 2..8 = dynamic label by cl_touch_mode
+    int action;      // 0 none, 1 = holster toggle (queued tap)
+    int cr, cg, cb;  // v1.0 Xbox colours (ABXY)
+    float wide;      // ellipse x-radius factor (triggers/shoulders)
 };
 static const int MAX_BTNS = 22;
 static Btn g_btns[MAX_BTNS];
 static int g_nbtns = 0;
 static int g_layout_w = 0, g_layout_h = 0;
+static float g_rstick_cx = 0, g_rstick_cy = 0, g_rstick_r = 0; // v1.0
 
 // Recompute button geometry for a surface size. Caller holds g_input_m.
 static void layout_locked(int w, int h) {
@@ -114,48 +116,51 @@ static void layout_locked(int w, int h) {
     float W = (float)w, H = (float)h;
     int n = 0;
     auto add = [&](const char *label, float cx, float cy, float r,
-                   uint16_t bits, int trigger, int action = 0) {
+                   uint16_t bits, int trigger, int action = 0,
+                   int cr = 15, int cg = 15, int cb = 25,
+                   float wide = 1.0f) {
         if (n < MAX_BTNS)
-            g_btns[n++] = Btn{label, cx, cy, r, bits, trigger, action};
+            g_btns[n++] = Btn{label, cx, cy, r, bits, trigger, action,
+                              cr, cg, cb, wide};
     };
-    // bottom-right action cluster
-    // v3.16: touch mirrors the current Xbox scheme; labels flip
-    // with cl_touch_mode (0 foot, 1 vehicle, 2 heli, 3 moto).
-    add("ATIRAR",  W - 0.145f * u, H - 0.345f * u, 0.076f * u, 0, 2, 7);
-    add("MIRAR",   W - 0.350f * u, H - 0.345f * u, 0.060f * u, 0, 1, 8);
-    add("PULAR",   W - 0.145f * u, H - 0.140f * u, 0.060f * u, XEX_PAD_B, 0, 2);
-    add("ENTRAR",  W - 0.350f * u, H - 0.140f * u, 0.060f * u, XEX_PAD_Y, 0, 3);
-    add("CORRER",  W - 0.535f * u, H - 0.140f * u, 0.052f * u, XEX_PAD_A, 0, 4);
-    add("ARMAS",   W - 0.535f * u, H - 0.330f * u, 0.052f * u, XEX_PAD_LB, 0);
-    add("ABAIXAR", W - 0.145f * u, H - 0.560f * u, 0.052f * u, XEX_PAD_LTHUMB, 0, 5);
-    // v3.4 holster: tap toggles (label flips GUARDAR/SACAR via engine)
-    add("GUARDAR", W - 0.535f * u, H - 0.510f * u, 0.052f * u, 0, 0, 1);
-    // top-right system cluster
-    add("PAUSA",   W - 0.075f * u, 0.075f * u, 0.042f * u, XEX_PAD_START, 0);
-    add("MAPA",    W - 0.205f * u, 0.075f * u, 0.038f * u, XEX_PAD_BACK, 0);
-    // top-left menu cluster (D-pad up/down + OK/VOLTAR)
-    add("^",       0.065f * u, 0.065f * u, 0.038f * u, XEX_PAD_UP, 0);
-    add("v",       0.065f * u, 0.165f * u, 0.038f * u, XEX_PAD_DOWN, 0);
-    add("OK",      0.165f * u, 0.065f * u, 0.038f * u, XEX_PAD_A, 0);
-    add("VOLTAR",  0.165f * u, 0.165f * u, 0.038f * u, XEX_PAD_B, 0);
-    // v2.5 allies/race (D-pad up recruits/starts, down dismisses)
-    add("CELULAR",  0.065f * u, 0.265f * u, 0.038f * u, XEX_PAD_UP, 0);
-    add("DISP",    0.165f * u, 0.265f * u, 0.038f * u, XEX_PAD_DOWN, 0);
-    // v2.7 RB (loja/garagem/suborno) -- touch had no RB before
-    add("PAGAR",   0.265f * u, 0.265f * u, 0.038f * u, XEX_PAD_RB, 0, 6);
-    // v0.6.0: X = marcador no mapa grande, X na sala online (digitar
-    // IP do amigo no hole punch) e pulo alternativo; </> = D-pad
-    // esquerda/direita (filtros do mapa, cursor da entrada de IP).
-    add("X",       W - 0.350f * u, H - 0.510f * u, 0.052f * u, XEX_PAD_X, 0);
-    // v0.9.1 ASSIST: segurar abre a roda de assistencia (kit/
-    // placa/municao), arrastar a camera escolhe, soltar usa.
-    add("ASSIST",  W - 0.350f * u, H - 0.700f * u, 0.052f * u, 0, 0, 9);
-    add("<",       0.065f * u, 0.365f * u, 0.038f * u, XEX_PAD_LEFT, 0);
-    add(">",       0.165f * u, 0.365f * u, 0.038f * u, XEX_PAD_RIGHT, 0);
+    // v1.0: layout estilo controle Xbox 360. Mesmos bits do controle
+    // fisico, entao o jogo nao distingue touch de gamepad:
+    // A correr/freio-mao, B pular/nitro, X pular/planador,
+    // Y entrar/sair, LB cobertura + segurar roda de armas
+    // (LB+RT/LT = assistencia, igual ao Xbox), RB usar/objetivo,
+    // LT mirar/freio, RT atirar/acelerar, D-pad celular/cancelar,
+    // Back mapa, Start pausa, L3 abaixar/buzina.
+    // gatilhos e ombros
+    add("LT", 0.135f * u, 0.075f * u, 0.052f * u, 0, 1, 0, 30, 30, 40, 1.9f);
+    add("LB", 0.135f * u, 0.195f * u, 0.052f * u, XEX_PAD_LB, 0, 0, 30, 30, 40, 1.9f);
+    add("RT", W - 0.135f * u, 0.075f * u, 0.052f * u, 0, 2, 0, 30, 30, 40, 1.9f);
+    add("RB", W - 0.135f * u, 0.195f * u, 0.052f * u, XEX_PAD_RB, 0, 0, 30, 30, 40, 1.9f);
+    // Back / Start pequenos no topo central
+    add("BACK",  W * 0.5f - 0.115f * u, 0.070f * u, 0.040f * u, XEX_PAD_BACK, 0, 0, 30, 30, 40, 1.5f);
+    add("START", W * 0.5f + 0.115f * u, 0.070f * u, 0.040f * u, XEX_PAD_START, 0, 0, 30, 30, 40, 1.5f);
+    // ABXY em losango, cores do Xbox
+    float ax = W - 0.205f * u, ay = H - 0.430f * u, ao = 0.108f * u;
+    add("Y", ax, ay - ao, 0.058f * u, XEX_PAD_Y, 0, 0, 240, 190, 20);
+    add("B", ax + ao, ay, 0.058f * u, XEX_PAD_B, 0, 0, 215, 45, 45);
+    add("A", ax, ay + ao, 0.058f * u, XEX_PAD_A, 0, 0, 55, 175, 60);
+    add("X", ax - ao, ay, 0.058f * u, XEX_PAD_X, 0, 0, 45, 110, 220);
+    // D-pad a esquerda, abaixo do analogico esquerdo
+    float dx = 0.435f * u, dy = H - 0.165f * u, doff = 0.078f * u;
+    add("^", dx, dy - doff, 0.044f * u, XEX_PAD_UP, 0);
+    add("v", dx, dy + doff, 0.044f * u, XEX_PAD_DOWN, 0);
+    add("<", dx - doff, dy, 0.044f * u, XEX_PAD_LEFT, 0);
+    add(">", dx + doff, dy, 0.044f * u, XEX_PAD_RIGHT, 0);
+    // clique do analogico esquerdo + guardar/sacar arma, discretos
+    add("L3", 0.170f * u, H - 0.470f * u, 0.042f * u, XEX_PAD_LTHUMB, 0);
+    add("GUARDAR", W * 0.5f, H - 0.075f * u, 0.042f * u, 0, 0, 1, 30, 30, 40, 1.9f);
+    // analogico direito virtual (camera/mira e escolha nas rodas)
+    g_rstick_cx = W - 0.420f * u;
+    g_rstick_cy = H - 0.205f * u;
+    g_rstick_r = 0.115f * u;
     g_nbtns = n;
 }
 
-enum TouchRole { ROLE_NONE = 0, ROLE_JOY, ROLE_CAM, ROLE_BTN };
+enum TouchRole { ROLE_NONE = 0, ROLE_JOY, ROLE_CAM, ROLE_BTN, ROLE_RSTICK };
 struct Touch {
     bool active = false;
     int32_t id = -1;
@@ -173,6 +178,7 @@ static uint64_t g_cam_last_ns = 0;
 static xex_pad g_gamepad{};                    // physical pad/keyboard
 static std::mutex g_input_m;
 static uint64_t g_last_touch_ns = 0; // v2.9 idle fade for touch UI
+static uint64_t g_last_pad_ns = 0; // v1.0 esconde touch c/ controle BT
 
 // v2.3 online IP entry: engine raises cl_touch_keypad, taps queue keys
 // ('0'-'9', 8=erase, 13=OK, 27=back) for the engine to consume.
@@ -239,7 +245,8 @@ static Touch *touch_alloc(int32_t id) {
 }
 static int btn_hit(float x, float y) {
     for (int i = 0; i < g_nbtns; i++) {
-        float dx = x - g_btns[i].cx, dy = y - g_btns[i].cy;
+        float dx = (x - g_btns[i].cx) / g_btns[i].wide;
+        float dy = y - g_btns[i].cy;
         float r = g_btns[i].r * 1.38f; // v2.9 smaller visuals, same tap area
         if (dx * dx + dy * dy <= r * r) return i;
     }
@@ -331,6 +338,39 @@ static void ring_circle(uint32_t *px, int w, int h, float cx, float cy, float r,
         }
     }
 }
+static void fill_ellipse(uint32_t *px, int w, int h, float cx, float cy,
+                         float rx, float ry, int cr, int cg, int cb, int a) {
+    int x0 = (int)(cx - rx) - 1, x1 = (int)(cx + rx) + 1;
+    int y0 = (int)(cy - ry) - 1, y1 = (int)(cy + ry) + 1;
+    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+    if (x1 > w - 1) x1 = w - 1; if (y1 > h - 1) y1 = h - 1;
+    for (int y = y0; y <= y1; y++) {
+        float dy = ((float)y - cy) / ry;
+        uint32_t *row = px + (size_t)y * (size_t)w;
+        for (int x = x0; x <= x1; x++) {
+            float dx = ((float)x - cx) / rx;
+            if (dx * dx + dy * dy <= 1.0f) blend_px(&row[x], cr, cg, cb, a);
+        }
+    }
+}
+static void ring_ellipse(uint32_t *px, int w, int h, float cx, float cy,
+                         float rx, float ry, float thick,
+                         int cr, int cg, int cb, int a) {
+    int x0 = (int)(cx - rx) - 2, x1 = (int)(cx + rx) + 2;
+    int y0 = (int)(cy - ry) - 2, y1 = (int)(cy + ry) + 2;
+    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+    if (x1 > w - 1) x1 = w - 1; if (y1 > h - 1) y1 = h - 1;
+    for (int y = y0; y <= y1; y++) {
+        float dy = ((float)y - cy) / ry;
+        uint32_t *row = px + (size_t)y * (size_t)w;
+        for (int x = x0; x <= x1; x++) {
+            float dx = ((float)x - cx) / rx;
+            float d = sqrtf(dx * dx + dy * dy);
+            if (d <= 1.0f && d >= 1.0f - thick / ry)
+                blend_px(&row[x], cr, cg, cb, a);
+        }
+    }
+}
 static void draw_label(uint32_t *px, int w, int h, const char *s,
                        float cx, float cy, float max_w, int a) {
     int len = (int)strlen(s);
@@ -368,6 +408,11 @@ static void draw_overlay(uint32_t *px, int w, int h) {
     float fade = idle_s < 4.0f ? 1.0f
                  : idle_s > 6.0f ? 0.5f : 1.0f - (idle_s - 4.0f) * 0.25f;
     auto A = [&](int a) { return (int)(a * fade); };
+    // v1.0: controle Bluetooth em uso esconde o touch (volta ao tocar)
+    if (g_last_pad_ns && idle_s > 1.0f &&
+        (float)(now_ns() - g_last_pad_ns) / 1.0e9f < 4.0f &&
+        !cl_touch_keypad)
+        return;
     // joystick: base ring at origin (or hint ring bottom-left) + knob
     bool joy_drawn = false;
     for (auto &t : g_touch) {
@@ -386,6 +431,22 @@ static void draw_overlay(uint32_t *px, int w, int h) {
         float cx = 0.17f * u, cy = (float)h - 0.20f * u, R = 0.14f * u;
         ring_circle(px, w, h, cx, cy, R, 2.0f, 255, 255, 255, A(48));
         fill_circle(px, w, h, cx, cy, 0.048f * u, 255, 255, 255, A(48));
+    }
+    // v1.0 analogico direito virtual: base + knob
+    if (!cl_touch_keypad && g_rstick_r > 0) {
+        float R = g_rstick_r;
+        fill_circle(px, w, h, g_rstick_cx, g_rstick_cy, R, 20, 20, 30, A(50));
+        ring_circle(px, w, h, g_rstick_cx, g_rstick_cy, R, 2.0f,
+                    255, 255, 255, A(85));
+        float kx = g_rstick_cx, ky = g_rstick_cy;
+        for (auto &t : g_touch) {
+            if (!t.active || t.role != ROLE_RSTICK) continue;
+            float dx = t.x - g_rstick_cx, dy = t.y - g_rstick_cy;
+            float d = sqrtf(dx * dx + dy * dy);
+            if (d > R) { dx = dx / d * R; dy = dy / d * R; }
+            kx = g_rstick_cx + dx; ky = g_rstick_cy + dy;
+        }
+        fill_circle(px, w, h, kx, ky, 0.046f * u, 255, 255, 255, A(105));
     }
     if (cl_touch_keypad) {
         // numeric keypad for IP+code entry (bottom-right 4x4 grid)
@@ -417,29 +478,16 @@ static void draw_overlay(uint32_t *px, int w, int h) {
         for (auto &t : g_touch)
             if (t.active && t.role == ROLE_BTN && t.btn == i) held = true;
         const Btn &b = g_btns[i];
-        if (held) fill_circle(px, w, h, b.cx, b.cy, b.r, 255, 180, 40, 150);
-        else      fill_circle(px, w, h, b.cx, b.cy, b.r, 15, 15, 25, A(52));
-        ring_circle(px, w, h, b.cx, b.cy, b.r, 2.0f, 255, 255, 255,
-                    held ? 220 : A(88));
+        if (held) fill_ellipse(px, w, h, b.cx, b.cy, b.r * b.wide, b.r,
+                               255, 180, 40, 165);
+        else      fill_ellipse(px, w, h, b.cx, b.cy, b.r * b.wide, b.r,
+                               b.cr, b.cg, b.cb, A(78));
+        ring_ellipse(px, w, h, b.cx, b.cy, b.r * b.wide, b.r, 2.0f,
+                     255, 255, 255, held ? 220 : A(88));
         const char *label = b.label;
         if (b.action == 1)
             label = cl_touch_holstered ? "SACAR" : "GUARDAR";
-        else if (b.action >= 2 && b.action <= 8) {
-            // rows: foot, vehicle, heli, moto
-            static const char *DYN[7][4] = {
-                {"PULAR",   "NITRO",    "FOGUETE", "NITRO"},    // B
-                {"ENTRAR",  "SAIR",     "SAIR",    "SAIR"},     // Y (hold = bail)
-                {"CORRER",  "FREIO",    "FREIO",   "EMPINAR"},  // A (hold)
-                {"ABAIXAR", "BUZINA",   "BUZINA",  "BUZINA"},   // LTHUMB
-                {"PAGAR",   "TIRO",     "TIRO",    "TIRO"},     // RB
-                {"ATIRAR",  "ACELERAR", "SOBE",    "ACELERAR"}, // RT
-                {"MIRAR",   "FREIO",    "DESCE",   "FREIO"},    // LT
-            };
-            int mode = cl_touch_mode < 0 ? 0 : cl_touch_mode > 3 ? 3
-                                                                  : cl_touch_mode;
-            label = DYN[b.action - 2][mode];
-        }
-        draw_label(px, w, h, label, b.cx, b.cy, b.r * 1.7f,
+        draw_label(px, w, h, label, b.cx, b.cy, b.r * b.wide * 1.7f,
                    held ? 255 : A(185));
     }
 }
@@ -465,6 +513,18 @@ static void touch_down_locked(int32_t id, float x, float y) {
         return;
     }
     int w = g_layout_w, h = g_layout_h;
+    if (g_rstick_r > 0) {
+        float dx = x - g_rstick_cx, dy = y - g_rstick_cy;
+        float rr = g_rstick_r * 1.30f;
+        bool busy = false;
+        for (auto &o : g_touch)
+            if (o.active && o.role == ROLE_RSTICK) busy = true;
+        if (!busy && dx * dx + dy * dy <= rr * rr) {
+            t->role = ROLE_RSTICK;
+            t->ox = g_rstick_cx; t->oy = g_rstick_cy;
+            return;
+        }
+    }
     if (w > 0 && x < w * 0.42f && y > h * 0.35f && !joy_active_locked()) {
         t->role = ROLE_JOY; return;
     }
@@ -540,11 +600,28 @@ extern "C" int xex_input_get(int port, xex_pad *pad) {
             if (R > 1.0f) {
                 float dx = (t.x - t.ox) / R, dy = (t.y - t.oy) / R;
                 float d = sqrtf(dx * dx + dy * dy);
-                if (d > 1.0f) { dx /= d; dy /= d; }
+                if (d > 1.0f) { dx /= d; dy /= d; d = 1.0f; }
+                if (d < 0.12f) { dx = dy = 0; } // zona morta
+                else { float k = (d - 0.12f) / 0.88f / d; dx *= k; dy *= k; }
                 pad->lx = clamp_stick(dx * 32767.0f);
                 pad->ly = clamp_stick(-dy * 32767.0f); // up = positive
             }
         }
+    }
+    // v1.0 analogico direito virtual -> rx/ry (camera e rodas)
+    bool rstick = false;
+    for (auto &t : g_touch) {
+        if (!t.active || t.role != ROLE_RSTICK || g_rstick_r <= 1.0f)
+            continue;
+        float dx = (t.x - g_rstick_cx) / g_rstick_r;
+        float dy = (t.y - g_rstick_cy) / g_rstick_r;
+        float d = sqrtf(dx * dx + dy * dy);
+        if (d > 1.0f) { dx /= d; dy /= d; d = 1.0f; }
+        if (d < 0.12f) { dx = dy = 0; }
+        else { float k = (d - 0.12f) / 0.88f / d; dx *= k; dy *= k; }
+        pad->rx = clamp_stick(dx * 32767.0f);
+        pad->ry = clamp_stick(-dy * 32767.0f);
+        rstick = true;
     }
     // camera drag -> right stick velocity, decaying after last move
     {
@@ -552,8 +629,10 @@ extern "C" int xex_input_get(int port, xex_pad *pad) {
         float idle = (float)(now - g_cam_last_ns) / 1e9f;
         float decay = idle > 0.08f ? expf(-(idle - 0.08f) * 14.0f) : 1.0f;
         const float K = 20.0f; // ~1600 px/s drag = full stick
-        pad->rx = clamp_stick(g_cam_vx * decay * K);
-        pad->ry = clamp_stick(-g_cam_vy * decay * K); // drag up = stick up
+        if (!rstick) {
+            pad->rx = clamp_stick(g_cam_vx * decay * K);
+            pad->ry = clamp_stick(-g_cam_vy * decay * K);
+        }
         if (idle > 0.6f) { g_cam_vx = 0; g_cam_vy = 0; }
     }
     // merge physical gamepad / keyboard
@@ -593,6 +672,7 @@ static bool handle_key_event(AInputEvent *ev) {
         default: return false; // volume etc.: let the system handle it
     }
     std::lock_guard<std::mutex> lk(g_input_m);
+    g_last_pad_ns = now_ns();
     if (bit) {
         if (down) g_gamepad.buttons |= bit;
         else g_gamepad.buttons &= (uint16_t)~bit;
@@ -610,6 +690,7 @@ static bool handle_motion_event(AInputEvent *ev) {
         if (masked != AMOTION_EVENT_ACTION_MOVE) return false;
         auto axis = [&](int32_t a) { return AMotionEvent_getAxisValue(ev, a, 0); };
         std::lock_guard<std::mutex> lk(g_input_m);
+        g_last_pad_ns = now_ns();
         g_gamepad.lx = clamp_stick(axis(AMOTION_EVENT_AXIS_X) * 32767.0f);
         g_gamepad.ly = clamp_stick(-axis(AMOTION_EVENT_AXIS_Y) * 32767.0f);
         g_gamepad.rx = clamp_stick(axis(AMOTION_EVENT_AXIS_Z) * 32767.0f);
