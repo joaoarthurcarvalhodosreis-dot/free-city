@@ -1,6 +1,9 @@
-# Free City — v1.1.0
+# Free City — v1.1.1
 
-> **Versão 1.1.0**: agora o jogo procura atualização sozinho
+> **Versão 1.1.1**: correção da procura de atualização no Xbox
+> (a 1.1.0 dava erro de certificado no console). Instale esta
+> na mão uma vez; as próximas o jogo oferece sozinho. Desde a
+> 1.1.0 o jogo procura atualização sozinho
 > no GitHub e oferece baixar, sem precisar de PC. A base é a
 > 1.0 estável, testada e aprovada. Antes era **Cidade
 > Livre**; seu progresso, opções e capa continuam valendo — nada se
@@ -62,7 +65,7 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
 
-## Atualização automática (v1.1.0)
+## Atualização automática (v1.1.1)
 
 - Ao abrir, o jogo procura a versão mais nova no GitHub em segundo
   plano (sem travar a tela inicial). Se houver, aparece a tela
@@ -133,7 +136,7 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 1.1.0** do Free
+Xbox e celular jogam juntos: no celular, use o **APK 1.1.1** do Free
 City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 

@@ -15,7 +15,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
 
-// Free City v1.1.0: ajudante Java minimo para atualizacao pelo GitHub.
+// Free City v1.1.1: ajudante Java minimo para atualizacao pelo GitHub.
 // O jogo e nativo; esta classe so faz HTTPS (certificados do Android),
 // download do APK com conferencia de SHA-256 e abertura do instalador.
 // Estados lidos pelo codigo nativo via JNI (platform.cpp):
@@ -42,7 +42,7 @@ public class MainActivity extends NativeActivity {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(8000);
         c.setReadTimeout(15000);
-        c.setRequestProperty("User-Agent", "FreeCity/1.1.0 (Android)");
+        c.setRequestProperty("User-Agent", "FreeCity/1.1.1 (Android)");
         c.setRequestProperty("Accept", "application/vnd.github+json");
         c.setInstanceFollowRedirects(true);
         return c;

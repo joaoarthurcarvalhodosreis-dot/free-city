@@ -1,4 +1,4 @@
-// Free City v1.1.0 -- transporte HTTPS do atualizador. Ver upd_transport.h.
+// Free City v1.1.1 -- transporte HTTPS do atualizador. Ver upd_transport.h.
 //
 // BearSSL 0.6 vendorizado em src/bearssl/ (subconjunto cliente TLS 1.2;
 // ver src/bearssl/README-FREECITY.md). Sem malloc em nenhum caminho: o
@@ -121,6 +121,7 @@ struct Ctx {
     int errcap;
     uint64_t deadline_ms; // relogio monotonico
     long long delivered;  // bytes do corpo entregues ao sink
+    const char *host;     // host da requisicao atual (diagnostico)
 };
 
 void set_err(Ctx &ctx, const char *msg) {
@@ -721,15 +722,35 @@ struct TlsConn {
 };
 
 bool tls_fail(Ctx &ctx, const char *stage) {
+    // Diagnostico completo: etapa + host + codigo (ex.: "assinatura do
+    // certificado invalida em handshake TLS com api.github.com
+    // (codigo 52)"), para o teste no console dizer onde falhou.
     int e = br_ssl_engine_last_error(&g_cc.eng);
-    if (e == BR_ERR_OK) {
-        set_err_host(ctx, "conexao fechada em", stage);
-    } else if (e >= BR_ERR_RECV_FATAL_ALERT &&
-               e < BR_ERR_RECV_FATAL_ALERT + 256) {
-        set_err_code(ctx, tls_error_text(BR_ERR_RECV_FATAL_ALERT),
-                     e - BR_ERR_RECV_FATAL_ALERT);
-    } else {
-        set_err_code(ctx, tls_error_text(e), e);
+    TextBuf t;
+    if (ctx.err && ctx.errcap > 0) {
+        t.init(ctx.err, ctx.errcap);
+        if (e == BR_ERR_OK) {
+            t.add("conexao fechada");
+        } else if (e >= BR_ERR_RECV_FATAL_ALERT &&
+                   e < BR_ERR_RECV_FATAL_ALERT + 256) {
+            t.add(tls_error_text(BR_ERR_RECV_FATAL_ALERT));
+        } else {
+            t.add(tls_error_text(e));
+        }
+        t.add(" em ");
+        t.add(stage);
+        if (ctx.host && ctx.host[0]) {
+            t.add(" com ");
+            t.add(ctx.host);
+        }
+        if (e != BR_ERR_OK) {
+            t.add(" (codigo ");
+            t.add_int(e >= BR_ERR_RECV_FATAL_ALERT &&
+                              e < BR_ERR_RECV_FATAL_ALERT + 256
+                          ? e - BR_ERR_RECV_FATAL_ALERT
+                          : e);
+            t.add_c(')');
+        }
     }
     return false;
 }
@@ -1116,6 +1137,7 @@ bool contains_ci(const char *hay, const char *needle) {
 bool http_get_once(Ctx &ctx, const Url &url, UpdSink &sink,
                    char *redirect_url, int redirect_cap, bool *is_redirect) {
     *is_redirect = false;
+    ctx.host = url.host;
     uint32_t ips[4];
     int nips = resolve_host(ctx, url.host, ips, 4);
     if (nips == 0) return false;
@@ -1159,7 +1181,7 @@ bool http_get_once(Ctx &ctx, const Url &url, UpdSink &sink,
             t.add_c(':');
             t.add_uint(url.port);
         }
-        t.add("\r\nUser-Agent: FreeCity/1.1.0\r\nAccept: ");
+        t.add("\r\nUser-Agent: FreeCity/1.1.1\r\nAccept: ");
         t.add(seq_ci(url.host, "api.github.com")
                   ? "application/vnd.github+json"
                   : "*/*");
@@ -1350,6 +1372,7 @@ bool upd_https_get(const char *url, UpdSink &sink, volatile int *cancel,
     ctx.err = err;
     ctx.errcap = errcap;
     ctx.delivered = 0;
+    ctx.host = "";
     if (err && errcap > 0) err[0] = 0;
     if (progress) *progress = 0;
     if (!url || !url[0]) {

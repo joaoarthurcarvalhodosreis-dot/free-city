@@ -1,4 +1,4 @@
-# BearSSL vendorizado (Free City v1.1.0)
+# BearSSL vendorizado (Free City v1.1.1)
 
 BearSSL 0.6 (Thomas Pornin, licenca MIT em `LICENSE.txt`), subconjunto
 enxuto para o cliente HTTPS do atualizador (`src/upd_xbox.cpp`):
@@ -23,6 +23,17 @@ ChaCha20-Poly1305, RSA/ECDSA (verificacao), X.509 minimal.
 As implementacoes criptograficas sao escolhidas explicitamente em
 `tls_setup()` (portaveis, constant-time), nao pelos seletores
 "default" do upstream: host e Xbox executam o mesmo codigo.
+
+Compilacao no Xbox (v1.1.1): BearSSL e `src/upd_xbox.cpp` compilam
+ESCALARES (`-O2 -mno-altivec -fno-tree-vectorize -fno-strict-aliasing
+-fwrapv`, regra no Makefile). Na v1.1.0, com `-O3 -maltivec`, o GCC
+auto-vetorizava loops do EC P-256 (`ec_p256_m31.c`: 83 instrucoes
+VMX no objeto) com AltiVec padrao (lvx/stvx/vperm); o VMX128 do
+Xenon nao executa isso com a mesma semantica e a verificacao da
+assinatura do certificado do GitHub (folha P-256 da Sectigo E36)
+falhava no console com BR_ERR_X509_BAD_SIGNATURE (52), embora a
+mesma cadeia validasse no host. Com as flags escalares o objeto
+fica com 0 instrucoes VMX.
 
 Ancoras de confianca: `src/upd_anchors.h`, gerado por
 `src/gen_upd_anchors.sh` a partir das raizes reais do sistema.

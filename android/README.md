@@ -1,4 +1,4 @@
-# Free City — Android (v1.1.0)
+# Free City — Android (v1.1.1)
 
 NativeActivity port with a minimal Java helper since v1.1.0
 (`java/com/cidadelivre/game/MainActivity.java`: GitHub update
@@ -19,18 +19,18 @@ android/build-apk.sh
 First run downloads pinned tools into `../android-toolchain/`
 (Temurin JDK 17 if no system Java 17+, Android cmdline-tools
 11076708, NDK r27c; SDK platform 34 + build-tools 34.0.0 via
-sdkmanager). Output: `android/FreeCity-1.1.0.apk`
+sdkmanager). Output: `android/FreeCity-1.1.1.apk`
 (also copied to `~/workspace/your_files/cidade-livre-xbox360/`),
 signed with a generated **debug** key in
 `android-toolchain/debug.keystore` — sideload only
-(`adb install -r FreeCity-1.1.0.apk`, or copy to the phone and tap;
+(`adb install -r FreeCity-1.1.1.apk`, or copy to the phone and tap;
 allow "install unknown apps" for the file manager).
 
 `ALLOW_LAN_STUB=1 android/build-apk.sh` builds a `*-STUB.apk` with a
 `/tmp` LAN placeholder when `src/lan_net.cpp` is missing (platform
 verification only, not a final build).
 
-- Package `com.cidadelivre.game`, versionCode 1100 / versionName 1.1.0
+- Package `com.cidadelivre.game`, versionCode 1101 / versionName 1.1.1
 - minSdk 26 (Android 8), targetSdk 34, arm64-v8a only
 - Permissions: INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE,
   WAKE_LOCK, CHANGE_WIFI_MULTICAST_STATE (LAN UDP discovery/gameplay),

@@ -4,7 +4,7 @@
 # Output: build/cidade-livre/default.xex
 XEXKIT     := xexkit
 TITLE      := cidade-livre
-# v1.1.0: BearSSL 0.6 vendorizado (subconjunto cliente TLS 1.2 do
+# v1.1.1: BearSSL 0.6 vendorizado (subconjunto cliente TLS 1.2 do
 # atualizador; ver src/bearssl/README-FREECITY.md). --gc-sections
 # descarta o que o perfil escolhido nao referencia.
 BEARSSL_SRC := \
@@ -33,6 +33,23 @@ TITLE_TOML := xex.toml
 # transforms; trapping-math off is safe (no FP traps used)
 TITLE_FLAGS := -O3 -fno-math-errno -ffp-contract=fast -fno-trapping-math -mcpu=cell -mtune=cell -funroll-loops \
                -Isrc/bearssl/inc -Isrc/bearssl/src
+# v1.1.1: o atualizador/BearSSL compila ESCALAR. Com -O3 -maltivec o GCC
+# auto-vetorizava o EC P-256 (ec_p256_m31) e outros loops com instrucoes
+# AltiVec padrao (lvx/stvx/vperm); o VMX128 do Xenon nao executa isso com
+# a mesma semantica e a verificacao da assinatura do certificado do
+# GitHub falhava no console (codigo 52), embora passasse no host.
+# -mno-altivec + -fno-tree-vectorize + -O2 so nestes objetos; o jogo
+# continua com as flags de desempenho acima.
+.DEFAULT_GOAL := all
+UPD_SCALAR_FLAGS := -O2 -mno-altivec -fno-tree-vectorize -fno-strict-aliasing -fwrapv
+build/cidade-livre/obj/src/bearssl/%.c.o: src/bearssl/%.c
+	@mkdir -p $(dir $@)
+	@echo [$(notdir $<) escalar]
+	@$(CC) $(XEXKIT_CFLAGS) $(TITLE_FLAGS) $(UPD_SCALAR_FLAGS) -MMD -MP -c $< -o $@
+build/cidade-livre/obj/src/upd_xbox.cpp.o: src/upd_xbox.cpp
+	@mkdir -p $(dir $@)
+	@echo [upd_xbox.cpp escalar]
+	@$(CXX) $(XEXKIT_CXXFLAGS) $(TITLE_FLAGS) $(UPD_SCALAR_FLAGS) -MMD -MP -c $< -o $@
 
 all: title
 include $(XEXKIT)/mk/xexkit.mk
