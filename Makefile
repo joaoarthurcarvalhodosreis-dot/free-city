@@ -41,7 +41,9 @@ TITLE_FLAGS := -O3 -fno-math-errno -ffp-contract=fast -fno-trapping-math -mcpu=c
 # -mno-altivec + -fno-tree-vectorize + -O2 so nestes objetos; o jogo
 # continua com as flags de desempenho acima.
 .DEFAULT_GOAL := all
-UPD_SCALAR_FLAGS := -O2 -mno-altivec -fno-tree-vectorize -fno-strict-aliasing -fwrapv
+# v1.1.3: alem de escalar, sem -mcpu=cell/-funroll-loops no crypto
+# (o SKE falhava no console com autoteste OK; tirar o codegen Cell).
+UPD_SCALAR_FLAGS := -O1 -mcpu=powerpc64 -mtune=powerpc64 -fno-unroll-loops -mno-altivec -fno-tree-vectorize -fno-strict-aliasing -fwrapv
 build/cidade-livre/obj/src/bearssl/%.c.o: src/bearssl/%.c
 	@mkdir -p $(dir $@)
 	@echo [$(notdir $<) escalar]

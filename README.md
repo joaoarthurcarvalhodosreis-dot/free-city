@@ -9,14 +9,14 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.1.2** (28/12/2026) — atualizador: handshake
+> **Estado:** **v1.1.3** (28/12/2026) — atualizador: handshake
 > restrito a secp256r1+SHA-256 (a v1.1.1 validou o certificado no
 > Xbox real mas falhou a assinatura do ServerKeyExchange, código
 > 27, com o perfil largo X25519/P-384/SHA-384 negociável; varredura
 > do XEX provou 0 VMX em todo o caminho TLS) e item AUTOTESTE TLS
 > no menu inicial (SHA-256 + hash estilo SKE + ECDSA P-256 com
 > vetores conhecidos, sem rede). Workers/hash/unzip do atualizador
-> também escalares. Quem está na 1.1.1 instala a 1.1.2 na mão uma
+> também escalares. Quem está na 1.1.1 instala a 1.1.3 na mão uma
 > vez. Antes, **v1.1.1** — correção do atualizador
 > no Xbox: a v1.1.0 falhava no console com "assinatura do
 > certificado invalida (codigo 52)" porque o GCC auto-vetorizava
@@ -34,8 +34,8 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > e abre o instalador. HTTPS no Xbox via BearSSL embutido
 > (`src/bearssl/`, `src/upd_xbox.cpp`); no Android, ajudante Java
 > (`android/java/`). Sem mudança de gameplay/protocolo/save.
-> Pacote `free-city-v1.1.2-xbox.zip` + `FreeCity-1.1.2.apk`
-> (versionCode 1102). Rollback: v1.1.1 (e v1.1.0/v1.0).
+> Pacote `free-city-v1.1.3-xbox.zip` + `FreeCity-1.1.3.apk`
+> (versionCode 1103). Rollback: v1.1.1 (e v1.1.0/v1.0).
 >
 > Antes, **v1.0 estável** (28/12/2026) — lançamento oficial do
 > que foi testado e aprovado na v0.9.1 (balanceamento de combate +

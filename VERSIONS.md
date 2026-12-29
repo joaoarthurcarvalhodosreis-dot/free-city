@@ -3,7 +3,7 @@
 Pacotes gerados durante o desenvolvimento (antes com o nome Cidade Livre).
 Os binários ficam nas releases deste repositório (o envio de código pelo conector aceita só texto). Esta lista guarda nome, data, tamanho e SHA-256 de cada pacote. Nenhum pacote autodestrutivo foi publicado.
 
-**Atual:** `free-city-v1.1.2-xbox.zip` + `FreeCity-1.1.2.apk` (atualizador: handshake restrito a secp256r1+SHA-256 após a v1.1.1 validar o certificado no Xbox real mas falhar a assinatura do ServerKeyExchange, código 27; AUTOTESTE TLS no menu). **Rollback:** `free-city-v1.1.1-xbox.zip` + `FreeCity-1.1.1.apk`.
+**Atual:** `free-city-v1.1.3-xbox.zip` + `FreeCity-1.1.3.apk` (atualizador: impl EC estática br_ec_p256_m31 e crypto sem codegen Cell após a v1.1.2 passar no AUTOTESTE TLS mas falhar a assinatura do ServerKeyExchange no Xbox real, código 27; autoteste ampliado com vetores de assinatura de 71/72 bytes). **Rollback:** `free-city-v1.1.2-xbox.zip` + `FreeCity-1.1.2.apk`.
 
 ## Pacotes Xbox (.zip)
 
