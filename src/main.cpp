@@ -5451,7 +5451,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.1.3";
+static const char *VERSION = "V1.1.4";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -18889,6 +18889,16 @@ static void draw_streetlights() {
                            V3(x - 2.23f, 6.21f, z - 0.32f), sig71);
                 if (g_darkness > 0.22f) g_no_tint--;
             }
+            // v1.1.4 escora do braco + carcaça da luminaria
+            if (d2 < 45.0f * 45.0f) {
+                quad_world(V3(x, 5.55f, z - 0.07f),
+                           V3(x, 5.85f, z - 0.07f),
+                           V3(x - 1.85f, 6.92f, z - 0.07f),
+                           V3(x - 1.85f, 6.72f, z - 0.07f),
+                           0x37474F);
+                draw_box(V3(x - 2.1f, 6.95f, z), 0.50f, 0.10f,
+                         0.38f, 0, 0x263238);
+            }
             bool lit = g_darkness > 0.22f;
             // v0.7.1: luz branca no porto/leste, quente no resto
             uint32_t lamp71 = (dist71 == DIST_PORTO ||
@@ -19371,6 +19381,22 @@ static void draw_building(const Building &b) {
                    V3(b.x + b.hx + 6.5f, 0.14f, b.z - 1.1f),
                    V3(b.x + b.hx + 6.5f, 0.14f, b.z + 1.1f),
                    V3(b.x + b.hx, 0.14f, b.z + 1.1f), 0xC9B87A);
+        // v1.1.4 venezianas, varanda e degrau da casa
+        if (dist2 < 70.0f * 70.0f) {
+            for (int wz = -1; wz <= 1; wz += 2)
+                for (int sd = -1; sd <= 1; sd += 2)
+                    draw_box(V3(b.x + b.hx + 0.16f, 3.2f,
+                                b.z + wz * 4.5f + sd * 1.45f),
+                             0.08f, 0.95f, 0.32f, 0, 0x2E7D6B);
+            for (int pz = -1; pz <= 1; pz += 2)
+                draw_box(V3(b.x + b.hx + 1.9f, 1.7f,
+                            b.z + pz * 1.9f),
+                         0.14f, 1.7f, 0.14f, 0, 0xECEFF1);
+            draw_box(V3(b.x + b.hx + 1.05f, 3.55f, b.z), 1.15f,
+                     0.14f, 2.3f, 0, 0x8E4A38, 0xA85A44);
+            draw_box(V3(b.x + b.hx + 0.75f, 0.22f, b.z), 0.85f,
+                     0.22f, 1.25f, 0, 0xB0BEC5);
+        }
         // door + windows on the garage-facing (+x) wall
         draw_box(V3(b.x + b.hx + 0.18f, 1.5f, b.z), 0.12f, 1.5f, 0.9f, 0, 0x5D4037);
         if (g_darkness > 0.30f) g_no_tint++;
@@ -19662,6 +19688,18 @@ static void draw_building(const Building &b) {
                  0.9f, 0, awn, shade(awn, 1.15f));
         draw_box(V3(b.x, 4.15f, fz + dir * 0.16f), b.hx * 0.7f, 0.5f,
                  0.14f, 0, shade(awn, 0.75f));
+        // v1.1.4 montantes da vitrine + porta de entrada
+        if (dist2 < 55.0f * 55.0f) {
+            for (int mi = -2; mi <= 2; mi++)
+                draw_box(V3(b.x + mi * b.hx * 0.36f, 1.7f,
+                            fz + dir * 0.22f),
+                         0.09f, 1.55f, 0.06f, 0,
+                         shade(facade71, 1.15f));
+            draw_box(V3(b.x, 1.45f, fz + dir * 0.24f), 0.85f,
+                     1.45f, 0.08f, 0, 0x263238);
+            draw_box(V3(b.x + 0.55f, 1.45f, fz + dir * 0.30f),
+                     0.05f, 0.28f, 0.05f, 0, 0xCFD8DC);
+        }
         // v0.7.1 listras claras na marquise (so de perto) e
         // letreiro vertical na esquina em metade dos predios
         float near71 = detail_tight() ? 48.0f : 64.0f;
@@ -19744,6 +19782,24 @@ static void draw_building(const Building &b) {
                 if (lit) g_no_tint++;
                 quad_world(p0, p1, p2, p3, wc);
                 if (lit) g_no_tint--;
+                // v1.1.4 moldura/cruzeta/peitoril da janela de
+                // perto (ref. Downtown City MegaKit, CC0)
+                if (win_step == 1 && dist2 < 42.0f * 42.0f) {
+                    uint32_t trim114 = shade(facade71, 1.18f);
+                    V3 m0 = p0 + (p1 - p0) * 0.47f;
+                    V3 m1 = p0 + (p1 - p0) * 0.53f;
+                    V3 m2 = p3 + (p2 - p3) * 0.53f;
+                    V3 m3 = p3 + (p2 - p3) * 0.47f;
+                    quad_world(m0, m1, m2, m3, trim114);
+                    V3 n0 = p0 + (p3 - p0) * 0.47f;
+                    V3 n1 = p1 + (p2 - p1) * 0.47f;
+                    V3 n2 = p1 + (p2 - p1) * 0.53f;
+                    V3 n3 = p0 + (p3 - p0) * 0.53f;
+                    quad_world(n0, n1, n2, n3, trim114);
+                    V3 s0 = p0 + (p3 - p0) * -0.06f;
+                    V3 s1 = p1 + (p2 - p1) * -0.06f;
+                    quad_world(s0, s1, p1, p0, trim114);
+                }
                 // v0.7.1 sacada (centro/leste) e ar-condicionado
                 // esparsos, so no LOD de perto (win_step 1)
                 if (win_step == 1 && fl >= 1 &&
@@ -19941,6 +19997,11 @@ static void draw_prop(const Prop &p) {
         return;
     }
     if (p.kind == 4) { // planter: box + green top
+        // v1.1.4 borda da floreira (ref. Prop_Planter CC0)
+        if (d2 < 60.0f * 60.0f)
+            draw_box(V3(p.x, p.h + 0.04f, p.z), p.hx + 0.10f,
+                     0.09f, p.hz + 0.10f, 0,
+                     shade(p.color, 1.22f));
         draw_box(V3(p.x, p.h * 0.5f, p.z), p.hx, p.h * 0.5f, p.hz, 0, p.color);
         draw_box(V3(p.x, p.h + 0.28f, p.z), p.hx * 0.92f, 0.28f,
                  p.hz * 0.92f, 0, 0x388E3C, 0x43A047);
@@ -19973,6 +20034,16 @@ static void draw_prop(const Prop &p) {
         for (int sx = -1; sx <= 1; sx += 2)
             draw_box(V3(p.x + sx * (p.hx - 0.3f), 0.25f, p.z), 0.1f, 0.25f,
                      p.hz * 0.8f, 0, 0x37474F);
+        // v1.1.4 ripas do assento/encosto
+        if (d2 < 55.0f * 55.0f) {
+            for (int i = -1; i <= 1; i++)
+                draw_box(V3(p.x, 0.60f, p.z + i * p.hz * 0.55f),
+                         p.hx * 0.98f, 0.03f, p.hz * 0.16f, 0,
+                         shade(p.color, 1.18f));
+            draw_box(V3(p.x, 1.02f, p.z - p.hz - 0.02f),
+                     p.hx * 0.98f, 0.07f, 0.05f, 0,
+                     shade(p.color, 1.18f));
+        }
         // v0.7.1 bracos do banco de perto
         if (d2 < 55.0f * 55.0f)
             for (int sx = -1; sx <= 1; sx += 2)
@@ -19986,6 +20057,16 @@ static void draw_prop(const Prop &p) {
     if (p.kind == 3) {
         draw_box(V3(p.x, p.y + p.h + 0.07f, p.z), p.hx * 1.02f, 0.07f,
                  p.hz * 1.02f, 0, shade(p.color, 0.75f));
+            // v1.1.4 rodinhas + dobradica da tampa
+            if (d2 < 60.0f * 60.0f) {
+                for (int sx = -1; sx <= 1; sx += 2)
+                    draw_box(V3(p.x + sx * (p.hx - 0.3f), 0.16f,
+                                p.z + p.hz * 0.7f),
+                             0.16f, 0.16f, 0.16f, 0.785f, 0x1B1B1B);
+                draw_box(V3(p.x, p.y + p.h + 0.16f,
+                            p.z - p.hz * 0.92f),
+                         p.hx * 0.9f, 0.05f, 0.08f, 0, 0x37474F);
+            }
         // v0.7.1 faixa clara da cacamba
         if (d2 < 60.0f * 60.0f)
             quad_world(V3(p.x - p.hx * 0.8f, p.y + p.h * 0.62f,
@@ -20052,6 +20133,23 @@ static void draw_tree(const Tree &t) {
     tri_world(c1, c2, top, shade(0x388E3C, tone71));
     tri_world(c2, c3, top, shade(0x43A047, tone71));
     tri_world(c3, c0, top, shade(0x33691E, tone71));
+    // v1.1.4 galhos + frutas de perto
+    if (d2 < 34.0f * 34.0f) {
+        for (int i = 0; i < 4; i++) {
+            float a114 = i * 1.5708f + (th71 % 10) * 0.1f;
+            float bx = t.x + cosf(a114) * 1.15f * t.s;
+            float bz = t.z + sinf(a114) * 1.15f * t.s;
+            quad_world(V3(t.x, 1.9f * t.s, t.z),
+                       V3(t.x, 2.25f * t.s, t.z),
+                       V3(bx, 3.3f * t.s, bz),
+                       V3(bx, 3.0f * t.s, bz), 0x5D4037);
+            if ((th71 >> i) & 1)
+                draw_box(V3(bx, 2.75f * t.s, bz), 0.13f * t.s,
+                         0.13f * t.s, 0.13f * t.s, 0.6f, 0xFF7043);
+        }
+        draw_box(V3(t.x, 0.16f * t.s, t.z), 0.42f * t.s,
+                 0.16f * t.s, 0.42f * t.s, 0.4f, 0x5D4037);
+    }
     // copa interna menor de perto
     if (d2 < 34.0f * 34.0f) {
         float r2 = 1.25f * t.s, yy0 = 3.1f * t.s;
@@ -20407,6 +20505,62 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         facet(P3(-0.10f, hy + 0.21f, 0.10f), P3(0.10f, hy + 0.21f, 0.10f),
               P3(0.09f, hy + 0.19f, 0.24f), P3(-0.09f, hy + 0.19f, 0.24f), cap);
     }
+    // v1.1.4 identidade de perto: cabelo/barba por seed e
+    // distintivo por tipo (policia/rival/aliado/civil)
+    if (detail) {
+        int hstyle = (h >> 19) % 4;
+        if (!female && hstyle == 1) // moicano
+            facet(P3(hx2 - 0.03f, hy + 0.30f, -0.10f),
+                  P3(hx2 + 0.03f, hy + 0.30f, -0.10f),
+                  P3(hx2 + 0.03f, hy + 0.42f, 0.06f),
+                  P3(hx2 - 0.03f, hy + 0.42f, 0.06f), hair);
+        if (female && hstyle == 2) // coque
+            segment(hx2, hy + 0.28f, -0.10f, 0.06f, 0.06f,
+                    hx2, hy + 0.38f, -0.12f, 0.045f, 0.045f, hair);
+        if (!female && (h >> 21) % 3 == 0) // barba
+            facet(P3(hx2 - 0.075f, hy + 0.09f, 0.095f),
+                  P3(hx2 + 0.075f, hy + 0.09f, 0.095f),
+                  P3(hx2 + 0.05f, hy - 0.02f, 0.075f),
+                  P3(hx2 - 0.05f, hy - 0.02f, 0.075f), hair);
+        for (int sd = -1; sd <= 1; sd += 2) // orelhas
+            facet(P3(hx2 + sd * 0.105f, hy + 0.15f, -0.02f),
+                  P3(hx2 + sd * 0.105f, hy + 0.15f, 0.03f),
+                  P3(hx2 + sd * 0.105f, hy + 0.07f, 0.03f),
+                  P3(hx2 + sd * 0.105f, hy + 0.07f, -0.02f), skin);
+        // fivela do cinto
+        facet(P3(-0.045f, y1 + 0.035f, 0.115f),
+              P3(0.045f, y1 + 0.035f, 0.115f),
+              P3(0.045f, y1 - 0.01f, 0.12f),
+              P3(-0.045f, y1 - 0.01f, 0.12f), 0xFFD54F);
+        if (kind == PED_POLICE || kind == PED_CORRUPT) {
+            for (int sd = -1; sd <= 1; sd += 2) // ombreiras
+                facet(P3(sd * cw * 0.55f, y3 + 0.01f, -0.09f),
+                      P3(sd * (sw + 0.02f), y3 - 0.02f, -0.09f),
+                      P3(sd * (sw + 0.02f), y3 - 0.02f, 0.09f),
+                      P3(sd * cw * 0.55f, y3 + 0.01f, 0.09f),
+                      0xFFD54F);
+            facet(P3(0.10f, y2 + 0.14f, 0.13f), // radio no peito
+                  P3(0.17f, y2 + 0.14f, 0.13f),
+                  P3(0.17f, y2 + 0.02f, 0.135f),
+                  P3(0.10f, y2 + 0.02f, 0.135f), 0x14181C);
+        } else if (kind == PED_RIVAL) { // bandana + corrente
+            segment(hx2, hy + 0.17f, -0.01f, 0.115f, 0.12f,
+                    hx2, hy + 0.23f, -0.01f, 0.11f, 0.115f,
+                    0xC62828);
+            facet(P3(-0.09f, y2 + 0.15f, 0.125f),
+                  P3(0.09f, y2 + 0.15f, 0.125f),
+                  P3(0.05f, y2 + 0.05f, 0.135f),
+                  P3(-0.05f, y2 + 0.05f, 0.135f), 0xFFD54F);
+        } else if (kind == PED_ALLY) { // bracadeira verde
+            segment(-sw * 0.92f, y3 - 0.16f, 0.01f, 0.082f,
+                    0.078f, -sw * 0.92f, y3 - 0.24f, 0.01f,
+                    0.078f, 0.074f, 0x2E9E57);
+        } else if (civ71 && (h >> 23) % 2 == 0) { // relogio
+            segment(sw * 0.94f, y3 - 0.50f, 0.06f, 0.05f,
+                    0.048f, sw * 0.94f, y3 - 0.55f, 0.06f,
+                    0.048f, 0.046f, 0x263238);
+        }
+    }
     // ---- arms: shoulder -> elbow -> wrist -> hand
     float shy = y3 - 0.03f;
     float rwx = 0, rwy = 0, rwz = 0; // pulso direito (faca/bastao)
@@ -20662,6 +20816,25 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
             for (int sd = -1; sd <= 1; sd += 2)
                 part(sd * 1.21f, 0.52f + by, -0.35f, 0.03f,
                      0.13f, 2.80f, 0x1565C0); // faixa do casco
+            // v1.1.4 guarda-corpo, bancos, volante, faixa
+            if (near) {
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    part(sd * 1.05f, 1.12f + by, 1.95f, 0.04f,
+                         0.30f, 0.04f, CHROME);
+                    part(sd * 1.05f, 1.12f + by, 0.95f, 0.04f,
+                         0.30f, 0.04f, CHROME);
+                    part(sd * 1.05f, 1.42f + by, 1.45f, 0.035f,
+                         0.035f, 0.55f, CHROME);
+                    part(sd * 0.55f, 0.98f + by, -1.55f, 0.42f,
+                         0.16f, 0.42f, 0xECEFF1); // banco
+                    part(sd * 0.55f, 1.22f + by, -1.92f, 0.42f,
+                         0.28f, 0.09f, 0xECEFF1);
+                }
+                part(0, 1.30f + by, 0.02f, 0.30f, 0.30f, 0.05f,
+                     0x263238); // volante
+                part(0, 0.30f + by, 3.62f, 0.10f, 0.34f, 0.10f,
+                     CHROME); // proa/cunho
+            }
             if (v.engine_on && !v.burning) { // luzes de bordo
                 g_no_tint++;
                 part(-0.95f, 0.95f + by, 2.35f, 0.09f, 0.09f,
@@ -21373,6 +21546,13 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
              head_broken ? 0x333333 :
              engine ? 0xFFF9C4 : 0x7E8A93);
         if (engine && !head_broken) g_no_tint--;
+        if (near && v.type != VT_MOTO) { // v1.1.4 lampada dupla
+            part(sd * lx * 0.45f, ly, front + 0.01f, 0.11f,
+                 0.11f, 0.04f, head_broken ? 0x333333 : 0xFFE082);
+            part(sd * (def.half_w - 0.02f), ly + 0.05f,
+                 def.half_l * 0.42f, 0.03f, 0.07f, 0.18f,
+                 0xFF9100); // seta lateral
+        }
         bool brake = engine && v.brake_light && !tail_broken;
         if (brake) g_no_tint++;
         part(sd * lx, ly, back, 0.2f, 0.13f, 0.05f,
@@ -21472,12 +21652,33 @@ static void draw_heli(const Heli &h, bool is_player) {
             part(side * 1.9f, -0.7f, 0.4f, 0.32f, 0.32f, 0.9f, 0x3A3A3A); // rocket pods
         }
         if (h.police) part(0, -0.95f, 0.4f, 0.9f, 0.18f, 1.2f, 0xFFFFFF); // police stripe
+        // v1.1.4 porta, faixa, escape, antena, holofote
+        for (int side = -1; side <= 1; side += 2) {
+            part(side * 1.23f, 0.05f, 0.55f, 0.03f, 0.62f,
+                 0.75f, shade(body, 0.78f)); // porta
+            part(side * 1.23f, -0.55f, -0.35f, 0.03f, 0.14f,
+                 1.85f, 0xECEFF1); // faixa lateral
+            part(side * 0.85f, 0.98f, -1.15f, 0.22f, 0.18f,
+                 0.55f, 0x37474F); // escape
+        }
+        part(0, 1.02f, -2.6f, 0.05f, 0.42f, 0.05f, 0x222222);
+        if (h.police)
+            part(0, -1.02f, 1.85f, 0.34f, 0.24f, 0.30f,
+                 0xFFF59D); // holofote
     }
     part(0, 1.15f, 0, 0.14f, 0.3f, 0.14f, 0x222222);          // rotor mast
     // main rotor: two crossed blades spinning around Y
     V3 rc = rot_local(c, 0, 1.45f, 0, yaw, pitch, roll);
     draw_box(rc, 5.6f, 0.05f, 0.26f, h.rotor, 0x1B1B1B);
     draw_box(rc, 5.6f, 0.05f, 0.26f, h.rotor + (float)M_PI * 0.5f, 0x1B1B1B);
+    if (!far) { // v1.1.4 pontas amarelas das pas
+        for (int i = 0; i < 4; i++) {
+            float a114 = h.rotor + i * (float)M_PI * 0.5f;
+            draw_box(V3(rc.x + cosf(a114) * 5.35f, rc.y,
+                        rc.z - sinf(a114) * 5.35f),
+                     0.30f, 0.06f, 0.15f, a114, 0xFFCA28);
+        }
+    }
 }
 
 static void draw_tank(const Tank &t) {
@@ -21502,6 +21703,28 @@ static void draw_tank(const Tank &t) {
             draw_box(V3(t.x + c * side * 1.4f + s * 3.12f, 1.15f,
                         t.z - s * side * 1.4f + c * 3.12f),
                      0.3f, 0.18f, 0.06f, t.yaw, 0xFFF9C4);
+        // v1.1.4 rodas da lagarta, caixas, antena, freio de boca
+        for (int side = -1; side <= 1; side += 2)
+            for (int wi = 0; wi < 5; wi++) {
+                float wz114 = -2.45f + wi * 1.22f;
+                draw_box(V3(t.x + c * side * 2.72f + s * wz114,
+                            0.62f,
+                            t.z - s * side * 2.72f + c * wz114),
+                         0.10f, 0.40f, 0.40f, t.yaw + 0.785f,
+                         0x37474F);
+                draw_box(V3(t.x + c * side * 2.78f + s * wz114,
+                            0.62f,
+                            t.z - s * side * 2.78f + c * wz114),
+                         0.08f, 0.16f, 0.16f, t.yaw, 0x78909C);
+            }
+        draw_box(V3(t.x - tc * 1.55f - ts * 1.35f, 2.30f,
+                    t.z + ts * 1.55f - tc * 1.35f),
+                 0.55f, 0.35f, 0.45f, t.turret_yaw, 0x263238);
+        draw_box(V3(t.x - tc * 1.25f + ts * 1.05f, 3.55f,
+                    t.z + ts * 1.25f + tc * 1.05f),
+                 0.035f, 1.15f, 0.035f, t.turret_yaw, 0x1B1B1B);
+        draw_box(V3(t.x + ts * 5.35f, 2.35f, t.z + tc * 5.35f),
+                 0.30f, 0.30f, 0.42f, t.turret_yaw, 0x37474F);
     }
 }
 
@@ -25237,7 +25460,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.1.3", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.1.4", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -25990,7 +26213,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.1.3).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.1.4).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -26067,7 +26290,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.1.3) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.1.4) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -26095,6 +26318,14 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.1.4 - MODELOS NOVOS",
+    "  Carros, pessoas, predios",
+    "  e props mais bem-acabados,",
+    "  no mesmo estilo leve.",
+    "  Fachadas inspiradas no",
+    "  Downtown City MegaKit",
+    "  do Quaternius (CC0).",
+    "",
     "V1.1.3 - ATUALIZADOR",
     "  Correcao do handshake",
     "  com o GitHub no Xbox e",
@@ -26149,6 +26380,8 @@ static const char *CHANGELOG[] = {
     "  aperte RT/LT p/ kit.",
     "  Obrigado por jogar!",
     "  - 1616Arth + Caju",
+    "  Modelos de fachada:",
+    "  ref. Quaternius (CC0)",
     "",
     "V0.9.1 - FREE CITY",
     "  O jogo agora se chama",
@@ -26221,7 +26454,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.1.3) jogam",
+    "  celular (APK 1.1.4) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -38758,7 +38991,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.1.3") == 0;
+                                    strcmp(VERSION, "V1.1.4") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -39379,7 +39612,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -39485,7 +39718,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -39583,7 +39816,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -39902,7 +40135,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -40270,7 +40503,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -40545,7 +40778,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -40702,7 +40935,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -40900,7 +41133,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -41114,8 +41347,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.1.3") &&
-                                    strcmp(VERSION, "V1.1.3") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.1.4") &&
+                                    strcmp(VERSION, "V1.1.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -41184,7 +41417,7 @@ int main(int, char **) {
                                         !upd_parse_release(json_pre, rel3);
                                     UpdVersion va, vb;
                                     bool cmp_ok =
-                                        upd_parse_version("v1.1.3", va) &&
+                                        upd_parse_version("v1.1.4", va) &&
                                         upd_parse_version("1.0.9", vb) &&
                                         upd_version_cmp(va, vb) > 0 &&
                                         !upd_parse_version("v1.2-beta", va);

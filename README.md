@@ -9,7 +9,22 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.1.3** (28/12/2026) — atualizador: handshake
+> **Estado:** **v1.1.4** (29/12/2026) — modelos melhorados:
+> personagens com cabelo/barba/distintivo por tipo de perto,
+> fachadas com moldura/cruzeta/peitoril nas janelas, vitrine com
+> montantes e porta, casa com venezianas/varanda, props com
+> ripas/borda/rodinhas, arvore com galhos/frutas, poste com
+> escora, barco com guarda-corpo/bancos/volante, helicoptero
+> com porta/faixa/pontas amarelas nas pas, tanque com rodas da
+> lagarta/antena/freio de boca e carros com lampada dupla/seta
+> lateral. Tudo cor solida, sem textura, detalhe so de perto
+> (LOD existente). Fachadas/props inspirados no Downtown City
+> MegaKit do Quaternius (CC0 1.0, quaternius.itch.io) — nenhum
+> mesh importado, so referencia de proporcao/detalhe.
+> Pacote `free-city-v1.1.4-xbox.zip` + `FreeCity-1.1.4.apk`
+> (versionCode 1104). Rollback: v1.1.3.
+>
+> Antes, **v1.1.3** (28/12/2026) — atualizador: handshake
 > restrito a secp256r1+SHA-256 (a v1.1.1 validou o certificado no
 > Xbox real mas falhou a assinatura do ServerKeyExchange, código
 > 27, com o perfil largo X25519/P-384/SHA-384 negociável; varredura
