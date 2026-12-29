@@ -1,4 +1,4 @@
-// Free City v1.1.1 -- transporte HTTPS do atualizador (GitHub).
+// Free City v1.1.2 -- transporte HTTPS do atualizador (GitHub).
 //
 // Implementacao em src/upd_xbox.cpp sobre BearSSL 0.6 vendorizado em
 // src/bearssl/ (cliente TLS 1.2, SNI, ECDHE + AES-GCM/ChaCha20-Poly1305,
@@ -36,11 +36,16 @@ struct UpdSink {
 //   timeout_ms prazo total somando DNS, conexoes, TLS e corpo de todos
 //             os redirects; <= 0 usa 120 s.
 //
-// Headers enviados: User-Agent: FreeCity/1.1.1, Accept:
+// Headers enviados: User-Agent: FreeCity/1.1.2, Accept:
 // application/vnd.github+json para api.github.com e */* nos demais,
 // Connection: close. Sem compressao (sem Accept-Encoding).
 bool upd_https_get(const char *url, UpdSink &sink, volatile int *cancel,
                    volatile long long *progress, char *err, int errcap,
                    int timeout_ms);
+
+// Autoteste TLS sem rede: SHA-256 + hash estilo SKE + ECDSA P-256
+// com vetores conhecidos. Escreve o resultado em out e retorna true
+// se tudo passou.
+bool upd_selftest(char *out, int cap);
 
 #endif // UPD_TRANSPORT_H

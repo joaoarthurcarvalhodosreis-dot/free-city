@@ -46,6 +46,10 @@ build/cidade-livre/obj/src/bearssl/%.c.o: src/bearssl/%.c
 	@mkdir -p $(dir $@)
 	@echo [$(notdir $<) escalar]
 	@$(CC) $(XEXKIT_CFLAGS) $(TITLE_FLAGS) $(UPD_SCALAR_FLAGS) -MMD -MP -c $< -o $@
+build/cidade-livre/obj/src/miniz/miniz_tinfl.c.o: src/miniz/miniz_tinfl.c
+	@mkdir -p $(dir $@)
+	@echo [miniz_tinfl.c escalar]
+	@$(CC) $(XEXKIT_CFLAGS) $(TITLE_FLAGS) $(UPD_SCALAR_FLAGS) -MMD -MP -c $< -o $@
 build/cidade-livre/obj/src/upd_xbox.cpp.o: src/upd_xbox.cpp
 	@mkdir -p $(dir $@)
 	@echo [upd_xbox.cpp escalar]

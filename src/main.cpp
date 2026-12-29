@@ -133,6 +133,7 @@
 #include "lan_net.h"
 #include "online.h" // v0.6.0 STUN/UPnP/NAT-PMP/PCP + entrada IP
 #include "update.h" // v1.1.0 atualizacao pelo GitHub (logica pura)
+static void upd_start_selftest(); // v1.1.2, definido junto do atualizador
 #ifndef ANDROID
 #include "upd_transport.h" // HTTPS BearSSL (Xbox/host)
 #include "sha256.h"
@@ -5450,7 +5451,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.1.1";
+static const char *VERSION = "V1.1.2";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -23931,7 +23932,7 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
     bool started = false;
 
     if (g_lan_mode == LUI_MENU) {
-        const int main_n = 6; // solo/LAN/sem portas/normal/mudancas/atualizar
+        const int main_n = 7; // + autoteste TLS (v1.1.2)
         bool code_eaten = konami_feed(in, dt, &g_lan_sel);
         if (!code_eaten && in.pressed(XEX_PAD_UP)) {
             g_lan_sel = (g_lan_sel + main_n - 1) % main_n;
@@ -23954,8 +23955,10 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
             } else if (g_lan_sel == 4) {
                 g_changelog_scroll = 0;
                 g_overlay = OV_CHANGELOG_TITLE;
-            } else {
+            } else if (g_lan_sel == 5) {
                 upd_start_check(true); // v1.1.0 manual
+            } else {
+                upd_start_selftest(); // v1.1.2 diagnostico sem rede
             }
         }
     } else if (g_lan_mode == LUI_SUBMENU) {
@@ -25234,7 +25237,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.1.1", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.1.2", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -25289,6 +25292,10 @@ static uint32_t upd_rd32(const uint8_t *p) {
 static uint16_t upd_rd16(const uint8_t *p) {
     return (uint16_t)(p[0] | (p[1] << 8));
 }
+// v1.1.2: workers do atualizador escalares (sem auto-vetorizacao
+// AltiVec, que o VMX128 nao executa igual): parse/hash/unzip seguros.
+#pragma GCC push_options
+#pragma GCC optimize("O2", "-fno-tree-vectorize", "-mno-altivec")
 // Acha FreeCity/default.xex (ou qualquer */default.xex) no zip em
 // memoria e extrai (store ou deflate via tinfl). Retorna tamanho.
 static int upd_extract_xex(const uint8_t *zip, int zip_len) {
@@ -25341,7 +25348,7 @@ static int upd_extract_xex(const uint8_t *zip, int zip_len) {
 static void upd_worker_check() {
     static uint8_t json[256 * 1024];
     UpdMemSink sink{json, (int)sizeof(json) - 1, 0, false};
-    char err[128] = "";
+    char err[128]; err[0] = 0; // sem zeroing vetorizado (VMX128)
     bool ok = upd_https_get(UPD_REPO_API, sink, &g_upd_cancel,
                             nullptr, err, sizeof(err), 12000);
     if (!ok) {
@@ -25386,7 +25393,7 @@ static void upd_worker_download() {
         return;
     }
     UpdMemSink sink{g_upd_zip, UPD_ZIP_CAP, 0, false};
-    char err[128] = "";
+    char err[128]; err[0] = 0;
     g_upd_progress = 0;
     bool ok = upd_https_get(g_upd_asset.url, sink, &g_upd_cancel,
                             &g_upd_progress, err, sizeof(err), 180000);
@@ -25422,7 +25429,9 @@ static void upd_worker_download() {
     g_upd_xex_len = xlen;
     g_upd_state = UPDUI_INSTALLING; // thread principal instala
 }
-static volatile int g_upd_job = 0; // 1 check, 2 download
+#pragma GCC pop_options
+static void upd_worker_selftest();
+static volatile int g_upd_job = 0; // 1 check, 2 download, 3 autoteste
 extern "C" void cl_upd_thread_main(void *) {
     for (;;) {
         int job = g_upd_job;
@@ -25430,6 +25439,7 @@ extern "C" void cl_upd_thread_main(void *) {
             g_upd_job = 0;
             g_upd_worker_busy = 1;
             if (job == 1) upd_worker_check();
+            else if (job == 3) upd_worker_selftest();
             else upd_worker_download();
             g_upd_worker_busy = 0;
         }
@@ -25540,6 +25550,35 @@ static bool upd_install_xex() {
 }
 #endif // !ANDROID
 
+#ifndef ANDROID
+static void upd_worker_selftest() {
+    char out[192] = "";
+    bool ok = upd_selftest(out, sizeof(out));
+    snprintf(g_upd_msg, sizeof(g_upd_msg), "AUTOTESTE TLS %s: %s",
+             ok ? "OK" : "FALHOU", out);
+    g_upd_state = UPDUI_MSG;
+}
+#endif
+static void upd_start_selftest() {
+    if (g_upd_state == UPDUI_CHECKING ||
+        g_upd_state == UPDUI_DOWNLOADING)
+        return;
+    g_upd_manual = true;
+#ifdef ANDROID
+    snprintf(g_upd_msg, sizeof(g_upd_msg),
+             "AUTOTESTE TLS SO NO XBOX (APK USA O TLS DO ANDROID)");
+    g_upd_state = UPDUI_MSG;
+#else
+    g_upd_state = UPDUI_CHECKING;
+    if (!upd_start_worker()) {
+        g_upd_state = UPDUI_MSG;
+        snprintf(g_upd_msg, sizeof(g_upd_msg),
+                 "NAO DEU P/ INICIAR O AUTOTESTE");
+        return;
+    }
+    g_upd_job = 3;
+#endif
+}
 static void upd_start_check(bool manual) {
     if (g_upd_state == UPDUI_CHECKING ||
         g_upd_state == UPDUI_DOWNLOADING)
@@ -25890,10 +25929,10 @@ static void lan_draw_menu() {
         cy += line_dy;
     }
 #endif
-    static const char *OPTS_MAIN[6] = {
+    static const char *OPTS_MAIN[7] = {
         "JOGAR SOZINHO", "LAN (MESMO WI-FI) >",
         "ONLINE SEM ABRIR PORTAS >", "ONLINE NORMAL >",
-        "NOVIDADES", "PROCURAR ATUALIZACAO"};
+        "NOVIDADES", "PROCURAR ATUALIZACAO", "AUTOTESTE TLS"};
     static const char *OPTS_LAN[3] = {
         "CRIAR SALA LAN (ATE 8)", "ENTRAR NA SALA LAN", "VOLTAR"};
     static const char *OPTS_PUNCH[7] = {
@@ -25904,7 +25943,7 @@ static void lan_draw_menu() {
         "CRIAR SALA (UPNP + IP)", "ENTRAR (IP:PORTA+CODIGO)",
         "AJUDA: ABRIR PORTA", "AJUDA: QUAL USAR?", "VOLTAR"};
     const char *const *OPTS = OPTS_MAIN;
-    int nopts = 6, sel = g_lan_sel;
+    int nopts = 7, sel = g_lan_sel;
     if (g_lan_mode == LUI_SUBMENU) {
         OPTS = g_sub_kind == 0 ? OPTS_LAN
                : g_sub_kind == 1 ? OPTS_PUNCH : OPTS_DIRECT;
@@ -25926,7 +25965,7 @@ static void lan_draw_menu() {
         }
         cy += SM(6, 3);
     } else {
-        cy += 6 * opt_dy + SM(6, 3);
+        cy += 7 * opt_dy + SM(6, 3);
     }
     if (g_dev_flash_t > 0)
         draw_text_shadow_f(bx + bw - pad_x -
@@ -25951,7 +25990,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.1.1).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.1.2).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -26028,7 +26067,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.1.1) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.1.2) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -26056,6 +26095,14 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.1.2 - ATUALIZADOR",
+    "  Handshake com o GitHub",
+    "  restrito ao caminho",
+    "  provado no Xbox e item",
+    "  AUTOTESTE TLS no menu",
+    "  inicial p/ diagnostico",
+    "  sem rede.",
+    "",
     "V1.1.1 - CORRECAO DO",
     "  ATUALIZADOR NO XBOX",
     "  A procura de versao nova",
@@ -26176,7 +26223,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.1.1) jogam",
+    "  celular (APK 1.1.2) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -33681,7 +33728,7 @@ int main(int, char **) {
                         {
                             int saved_mode = g_lan_mode;
                             g_lan_mode = LUI_MENU;
-                            g_lan_sel = 5; // PROCURAR ATUALIZACAO (ultimo, v1.1.0)
+                            g_lan_sel = 6; // AUTOTESTE TLS (ultimo, v1.1.2)
                             Input dn; memset(&dn, 0, sizeof(dn));
                             dn.pad.buttons = XEX_PAD_DOWN;
                             lan_frame_update(dn, 1.0f / 60);
@@ -33689,7 +33736,7 @@ int main(int, char **) {
                             Input up; memset(&up, 0, sizeof(up));
                             up.pad.buttons = XEX_PAD_UP;
                             lan_frame_update(up, 1.0f / 60);
-                            menu5_ok = wrap_down && g_lan_sel == 5;
+                            menu5_ok = wrap_down && g_lan_sel == 6;
                             g_lan_sel = 0;
                             g_lan_mode = saved_mode;
                         }
@@ -38713,7 +38760,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.1.1") == 0;
+                                    strcmp(VERSION, "V1.1.2") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -39334,7 +39381,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -39440,7 +39487,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -39538,7 +39585,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -39857,7 +39904,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -40225,7 +40272,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -40500,7 +40547,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -40657,7 +40704,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -40855,7 +40902,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -41069,8 +41116,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.1.1") &&
-                                    strcmp(VERSION, "V1.1.1") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.1.2") &&
+                                    strcmp(VERSION, "V1.1.2") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -41139,7 +41186,7 @@ int main(int, char **) {
                                         !upd_parse_release(json_pre, rel3);
                                     UpdVersion va, vb;
                                     bool cmp_ok =
-                                        upd_parse_version("v1.1.1", va) &&
+                                        upd_parse_version("v1.1.2", va) &&
                                         upd_parse_version("1.0.9", vb) &&
                                         upd_version_cmp(va, vb) > 0 &&
                                         !upd_parse_version("v1.2-beta", va);

@@ -1,4 +1,4 @@
-// Free City v1.1.1 -- atualizacao pelo GitHub: logica pura (sem sockets).
+// Free City v1.1.2 -- atualizacao pelo GitHub: logica pura (sem sockets).
 //
 // Comparacao de versao e leitura da resposta da API do GitHub
 // (GET /repos/joaoarthurcarvalhodosreis-dot/free-city/releases/latest).
@@ -14,7 +14,7 @@
 #define UPD_REPO_API \
     "https://api.github.com/repos/joaoarthurcarvalhodosreis-dot/" \
     "free-city/releases/latest"
-#define UPD_CURRENT "1.1.1"
+#define UPD_CURRENT "1.1.2"
 
 struct UpdVersion { int major, minor, patch; };
 

@@ -1,4 +1,4 @@
-// Free City v1.1.1 -- transporte HTTPS do atualizador. Ver upd_transport.h.
+// Free City v1.1.2 -- transporte HTTPS do atualizador. Ver upd_transport.h.
 //
 // BearSSL 0.6 vendorizado em src/bearssl/ (subconjunto cliente TLS 1.2;
 // ver src/bearssl/README-FREECITY.md). Sem malloc em nenhum caminho: o
@@ -622,14 +622,25 @@ int year_from_unix_days(long long days) {
     return (int)y;
 }
 
+// v1.1.2: handshake restrito a secp256r1 + SHA-256. No Xbox real a
+// v1.1.1 validou o certificado mas falhou a assinatura ECDSA do
+// ServerKeyExchange (codigo 27) com o perfil largo (X25519/P-384/
+// SHA-384 negociaveis). O caminho P-256+SHA-256 e o mesmo que valida
+// a folha do certificado; restringir tira as variaveis nao provadas
+// no console. A validacao X.509 continua com todas as curvas (a
+// cadeia do GitHub tem intermediario/raiz P-384).
+const br_ec_impl g_ec_p256_only = {
+    (uint32_t)1 << BR_EC_secp256r1,
+    br_ec_all_m31.generator, br_ec_all_m31.order, br_ec_all_m31.xoff,
+    br_ec_all_m31.mul, br_ec_all_m31.mulgen, br_ec_all_m31.muladd
+};
+char g_tls_info[96] = "";
 void tls_setup(const char *host) {
     static const uint16_t suites[] = {
         BR_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
         BR_TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
         BR_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
         BR_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-        BR_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-        BR_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
     };
     static const struct { int id; const br_hash_class *hc; } hashes[] = {
         {br_sha1_ID, &br_sha1_vtable},
@@ -666,15 +677,15 @@ void tls_setup(const char *host) {
     // host escolheria AES-NI/SSE2 e no Xbox outro caminho): host e
     // console rodam exatamente o mesmo codigo criptografico.
     br_ssl_engine_set_rsavrfy(&g_cc.eng, &br_rsa_i31_pkcs1_vrfy);
-    br_ssl_engine_set_ec(&g_cc.eng, &br_ec_all_m31);
+    br_ssl_engine_set_ec(&g_cc.eng, &g_ec_p256_only);
     br_ssl_engine_set_ecdsa(&g_cc.eng, &br_ecdsa_i31_vrfy_asn1);
     br_x509_minimal_set_rsa(&g_xc, &br_rsa_i31_pkcs1_vrfy);
     br_x509_minimal_set_ecdsa(&g_xc, &br_ec_all_m31,
                               &br_ecdsa_i31_vrfy_asn1);
-    for (unsigned i = 0; i < sizeof(hashes) / sizeof(hashes[0]); i++) {
-        br_ssl_engine_set_hash(&g_cc.eng, hashes[i].id, hashes[i].hc);
+    for (unsigned i = 0; i < sizeof(hashes) / sizeof(hashes[0]); i++)
         br_x509_minimal_set_hash(&g_xc, hashes[i].id, hashes[i].hc);
-    }
+    // Motor: so SHA-256 (sigalg do SKE e PRF ficam no caminho provado).
+    br_ssl_engine_set_hash(&g_cc.eng, br_sha256_ID, &br_sha256_vtable);
     br_ssl_engine_set_x509(&g_cc.eng, &g_xc.vtable);
     br_ssl_engine_set_prf_sha256(&g_cc.eng, &br_tls12_sha256_prf);
     br_ssl_engine_set_prf_sha384(&g_cc.eng, &br_tls12_sha384_prf);
@@ -1171,6 +1182,15 @@ bool http_get_once(Ctx &ctx, const Url &url, UpdSink &sink,
     tls_setup(url.host);
     if (!tls_handshake(ctx, conn)) goto done;
     {
+        br_ssl_session_parameters sp;
+        br_ssl_engine_get_session_parameters(&g_cc.eng, &sp);
+        TextBuf t; t.init(g_tls_info, (int)sizeof(g_tls_info));
+        t.add("TLS1.2 cifra 0x"); 
+        const char *hx = "0123456789abcdef";
+        for (int i = 12; i >= 0; i -= 4) t.add_c(hx[(sp.cipher_suite >> i) & 15]);
+        t.add(" curva "); t.add_int(br_ssl_engine_get_ecdhe_curve(&g_cc.eng));
+    }
+    {
         TextBuf t;
         t.init(g_reqbuf, (int)sizeof(g_reqbuf));
         t.add("GET ");
@@ -1181,7 +1201,7 @@ bool http_get_once(Ctx &ctx, const Url &url, UpdSink &sink,
             t.add_c(':');
             t.add_uint(url.port);
         }
-        t.add("\r\nUser-Agent: FreeCity/1.1.1\r\nAccept: ");
+        t.add("\r\nUser-Agent: FreeCity/1.1.2\r\nAccept: ");
         t.add(seq_ci(url.host, "api.github.com")
                   ? "application/vnd.github+json"
                   : "*/*");
@@ -1415,4 +1435,70 @@ bool upd_https_get(const char *url, UpdSink &sink, volatile int *cancel,
 out:
     g_busy = 0;
     return ok;
+}
+
+// v1.1.2: autoteste TLS sem rede (menu AUTOTESTE TLS). Vetores
+// conhecidos: SHA-256("abc"), hash estilo ServerKeyExchange
+// (client_random||server_random||params) via multihash e verificacao
+// ECDSA P-256/SHA-256 ASN.1 dessa assinatura (gerada com openssl).
+// Isola cripto de rede: se aqui der OK e a procura falhar, o problema
+// esta no transporte/handshake, nao na primitiva.
+bool upd_selftest(char *out, int cap) {
+    static const unsigned char pub[65] = {
+        0x04,0x34,0xbb,0xb0,0x12,0x98,0x7c,0x0b,0x91,0x91,0x13,0x91,
+        0xb8,0x06,0xa7,0x29,0xe6,0xbe,0x5f,0xd1,0xf3,0xaf,0xb5,0xa3,
+        0x83,0x13,0xab,0x79,0x26,0x59,0x72,0x84,0x17,0x38,0x35,0xa5,
+        0xbe,0x6c,0x39,0xf4,0x4d,0xea,0xf6,0x33,0xad,0x6a,0xa2,0x27,
+        0x8d,0xb3,0x03,0xe2,0x1f,0x20,0x33,0x67,0xdc,0x70,0x4b,0x3b,
+        0x4e,0x42,0x8b,0x5f,0xa6};
+    static const unsigned char sig[70] = {
+        0x30,0x44,0x02,0x20,0x22,0x52,0x20,0x20,0x42,0x32,0x97,0x1a,
+        0x57,0xe7,0xa9,0x9d,0x07,0x60,0x84,0xcc,0xb1,0xf2,0xc0,0xf0,
+        0xe3,0xda,0x57,0xc2,0xdf,0x82,0x99,0xca,0xfe,0xae,0xf9,0x68,
+        0x02,0x20,0x39,0xbd,0xd7,0x7b,0x05,0xc2,0x15,0xa8,0x26,0x52,
+        0x1c,0x8f,0xad,0xbb,0x60,0x4f,0x65,0x83,0xa4,0xdc,0xd3,0x6d,
+        0x48,0x11,0xc6,0x3c,0x57,0x9d,0x33,0xea,0xed,0x11};
+    static const unsigned char sha_abc[32] = {
+        0xba,0x78,0x16,0xbf,0x8f,0x01,0xcf,0xea,0x41,0x41,0x40,0xde,
+        0x5d,0xae,0x22,0x23,0xb0,0x03,0x61,0xa3,0x96,0x17,0x7a,0x9c,
+        0xb4,0x10,0xff,0x61,0xf2,0x00,0x15,0xad};
+    static const unsigned char ske_hash[32] = {
+        0x1e,0x80,0x61,0x44,0xc7,0xd5,0x03,0x7b,0x10,0x0b,0xdb,0x90,
+        0xd7,0xd9,0x3b,0x65,0xe3,0xab,0x8c,0xae,0xa1,0x22,0xa9,0x5a,
+        0x8e,0x28,0x4c,0xe6,0xaa,0x18,0x3b,0x64};
+    unsigned char hv[32];
+    br_sha256_context sc;
+    br_sha256_init(&sc);
+    br_sha256_update(&sc, "abc", 3);
+    br_sha256_out(&sc, hv);
+    bool sha_ok = memcmp(hv, sha_abc, 32) == 0;
+    // Hash estilo SKE via multihash, como no verify_SKE_sig.
+    unsigned char cr[32], sr[32], point[65], head[4];
+    for (int i = 0; i < 32; i++) { cr[i] = 0x11; sr[i] = 0x22; }
+    point[0] = 0x04;
+    for (int i = 1; i < 65; i++) point[i] = 0x33;
+    head[0] = 3; head[1] = 0; head[2] = BR_EC_secp256r1; head[3] = 65;
+    br_multihash_context mhc;
+    br_multihash_zero(&mhc);
+    br_multihash_setimpl(&mhc, br_sha256_ID, &br_sha256_vtable);
+    br_multihash_init(&mhc);
+    br_multihash_update(&mhc, cr, sizeof cr);
+    br_multihash_update(&mhc, sr, sizeof sr);
+    br_multihash_update(&mhc, head, sizeof head);
+    br_multihash_update(&mhc, point, sizeof point);
+    size_t hv_len = br_multihash_out(&mhc, br_sha256_ID, hv);
+    bool mh_ok = hv_len == 32 && memcmp(hv, ske_hash, 32) == 0;
+    br_ec_public_key pk;
+    pk.curve = BR_EC_secp256r1;
+    pk.q = (unsigned char *)pub;
+    pk.qlen = sizeof pub;
+    bool ec_ok = br_ecdsa_i31_vrfy_asn1(&br_ec_all_m31, hv, hv_len,
+                                         &pk, sig, sizeof sig) != 0;
+    TextBuf t;
+    t.init(out, cap);
+    t.add("SHA256 "); t.add(sha_ok ? "OK" : "FALHOU");
+    t.add(" / HASH-SKE "); t.add(mh_ok ? "OK" : "FALHOU");
+    t.add(" / ECDSA-P256 "); t.add(ec_ok ? "OK" : "FALHOU");
+    if (g_tls_info[0]) { t.add(" / ULTIMO: "); t.add(g_tls_info); }
+    return sha_ok && mh_ok && ec_ok;
 }

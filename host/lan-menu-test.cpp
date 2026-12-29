@@ -80,7 +80,9 @@ int main() {
     lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
     check(g_lan_sel == 5, "down x5 = PROCURAR ATUALIZACAO");
     lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
-    check(g_lan_sel == 0, "menu wrap 6 itens");
+    check(g_lan_sel == 6, "down x6 = AUTOTESTE TLS");
+    lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
+    check(g_lan_sel == 0, "menu wrap 7 itens");
     // join search timeout (submenu LAN > entrar)
     g_lan_sel = 1;
     lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);
