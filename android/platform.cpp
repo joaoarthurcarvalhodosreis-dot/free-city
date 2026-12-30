@@ -188,7 +188,10 @@ static void layout_locked(int w, int h) {
             XEX_PAD_A, 0, 0, 55, 175, 60, 1.1f);
         add("ENTRAR", W - 0.520f * u, H - 0.150f * u, 0.056f * u,
             XEX_PAD_Y, 0, 0, 240, 190, 20, 1.15f);
-        add("ARMAS", W - 0.520f * u, H - 0.300f * u, 0.052f * u,
+        // v1.2.8: ARMAS a esquerda (Arthur: segurar o botao
+        // e girar o analogico direito com o mesmo dedo era
+        // ruim). Polegar esquerdo segura, direito escolhe.
+        add("ARMAS", 0.115f * u, H - 0.460f * u, 0.052f * u,
             XEX_PAD_LB, 0, 0, 30, 30, 40, 1.2f);
         add("USAR", W - 0.520f * u, H - 0.430f * u, 0.048f * u,
             XEX_PAD_RB, 0);

@@ -9,7 +9,19 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.7** (30/12/2026) — faixa no chao 2:
+> **Estado:** **v1.2.8** (30/12/2026) — janelas firmes:
+> a cruzeta/peitoril das janelas era desenhada no mesmo
+> plano do vidro (z-fighting): sumia e voltava entre
+> quadros com a camera andando (video do Arthur no APK,
+> Porto Sul, v1.2.7). Agora fica 4 cm p/ fora do vidro.
+> No touch, o botao ARMAS foi p/ esquerda (segurar com
+> um dedo e girar o analogico direito com o outro).
+> Hostcheck v128 + v127 (faixa) OK. Pacote
+> `free-city-v1.2.8-xbox.zip` + `FreeCity-1.2.8.apk`
+> (versionCode 1208). Rollback: v1.2.7. Auto-update ainda
+> NAO provado de ponta a ponta (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.7** (30/12/2026) — faixa no chao 2:
 > a faixa escura larga na rua (foto v1.2.6, Porto Sul
 > 08:57; Arthur: em todo o jogo, qualquer horario, ha
 > algumas versoes) nao era geometria nem sombra: era o

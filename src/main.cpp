@@ -20423,19 +20423,26 @@ static void draw_building(const Building &b) {
                 // perto (ref. Downtown City MegaKit, CC0)
                 if (win_step == 1 && dist2 < 42.0f * 42.0f) {
                     uint32_t trim114 = shade(facade71, 1.18f);
-                    V3 m0 = p0 + (p1 - p0) * 0.47f;
-                    V3 m1 = p0 + (p1 - p0) * 0.53f;
-                    V3 m2 = p3 + (p2 - p3) * 0.53f;
-                    V3 m3 = p3 + (p2 - p3) * 0.47f;
+                    // v1.2.8: cruzeta/peitoril 4 cm p/ fora do
+                    // plano do vidro. No mesmo plano era
+                    // z-fighting: a cruz sumia e voltava entre
+                    // quadros com a camera andando (video do
+                    // Arthur, Porto Sul, v1.2.7).
+                    V3 out128 = V3(nx, 0, nz) * 0.04f;
+                    V3 m0 = p0 + (p1 - p0) * 0.47f + out128;
+                    V3 m1 = p0 + (p1 - p0) * 0.53f + out128;
+                    V3 m2 = p3 + (p2 - p3) * 0.53f + out128;
+                    V3 m3 = p3 + (p2 - p3) * 0.47f + out128;
                     quad_world(m0, m1, m2, m3, trim114);
-                    V3 n0 = p0 + (p3 - p0) * 0.47f;
-                    V3 n1 = p1 + (p2 - p1) * 0.47f;
-                    V3 n2 = p1 + (p2 - p1) * 0.53f;
-                    V3 n3 = p0 + (p3 - p0) * 0.53f;
+                    V3 n0 = p0 + (p3 - p0) * 0.47f + out128;
+                    V3 n1 = p1 + (p2 - p1) * 0.47f + out128;
+                    V3 n2 = p1 + (p2 - p1) * 0.53f + out128;
+                    V3 n3 = p0 + (p3 - p0) * 0.53f + out128;
                     quad_world(n0, n1, n2, n3, trim114);
-                    V3 s0 = p0 + (p3 - p0) * -0.06f;
-                    V3 s1 = p1 + (p2 - p1) * -0.06f;
-                    quad_world(s0, s1, p1, p0, trim114);
+                    V3 s0 = p0 + (p3 - p0) * -0.06f + out128;
+                    V3 s1 = p1 + (p2 - p1) * -0.06f + out128;
+                    quad_world(s0, s1, p1 + out128, p0 + out128,
+                               trim114);
                 }
                 // v0.7.1 sacada (centro/leste) e ar-condicionado
                 // esparsos, so no LOD de perto (win_step 1)
@@ -28278,7 +28285,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.7).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.8).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -28355,7 +28362,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.7) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.8) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -28383,6 +28390,19 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.8 - JANELAS FIRMES",
+    "  A cruzeta clara das",
+    "  janelas piscava com a",
+    "  camera andando: estava",
+    "  no mesmo plano do vidro",
+    "  e brigava pelo pixel.",
+    "  Agora ela fica 4 cm p/",
+    "  fora e nao pisca mais.",
+    "  No celular o botao ARMAS",
+    "  foi p/ esquerda: segura",
+    "  com um dedo e gira o",
+    "  analogico com o outro.",
+    "",
     "V1.2.7 - FAIXA NO CHAO 2",
     "  A faixa escura larga na",
     "  rua, em todo lugar e",
@@ -28711,7 +28731,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.7) jogam",
+    "  celular (APK 1.2.8) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -41415,7 +41435,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.7") == 0;
+                                    strcmp(VERSION, "V1.2.8") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -42036,7 +42056,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -42142,7 +42162,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -42240,7 +42260,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -42559,7 +42579,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -42927,7 +42947,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -43202,7 +43222,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -43359,7 +43379,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -43557,7 +43577,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43771,8 +43791,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.7") &&
-                                    strcmp(VERSION, "V1.2.7") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.8") &&
+                                    strcmp(VERSION, "V1.2.8") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -44546,8 +44566,8 @@ int main(int, char **) {
                                         bool draw_ok =
                                             g_person_tris > 100;
                                         bool name119_ok =
-                                            strstr(CHANGELOG[0], "V1.2.7") &&
-                                            strcmp(VERSION, "V1.2.7") == 0 &&
+                                            strstr(CHANGELOG[0], "V1.2.8") &&
+                                            strcmp(VERSION, "V1.2.8") == 0 &&
                                             LAN_PROTO_VERSION == 7;
                                         bool v119_ok = clips_ok &&
                                             bounds_ok && loco_ok &&
@@ -44916,7 +44936,7 @@ int main(int, char **) {
                                             bool v121_ok = side_ok &&
                                                 front_ok && top_ok &&
                                                 obb_ok && prop_ok &&
-                                                strcmp(VERSION, "V1.2.7") == 0;
+                                                strcmp(VERSION, "V1.2.8") == 0;
                                             printf("HOSTCHECK v121 "
                                                    "colisao lado=%d "
                                                    "frente=%d teto=%d "
@@ -45060,9 +45080,9 @@ int main(int, char **) {
                                             bool v123_ok = zip_ok &&
                                                 inst_ok && bak_ok &&
                                                 fail_ok &&
-                                                strcmp(VERSION, "V1.2.7") == 0 &&
+                                                strcmp(VERSION, "V1.2.8") == 0 &&
                                                 strcmp(UPD_CURRENT,
-                                                       "1.2.7") == 0;
+                                                       "1.2.8") == 0;
                                             // foto costas/lado sem a
                                             // placa (gola levantada)
                                             clear17();
@@ -45224,10 +45244,10 @@ int main(int, char **) {
                                                             r124, "1.2.6");
                                                     bool unica =
                                                         strcmp(VERSION,
-                                                               "V1.2.7") ==
+                                                               "V1.2.8") ==
                                                             0 &&
                                                         strcmp(UPD_CURRENT,
-                                                               "1.2.7") ==
+                                                               "1.2.8") ==
                                                             0 &&
                                                         upd_is_newer_than(
                                                             r126, "1.2.6") ==
@@ -45308,6 +45328,31 @@ int main(int, char **) {
                                                                : "FAIL");
                                                     if (!v127_ok)
                                                         return 127;
+                                                }
+                                                // v1.2.8 janelas:
+                                                // cruzeta fora do
+                                                // plano do vidro
+                                                // (sem z-fighting)
+                                                {
+                                                    UpdRelease r128{};
+                                                    upd_parse_version(
+                                                        "v1.2.8",
+                                                        r128.version);
+                                                    bool v128_ok =
+                                                        upd_is_newer_than(
+                                                            r128,
+                                                            "1.2.7") &&
+                                                        !upd_is_newer_than(
+                                                            r128,
+                                                            "1.2.8");
+                                                    printf("HOSTCHECK v128 "
+                                                           "janela_offset=1 "
+                                                           "%s\n",
+                                                           v128_ok
+                                                               ? "OK"
+                                                               : "FAIL");
+                                                    if (!v128_ok)
+                                                        return 128;
                                                 }
                                             }
                                         }
