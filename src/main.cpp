@@ -6072,6 +6072,38 @@ struct TunnelNpc { float x, z, hp, phase, yaw, shoot_cd; int kind;
 static TunnelNpc g_tunnel_npcs[6];
 static float g_tunnel_loot_t[3] = {0, 0, 0};
 static int g_tunnel_from = 0; // entrance index used to enter
+// v1.2.10 metro: plataforma alta (pedestres), trilhos baixos,
+// trem passando de vez em quando e escada subindo da plataforma
+// ate a saida (antes a escada do fundo subia ao contrario).
+static const float METRO_PLAT_Y = 0.9f;  // topo da plataforma
+static const float METRO_PLAT_Z = 0.2f;  // borda da plataforma
+static const float METRO_STAIR_X = 46.5f; // pe da escada (plataforma)
+static float g_train_hit_cd = 0.0f;
+// trem: ciclo de 42 s, passagem de ~9,4 s, sentido alterna.
+// Devolve true com o centro do trem em cx quando ele esta no tunel.
+static bool metro_train_at(float t, float &cx, int &dir) {
+    float cyc = t / 42.0f;
+    int n = (int)cyc;
+    float ph = (cyc - n) * 42.0f;
+    dir = (n & 1) ? -1 : 1;
+    if (ph > 9.4f) return false;
+    cx = dir * (-80.0f + ph * 17.0f);
+    return true;
+}
+// altura do chao dentro do metro: plataforma, leito dos trilhos
+// ou degraus da escada das pontas (sobe da plataforma p/ a saida)
+static float metro_ground(float x, float z) {
+    if (z >= METRO_PLAT_Z) {
+        float ax = fabsf(x);
+        if (ax > METRO_STAIR_X && z > 0.6f) {
+            int st = (int)((ax - METRO_STAIR_X) / 0.85f);
+            if (st > 6) st = 6;
+            return METRO_PLAT_Y + (st + 1) * 0.36f;
+        }
+        return METRO_PLAT_Y;
+    }
+    return 0.0f; // leito dos trilhos, mais baixo
+}
 // ---- v3.19 open-sea danger ----
 static struct { bool active; float x, z, yaw, hp, bite_cd; }
     g_shark = {false, 0, 0, 0, 60, 0};
@@ -9969,9 +10001,9 @@ static void vertical_init() {
 static void tunnel_spawn_npcs(int line) {
     for (int i = 0; i < 6; i++) g_tunnel_npcs[i].active = false;
     struct TN { float x, z; int kind; };
-    static const TN METRO[5] = {{-8, -2.2f, 2}, {-30, 1.5f, 0},
-                                {18, -1.5f, 0}, {38, 1.8f, 1},
-                                {48, -1.0f, 0}};
+    static const TN METRO[5] = {{-8, 2.4f, 2}, {-30, 1.8f, 0},
+                                {18, 1.6f, 0}, {38, 2.0f, 1},
+                                {44, 1.7f, 0}}; // v1.2.10 na plataforma
     static const TN ESGOTO[5] = {{-8, -2.2f, 2}, {-26, 1.6f, 1},
                                  {6, -1.8f, 1}, {30, 1.5f, 1},
                                  {46, 0.0f, 1}};
@@ -9992,8 +10024,9 @@ static void tunnel_enter(int line, int from) {
     g_int_ret_x = TUNNEL_X[line][from];
     g_int_ret_z = TUNNEL_Z[line][from];
     g_int_ret_yaw = P.yaw;
-    P.x = from == 0 ? -50.0f : 50.0f;
-    P.z = 0; P.y = 0; P.vy = 0;
+    P.x = (from == 0 ? -1.0f : 1.0f) * (line == 0 ? 44.0f : 50.0f);
+    P.z = line == 0 ? 1.9f : 0.0f; // v1.2.10 plataforma do metro
+    P.y = line == 0 ? METRO_PLAT_Y : 0.0f; P.vy = 0;
     P.yaw = from == 0 ? 1.5707963f : -1.5707963f;
     g_cam_yaw = P.yaw; g_cam_pitch = 0.30f;
     tunnel_spawn_npcs(line);
@@ -10034,7 +10067,7 @@ static void tunnel_rb() {
     if (P.x < -47.0f) { tunnel_exit(0); return; }
     if (P.x > 47.0f) { tunnel_exit(1); return; }
     // vendor: cura ou municao, preco do bairro da entrada
-    if (len2_xz(P.x + 8.0f, P.z + 2.2f) < 3.2f) {
+    if (len2_xz(P.x + 8.0f, P.z - (g_interior == 20 ? 2.4f : -2.2f)) < 3.2f) {
         if (P.hp < 85.0f) {
             int cost = price_at(35, g_int_ret_x, g_int_ret_z);
             if (!spend_money(cost)) {
@@ -10068,6 +10101,20 @@ static void tunnel_rb() {
 }
 // tunnel NPC brain: civs stroll, rivals shoot, vendor stands
 static void tunnel_update(float dt) {
+    if (g_interior == 20) { // v1.2.10 trem passando
+        if (g_train_hit_cd > 0) g_train_hit_cd -= dt;
+        float tcx; int tdir;
+        if (metro_train_at(g_time, tcx, tdir) &&
+            fabsf(P.x - tcx) < 24.5f && P.z < METRO_PLAT_Z &&
+            P.y < 2.2f && g_train_hit_cd <= 0) {
+            g_train_hit_cd = 2.0f;
+            set_hurt_cause("ATROPELADO PELO METRO");
+            damage_player(35.0f);
+            P.z = 1.2f; P.y = METRO_PLAT_Y; P.vy = 0; // joga p/ plataforma
+            set_msg("O METRO TE PEGOU! FIQUE NA PLATAFORMA!");
+            sfx(200, 90, 0.35f, 0.25f, 2);
+        }
+    }
     for (int i = 0; i < 3; i++)
         if (g_tunnel_loot_t[i] > 0) g_tunnel_loot_t[i] -= dt;
     static const float LOOT_X[3] = {-34.0f, 2.0f, 34.0f};
@@ -10106,6 +10153,7 @@ static void tunnel_update(float dt) {
         if (!g_dev_invis && !P.holstered && dist > 11.0f) {
             n.x += dx / dist * 3.4f * dt;
             n.z += dz / dist * 3.4f * dt;
+            if (g_interior == 20 && n.z < 0.6f) n.z = 0.6f;
             n.phase += dt * 9.0f;
         }
         if (n.reload_t > 0) { // v0.9.1
@@ -11146,6 +11194,7 @@ static void update_player(const Input &in, float dt) {
     if (P.aiming) P.yaw = g_cam_yaw;
     // jump / gravity / v2.7 fall damage (roofs are landing ground)
     float ground = g_interior == 8 ? bank_surface(P.x, P.z, P.y)
+             : g_interior == 20 ? metro_ground(P.x, P.z)
              : g_interior ? 0.0f
                           : floor_height(P.x, P.z, P.y + 0.6f);
     if (!g_interior && !swimming) { // v1.2.1 teto/capo pisavel
@@ -11155,7 +11204,8 @@ static void update_player(const Input &in, float dt) {
     // v3.13: X jumps on foot (even next to a vehicle -- it never
     // enters it; Y tap does). B jumps too. A is run, no jump.
     if ((in.pressed(XEX_PAD_X) || in.pressed(XEX_PAD_B)) &&
-        (!g_interior || g_interior == 8) && !swimming &&
+        (!g_interior || g_interior == 8 || g_interior == 20) &&
+        !swimming &&
         P.y <= ground + 0.01f) {
         P.crouch = false;
         g_cover_on = false; // pular sai da cobertura
@@ -11187,6 +11237,7 @@ static void update_player(const Input &in, float dt) {
     }
     if (P.y > g_fall_peak) g_fall_peak = P.y;
     ground = g_interior == 8 ? bank_surface(P.x, P.z, P.y)
+             : g_interior == 20 ? metro_ground(P.x, P.z)
              : g_interior ? 0.0f
                           : floor_height(P.x, P.z, P.y + 0.6f);
     if (!g_interior && !swimming) { // v1.2.1 pousa no teto/capo
@@ -11206,7 +11257,8 @@ static void update_player(const Input &in, float dt) {
         P.vy = 0;
         if (was_air) land_player(ground);
         else { g_fall_peak = ground; g_fall_cap = 0; }
-    } else if (bank_was_grounded && P.vy <= 0.0f &&
+    } else if ((bank_was_grounded || g_interior == 20) &&
+               P.vy <= 0.0f &&
                P.y - ground < 0.38f) {
         // descendo escada andando/correndo: cola no degrau em vez
         // de cair em micro-quedas a cada frame
@@ -28298,7 +28350,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.9).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.10).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -28375,7 +28427,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.9) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.10) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -28403,6 +28455,19 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.10 - METRO DE VERDADE",
+    "  Agora passa um metro nos",
+    "  trilhos de vez em quando,",
+    "  ao lado da plataforma.",
+    "  A plataforma ficou alta",
+    "  (onde andam os pedestres)",
+    "  e os trilhos mais baixos.",
+    "  A escada das pontas subia",
+    "  ao contrario: agora sobe",
+    "  da plataforma p/ a saida.",
+    "  Cuidado p/ nao ficar nos",
+    "  trilhos quando ele passar!",
+    "",
     "V1.2.9 - JANELAS DE BAIXO",
     "  As janelas do terreo",
     "  ainda piscavam: a cruz",
@@ -28754,7 +28819,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.9) jogam",
+    "  celular (APK 1.2.10) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -30257,13 +30322,20 @@ static void draw_tunnel() {
         draw_box(V3(x0 + 4, 3.7f, 0), 0.7f, 0.08f, 0.25f, 0,
                  metro ? 0xFFE9A8 : 0xB9F6CA);
         g_no_tint--;
-        if (metro) { // trilhos + dormentes
-            draw_box(V3(x0 + 4, 0.06f, -1.9f), 4.0f, 0.06f, 0.09f,
-                     0, 0x90A4AE);
-            draw_box(V3(x0 + 4, 0.06f, -1.1f), 4.0f, 0.06f, 0.09f,
-                     0, 0x90A4AE);
-            draw_box(V3(x0 + 4, 0.35f, 2.9f), 4.0f, 0.35f, 0.7f, 0,
-                     0x78909C, 0x90A4AE); // plataforma
+        if (metro) { // v1.2.10 trilhos baixos + plataforma alta
+            for (int sl = 0; sl < 8; sl++) // dormentes
+                draw_box(V3(x0 + sl + 0.5f, 0.03f, -1.5f), 0.32f,
+                         0.03f, 0.95f, 0, 0x37474F);
+            draw_box(V3(x0 + 4, 0.10f, -1.9f), 4.0f, 0.05f, 0.08f,
+                     0, 0xB0BEC5);
+            draw_box(V3(x0 + 4, 0.10f, -1.1f), 4.0f, 0.05f, 0.08f,
+                     0, 0xB0BEC5);
+            // plataforma: topo em METRO_PLAT_Y, borda em METRO_PLAT_Z
+            draw_box(V3(x0 + 4, METRO_PLAT_Y * 0.5f, 1.9f), 4.0f,
+                     METRO_PLAT_Y * 0.5f, 1.7f, 0,
+                     0x78909C, 0x90A4AE);
+            draw_box(V3(x0 + 4, METRO_PLAT_Y + 0.02f, 0.42f), 4.0f,
+                     0.02f, 0.18f, 0, 0xF9A825); // faixa amarela
         } else { // canal de agua + tubo
             quad_world(V3(x0, 0.05f, 1.6f), V3(x0 + 8, 0.05f, 1.6f),
                        V3(x0 + 8, 0.05f, 3.4f), V3(x0, 0.05f, 3.4f),
@@ -30272,23 +30344,54 @@ static void draw_tunnel() {
                      0, 0x607D8B);
         }
     }
+    if (metro) { // v1.2.10 trem passando nos trilhos (ao lado)
+        float tcx; int tdir;
+        if (metro_train_at(g_time, tcx, tdir)) {
+            for (int car = 0; car < 4; car++) {
+                float cx = tcx + (car - 1.5f) * 12.2f;
+                if (fabsf(cx - cam_pos.x) > 70.0f) continue;
+                draw_box(V3(cx, 0.35f, -1.5f), 5.3f, 0.22f, 1.05f,
+                         0, 0x263238); // chassi/rodas
+                draw_box(V3(cx, 1.55f, -1.5f), 5.5f, 1.05f, 1.15f,
+                         0, 0xECEFF1, 0xCFD8DC); // carroceria
+                draw_box(V3(cx, 2.68f, -1.5f), 5.3f, 0.10f, 1.02f,
+                         0, 0x90A4AE); // teto
+                draw_box(V3(cx, 0.95f, -0.33f), 5.5f, 0.28f, 0.03f,
+                         0, 0x1B7A43); // faixa verde
+                g_no_tint++;
+                for (int wn = 0; wn < 6; wn++) // janelas acesas
+                    draw_box(V3(cx - 4.4f + wn * 1.75f, 1.95f,
+                                -0.33f), 0.62f, 0.42f, 0.03f, 0,
+                             0xFFE9A8);
+                g_no_tint--;
+                for (int dr = -1; dr <= 1; dr += 2) // portas
+                    draw_box(V3(cx + dr * 3.6f, 1.45f, -0.33f),
+                             0.55f, 0.95f, 0.03f, 0, 0x78909C);
+            }
+            g_no_tint++; // farol na frente
+            draw_box(V3(tcx + tdir * 24.0f, 1.5f, -1.5f), 0.12f,
+                     0.35f, 0.8f, 0, 0xFFF9C4);
+            g_no_tint--;
+        }
+    }
     // exits with signs to the other district
     for (int e = 0; e < 2; e++) {
         float ex = e == 0 ? -53.0f : 53.0f;
         draw_box(V3(ex, 1.8f, 0), 0.4f, 1.8f, 2.2f, 0, 0x263238);
-        if (metro) { // v3.20 stair rising to the street corner
+        if (metro) { // v1.2.10 escada da plataforma subindo p/ saida
             float dir = e == 0 ? -1.0f : 1.0f;
-            for (int st = 0; st < 6; st++) {
-                float sx = ex - dir * (st * 0.85f + 0.4f);
-                draw_box(V3(sx, 0.25f + st * 0.5f, 0), 0.45f,
-                         0.25f + st * 0.25f, 1.35f, 0,
+            for (int st = 0; st < 7; st++) {
+                float sx = dir * (METRO_STAIR_X + st * 0.85f + 0.425f);
+                float top = METRO_PLAT_Y + (st + 1) * 0.36f;
+                draw_box(V3(sx, top * 0.5f, 1.9f), 0.425f,
+                         top * 0.5f, 1.3f, 0,
                          (st & 1) ? 0x7C868C : 0x8A949A, 0xA7B0B5);
+                for (int sd = -1; sd <= 1; sd += 2)
+                    draw_box(V3(sx, top + 0.55f, 1.9f + sd * 1.32f),
+                             0.45f, 0.05f, 0.05f, 0, 0x1B7A43);
             }
-            for (int sd = -1; sd <= 1; sd += 2)
-                draw_box(V3(ex - dir * 2.2f, 1.9f, sd * 1.45f),
-                         2.4f, 0.06f, 0.06f, 0, 0x1B7A43);
             g_no_tint++;
-            draw_box(V3(ex, 3.1f, 0), 0.1f, 0.5f, 1.2f, 0,
+            draw_box(V3(ex, 3.55f, 1.9f), 0.1f, 0.45f, 1.2f, 0,
                      0xFFE9A8); // daylight at the top
             g_no_tint--;
         }
@@ -30325,27 +30428,32 @@ static void draw_tunnel() {
     static const float LOOT_X[3] = {-34.0f, 2.0f, 34.0f};
     for (int i = 0; i < 3; i++) {
         if (g_tunnel_loot_t[i] > 0) continue;
-        draw_box(V3(LOOT_X[i], 0.45f, 2.4f), 0.55f, 0.45f, 0.55f,
-                 0.3f, 0x8D6E63, 0xA1887F);
-        draw_label_world(LOOT_X[i], 1.5f, 2.4f, "$", 0xFFD54F, 1);
+        float ly = metro ? METRO_PLAT_Y : 0.0f;
+        draw_box(V3(LOOT_X[i], ly + 0.45f, 2.4f), 0.55f, 0.45f,
+                 0.55f, 0.3f, 0x8D6E63, 0xA1887F);
+        draw_label_world(LOOT_X[i], ly + 1.5f, 2.4f, "$",
+                         0xFFD54F, 1);
     }
-    // vendor stall
-    draw_box(V3(-8.0f, 0.55f, -3.0f), 1.6f, 0.55f, 0.5f, 0,
+    // vendor stall (v1.2.10: na plataforma do metro)
+    float vy0 = metro ? METRO_PLAT_Y : 0.0f;
+    float vz0 = metro ? 3.05f : -3.0f;
+    draw_box(V3(-8.0f, vy0 + 0.55f, vz0), 1.6f, 0.55f, 0.5f, 0,
              0x6D4C41, 0x8D6E63);
-    draw_box(V3(-8.0f, 2.3f, -3.1f), 1.8f, 0.08f, 0.8f, 0,
+    draw_box(V3(-8.0f, vy0 + 2.3f, vz0), 1.8f, 0.08f, 0.8f, 0,
              metro ? 0xF9A825 : 0x66BB6A);
-    draw_label_world(-8.0f, 2.9f, -2.6f, "VENDEDOR RB",
-                     0xFFE082, 1);
+    draw_label_world(-8.0f, vy0 + 2.9f, metro ? 2.6f : -2.6f,
+                     "VENDEDOR RB", 0xFFE082, 1);
     // NPCs + player
     for (int i = 0; i < 6; i++) {
         const TunnelNpc &n = g_tunnel_npcs[i];
         if (!n.active) continue;
-        draw_shadow_blob(n.x, n.z, 0.7f);
+        draw_shadow_blob(n.x, n.z, 0.7f, 90,
+                         metro ? METRO_PLAT_Y + 0.14f : 0.14f);
         PersonAnim na = loco_anim(n.kind == 1 ? 3.4f : 1.7f,
                                   n.phase, 700 + i * 31, false);
         if (n.kind == 1) aim_upper(na, 0.05f, false, -1.0f);
         else if (n.kind == 2) na = idle_anim(700 + i * 31, true);
-        draw_person(n.x, 0, n.z, n.yaw,
+        draw_person(n.x, metro ? METRO_PLAT_Y : 0.0f, n.z, n.yaw,
                     n.kind == 1 ? 0xC0392B :
                     n.kind == 2 ? 0xF9A825 : 0x1ABC9C,
                     n.phase, n.kind == 1, false, n.kind == 1,
@@ -30362,7 +30470,8 @@ static void draw_tunnel() {
                     false, false, cp.seed, cp.kind, POSE_DEAD, 0,
                     -1.0f, 0, 0, 0, 0, &da);
     }
-    draw_shadow_blob(P.x, P.z, 0.8f);
+    draw_shadow_blob(P.x, P.z, 0.8f, 90,
+                     (metro ? metro_ground(P.x, P.z) : 0.0f) + 0.14f);
     PersonAnim pla = player_anim();
     draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                 P.aiming && g_melee_t <= 0, P.crouch, false, 1001, -1,
@@ -40241,11 +40350,11 @@ int main(int, char **) {
                                 }
                                 bool entered = g_interior == 20 &&
                                     min_y < -2.4f &&
-                                    (idx == 0 ? P.x < -45.0f
-                                              : P.x > 45.0f);
+                                    (idx == 0 ? P.x < -40.0f
+                                              : P.x > 40.0f);
                                 // anda ate a ponta de saida (mesma)
-                                P.x = idx == 0 ? -50.0f : 50.0f;
-                                P.z = 0; P.y = 0;
+                                P.x = idx == 0 ? -44.0f : 44.0f;
+                                P.z = 1.9f; P.y = METRO_PLAT_Y;
                                 g_cam_yaw = idx == 0 ? -1.5707963f
                                                      : 1.5707963f;
                                 for (int f = 0; f < 60 * 4 &&
@@ -41458,7 +41567,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.9") == 0;
+                                    strcmp(VERSION, "V1.2.10") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -42079,7 +42188,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -42185,7 +42294,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -42283,7 +42392,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -42602,7 +42711,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -42970,7 +43079,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -43245,7 +43354,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -43402,7 +43511,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -43600,7 +43709,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43814,8 +43923,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.9") &&
-                                    strcmp(VERSION, "V1.2.9") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.10") &&
+                                    strcmp(VERSION, "V1.2.10") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -44589,8 +44698,8 @@ int main(int, char **) {
                                         bool draw_ok =
                                             g_person_tris > 100;
                                         bool name119_ok =
-                                            strstr(CHANGELOG[0], "V1.2.9") &&
-                                            strcmp(VERSION, "V1.2.9") == 0 &&
+                                            strstr(CHANGELOG[0], "V1.2.10") &&
+                                            strcmp(VERSION, "V1.2.10") == 0 &&
                                             LAN_PROTO_VERSION == 7;
                                         bool v119_ok = clips_ok &&
                                             bounds_ok && loco_ok &&
@@ -44959,7 +45068,7 @@ int main(int, char **) {
                                             bool v121_ok = side_ok &&
                                                 front_ok && top_ok &&
                                                 obb_ok && prop_ok &&
-                                                strcmp(VERSION, "V1.2.9") == 0;
+                                                strcmp(VERSION, "V1.2.10") == 0;
                                             printf("HOSTCHECK v121 "
                                                    "colisao lado=%d "
                                                    "frente=%d teto=%d "
@@ -45103,9 +45212,9 @@ int main(int, char **) {
                                             bool v123_ok = zip_ok &&
                                                 inst_ok && bak_ok &&
                                                 fail_ok &&
-                                                strcmp(VERSION, "V1.2.9") == 0 &&
+                                                strcmp(VERSION, "V1.2.10") == 0 &&
                                                 strcmp(UPD_CURRENT,
-                                                       "1.2.9") == 0;
+                                                       "1.2.10") == 0;
                                             // foto costas/lado sem a
                                             // placa (gola levantada)
                                             clear17();
@@ -45267,10 +45376,10 @@ int main(int, char **) {
                                                             r124, "1.2.6");
                                                     bool unica =
                                                         strcmp(VERSION,
-                                                               "V1.2.9") ==
+                                                               "V1.2.10") ==
                                                             0 &&
                                                         strcmp(UPD_CURRENT,
-                                                               "1.2.9") ==
+                                                               "1.2.10") ==
                                                             0 &&
                                                         upd_is_newer_than(
                                                             r126, "1.2.6") ==
@@ -45402,6 +45511,54 @@ int main(int, char **) {
                                                                : "FAIL");
                                                     if (!v129_ok)
                                                         return 129;
+                                                }
+                                                // v1.2.10 metro:
+                                                // plataforma alta,
+                                                // trilhos baixos,
+                                                // escada subindo e
+                                                // trem passando
+                                                {
+                                                    float tcx2;
+                                                    int tdir2;
+                                                    bool trem_ok =
+                                                        metro_train_at(
+                                                            2.0f, tcx2,
+                                                            tdir2) &&
+                                                        !metro_train_at(
+                                                            20.0f, tcx2,
+                                                            tdir2);
+                                                    bool geo_ok =
+                                                        metro_ground(
+                                                            0, 1.9f) >
+                                                            metro_ground(
+                                                                0, -1.5f) &&
+                                                        metro_ground(
+                                                            52.0f, 1.9f) >
+                                                            metro_ground(
+                                                                47.0f, 1.9f);
+                                                    UpdRelease r1210{};
+                                                    upd_parse_version(
+                                                        "v1.2.10",
+                                                        r1210.version);
+                                                    bool v1210_ok =
+                                                        trem_ok && geo_ok &&
+                                                        upd_is_newer_than(
+                                                            r1210,
+                                                            "1.2.9") &&
+                                                        !upd_is_newer_than(
+                                                            r1210,
+                                                            "1.2.10");
+                                                    printf("HOSTCHECK "
+                                                           "v1210 metro=%d "
+                                                           "plat_trilho=%d "
+                                                           "%s\n",
+                                                           trem_ok,
+                                                           geo_ok,
+                                                           v1210_ok
+                                                               ? "OK"
+                                                               : "FAIL");
+                                                    if (!v1210_ok)
+                                                        return 1210;
                                                 }
                                             }
                                         }

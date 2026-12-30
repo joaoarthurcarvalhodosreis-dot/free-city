@@ -9,7 +9,19 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.9** (30/12/2026) — janelas de baixo:
+> **Estado:** **v1.2.10** (30/12/2026) — metro de verdade:
+> trem de 4 vagoes passando nos trilhos a cada ~42 s, ao
+> lado da plataforma; plataforma alta (pedestres) e trilhos
+> mais baixos; escada das pontas virada, subindo da
+> plataforma ate a saida (antes subia ao contrario, foto do
+> Arthur no metro). Ficar nos trilhos na passagem machuca e
+> joga o jogador p/ a plataforma. Pulo liberado no metro p/
+> voltar do leito. Pacote `free-city-v1.2.10-xbox.zip` +
+> `FreeCity-1.2.10.apk` (versionCode 1210). Rollback:
+> v1.2.9. Auto-update ainda NAO provado de ponta a ponta
+> (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.9** (30/12/2026) — janelas de baixo:
 > as de cima firmaram na v1.2.8, mas as do terreo ainda
 > piscavam (Arthur, video v1.2.8): a cruzeta de 4 cm caia
 > exata no plano da frente da vitrine da loja (0,20 m da
