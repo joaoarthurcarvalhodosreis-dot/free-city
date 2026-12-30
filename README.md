@@ -9,7 +9,26 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.6** (30/12/2026) — versao unica:
+> **Estado:** **v1.2.7** (30/12/2026) — faixa no chao 2:
+> a faixa escura larga na rua (foto v1.2.6, Porto Sul
+> 08:57; Arthur: em todo o jogo, qualquer horario, ha
+> algumas versoes) nao era geometria nem sombra: era o
+> sharpen da copia p/ a tela (preconvert_source, fx=0).
+> O 1o pixel de cada corrida plana e borda (sharpen
+> contra o vizinho: calcada clara escurecia o asfalto
+> p/ (39,45,51), personagem/sombra clareava p/
+> (57,63,69)) e o atalho de corrida plana copiava esse
+> pixel p/ a corrida inteira = faixa horizontal.
+> Reproduzido no host no mesmo lugar/horario e em
+> Centro 12:00, Leste 18:30, Norte 22:00 e chuva;
+> corrigido: interior plano e contraste puro (cache da
+> ultima cor plana), sharpen so nos pixels de borda.
+> Hostcheck v127 cobre a regressao (oeste==leste).
+> Pacote `free-city-v1.2.7-xbox.zip` + `FreeCity-1.2.7.apk`
+> (versionCode 1207). Rollback: v1.2.6. Auto-update ainda
+> NAO provado de ponta a ponta (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.6** (30/12/2026) — versao unica:
 > o numero no canto estava fixo em v1.1.9 desde aquela
 > versao e confundia com a tela de atualizacao (foto do
 > Arthur: canto v1.1.9, atualizador dizendo v1.2.5, que
