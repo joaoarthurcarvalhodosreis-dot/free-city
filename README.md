@@ -9,7 +9,38 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.1.6** (29/12/2026) — carros do Quaternius
+> **Estado:** **v1.1.8** (30/12/2026) — tres motos detalhadas
+> modeladas proceduralmente em cor solida (nao ha pacote Quaternius
+> de motos; os modelos CC0 achados eram pesados/texturizados, entao
+> NAO sao modelos prontos importados): **MOTO POPULAR** (id 1, o
+> antigo VT_MOTO; tanque, banco reto, bagageiro, farol redondo,
+> escape baixo; equilibrada e barata, valor $1800), **MOTO
+> CHOPPER** (id 18 anexado; garfo longo, guido ape-hanger, tanque
+> gota, banco solo baixo, escape cromado longo, pneu traseiro
+> largo, motor em V; pesada/torque/curva larga, $6500) e **MOTO
+> ESPORTIVA** (id 19 anexado; carenagem, bolha, rabeta alta
+> pontuda, escape lateral alto, farol duplo, pedaleiras recuadas;
+> rapida/agil, $9000). Rodas com raios girando pelo spin,
+> dianteira esterçando com o steer, LOD longe leve, piloto ereto/
+> reclinado/inclinado com maos nos punhos. As tres no transito
+> (popular 3/36, chopper 1/36, esportiva 1/36), estacionadas nos
+> estacionamentos, uma de cada perto do spawn, garagem/oficina
+> normais (reparo de moto proporcional ao valor). Save antigo
+> intacto (id 1 continua a moto do save, agora popular); LAN
+> protocolo v7 igual, decode aceita tipo <20 (peer antigo clampa
+> p/ hatch). **Empinar so no analogico** (puxar p/ baixo;
+> esportiva mais facil, chopper mais dificil); **botao A nao
+> empina mais: A derrapar a moto** em curva (freio traseiro,
+> fumaca na roda). Hostcheck v118 cobre tipos/defs/mix/spawn/
+> garagem/LAN/wheelie analogico/A sem empinar/A derrapando e
+> gera fotos das tres. Pacote `free-city-v1.1.8-xbox.zip` +
+> `FreeCity-1.1.8.apk` (versionCode 1108). Rollback: v1.1.7.
+>
+> Antes, **v1.1.7** (29/12/2026) — correcoes: carro/arma
+> Quaternius opacos (backface com sinal corrigido) e NPC sem
+> flash/teleporte. Rollback da epoca: v1.1.6.
+>
+> Antes, **v1.1.6** (29/12/2026) — carros do Quaternius
 > exatamente como no pacote (Arthur: "exatamente igual, nenhuma
 > diferenca a mais ou a menos"): hatch, seda, esportivo (2
 > modelos), SUV, taxi e viatura usam os meshes reais do

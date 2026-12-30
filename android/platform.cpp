@@ -25,7 +25,7 @@
 //   right drag  : camera -> rx/ry (velocity, decays)
 //   bottom-right: ATIRAR/ACELERAR (RT), MIRAR/FREIO (LT),
 //                 PULAR/NITRO/FOGUETE (B), ENTRAR/SAIR (Y),
-//                 CORRER/FREIO/EMPINAR (A), ARMAS roda (LB segurar +
+//                 CORRER/FREIO/DERRA (A), ARMAS roda (LB segurar +
 //                 arrastar p/ escolher), ABAIXAR/BUZINA (clique esq),
 //                 GUARDAR/SACAR (v3.4 holster, queued tap channel)
 //   top-right   : PAUSA (Start), MAPA (Back tap=map, hold=FPS)
@@ -197,7 +197,7 @@ static void key_push_locked(int k) {
 // cl_touch_holstered so the label flips.
 extern "C" int cl_touch_holstered = 0;
 // v3.16: engine reports foot/vehicle/heli/moto so labels flip
-// (PULAR<->NITRO<->FOGUETE, CORRER<->FREIO<->EMPINAR...).
+// (PULAR<->NITRO<->FOGUETE, CORRER<->FREIO<->DERRA...).
 extern "C" int cl_touch_mode = 0;
 // v0.9.1: botao ASSIST segurado (roda de assistencia do touch)
 extern "C" int cl_touch_assist_held = 0;

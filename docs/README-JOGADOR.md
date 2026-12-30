@@ -1,19 +1,20 @@
-# Free City — v1.1.6
+# Free City — v1.1.8
 
-> **Versão 1.1.6**: carros, esportivo, SUV, táxi e viatura são os
-> modelos exatos do Quaternius (CC0), sem mudar forma nem cores;
-> rodas giram e esterçam. Toque no **Back** muda a distância da câmera
-> (perto/média/longe, a pé e de carro); **segure Back** para o mapa
-> grande. Contador de FPS e distância de renderização nas
-> **OPÇÕES**. Personagens mais naturais. Correção da assinatura
-> TLS do atualizador no Xbox. Instale esta
-> na mão uma vez; as próximas o jogo oferece sozinho. Desde a
-> 1.1.0 o jogo procura atualização sozinho
-> no GitHub e oferece baixar, sem precisar de PC. A base é a
-> 1.0 estável, testada e aprovada. Antes era **Cidade
-> Livre**; seu progresso, opções e capa continuam valendo — nada se
-> perde na atualização.
-
+> **Versão 1.1.8**: agora são **três motos detalhadas** — a
+> **popular** (equilibrada e barata, com bagageiro), a **chopper**
+> (garfo longo, guidão alto, pesada e com torque) e a **esportiva**
+> (carenagem, bolha, rabeta alta, a mais rápida). As rodas giram, a
+> dianteira esterça e o piloto muda de posição em cada uma. Elas
+> andam no trânsito, ficam estacionadas pela cidade, cabem na
+> garagem e tem uma de cada perto de onde você começa. **Empinar
+> agora é só no analógico** (puxe para baixo; a esportiva empina
+> mais fácil, a chopper é mais difícil). O **botão A não empina
+> mais: A derrapa a moto** em curva, com fumaça na roda traseira.
+> Os carros e armas do Quaternius continuam opacos e sólidos, e
+> nenhum NPC atravessa a cidade tipo flash. Toque no **Back** muda
+> a câmera; **segure Back** abre o mapa. Instale esta na mão uma
+> vez; as próximas o jogo oferece sozinho pelo GitHub. Seu
+> progresso, opções e capa continuam valendo — nada se perde.
 Um jogo de cidade aberta para **Xbox 360 desbloqueado (RGH/JTAG)**.
 Campanha de 30 objetivos, trabalhos, corrida, território dos bairros,
 banco, lojas, oficina, garagem, metrô, esgoto, telhados, barco para as
@@ -69,12 +70,14 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 | Mapa grande | Segurar Back |
 | Celular | D-pad cima (longe de pedestres) |
 | Cancelar missão/trabalho | Segurar D-pad baixo |
+| Empinar a moto | Puxar o analógico esquerdo para baixo (só analógico) |
+| Derrapar a moto | Segurar A em curva |
 | Pausa e ajuda | Start |
 
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
 
-## Atualização automática (v1.1.6)
+## Atualização automática (v1.1.8)
 
 - Ao abrir, o jogo procura a versão mais nova no GitHub em segundo
   plano (sem travar a tela inicial). Se houver, aparece a tela
@@ -146,7 +149,7 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 1.1.6** do Free
+Xbox e celular jogam juntos: no celular, use o **APK 1.1.8** do Free
 City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 
