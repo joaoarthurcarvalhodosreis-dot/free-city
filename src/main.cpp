@@ -1538,7 +1538,13 @@ static void draw_box(const V3 &c, float hx, float hy, float hz, float yaw, uint3
 static void ground_blob(float x, float z, float r, uint32_t col,
                         int alpha, float y) {
     float dc = len2_xz(x - cam_pos.x, z - cam_pos.z);
-    float fade = clampf((dc - r * 0.9f) / (r * 1.6f), 0.0f, 1.0f);
+    // v1.2.4: fade pela BORDA mais perto da camera, nao pelo
+    // centro. Blob grande centrado fora do quadro, com a borda
+    // encostando na camera, passava com alpha cheio e projetava
+    // a faixa escura larga da foto do Arthur (Porto Sul).
+    float d_edge = dc - r;
+    if (d_edge < 0) d_edge = 0;
+    float fade = clampf((d_edge - 1.0f) / 4.0f, 0.0f, 1.0f);
     int a = (int)(alpha * fade);
     if (a < 4) return;
     static const float OX[8] = {1, 0.7071f, 0, -0.7071f,
@@ -1557,6 +1563,13 @@ static void draw_shadow_blob(float x, float z, float r, int alpha = 90,
     int a = (int)(alpha * (0.25f + 0.75f * g_daylight)); // faint at night
     if (a < 4) return;
     ground_blob(x, z, r, 0x101418, a, y);
+}
+// v1.2.4: alpha de pilar/pad de objetivo some com a camera
+// perto/dentro (pad alpha perto da camera vira faixa na tela).
+static int pillar_alpha(float x, float z, int base) {
+    float dc = len2_xz(x - cam_pos.x, z - cam_pos.z);
+    float f = clampf((dc - 5.0f) / 5.0f, 0.0f, 1.0f);
+    return (int)(base * f);
 }
 // Box with full yaw/pitch/roll (helicopter body parts tilt in flight).
 // Local axes: +x right, +y up, +z forward (yaw 0 faces +Z, like draw_box).
@@ -5750,7 +5763,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.3";
+static const char *VERSION = "V1.2.4";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -18988,12 +19001,12 @@ static void v070_pillar(float x, float z, float base_y, uint32_t col,
         quad_world(V3(x + ox, base_y, z + oz),
                    V3(x + ox2, base_y, z + oz2),
                    V3(x + ox2, base_y + 16.0f, z + oz2),
-                   V3(x + ox, base_y + 16.0f, z + oz), col, 42);
+                   V3(x + ox, base_y + 16.0f, z + oz), col, pillar_alpha(x, z, 42));
     }
     quad_world(V3(x - 3.4f, base_y + 0.10f, z - 3.4f),
                V3(x + 3.4f, base_y + 0.10f, z - 3.4f),
                V3(x + 3.4f, base_y + 0.10f, z + 3.4f),
-               V3(x - 3.4f, base_y + 0.10f, z + 3.4f), col, 80);
+               V3(x - 3.4f, base_y + 0.10f, z + 3.4f), col, pillar_alpha(x, z, 80));
     draw_box(V3(x, base_y + 5.2f + bob, z), 0.7f, 0.7f, 0.7f,
              g_time * 2.2f, col);
     if (label) draw_label_world(x, base_y + 7.0f, z, label, col, 1);
@@ -19182,12 +19195,12 @@ static void camp_draw_pillar(float x, float z, float base_y,
         quad_world(V3(x + ox, base_y, z + oz),
                    V3(x + ox2, base_y, z + oz2),
                    V3(x + ox2, base_y + 16.0f, z + oz2),
-                   V3(x + ox, base_y + 16.0f, z + oz), col, 42);
+                   V3(x + ox, base_y + 16.0f, z + oz), col, pillar_alpha(x, z, 42));
     }
     quad_world(V3(x - 3.4f, base_y + 0.10f, z - 3.4f),
                V3(x + 3.4f, base_y + 0.10f, z - 3.4f),
                V3(x + 3.4f, base_y + 0.10f, z + 3.4f),
-               V3(x - 3.4f, base_y + 0.10f, z + 3.4f), col, 80);
+               V3(x - 3.4f, base_y + 0.10f, z + 3.4f), col, pillar_alpha(x, z, 80));
     draw_box(V3(x, base_y + 5.2f + bob, z), 0.7f, 0.7f, 0.7f,
              g_time * 2.2f, col);
     if (label) draw_label_world(x, base_y + 7.0f, z, label, col, 1);
@@ -19483,8 +19496,13 @@ static void draw_ground() {
         for (int j = 0; j < 9; j++) {
             float x0 = -CITY_HALF + i * 96.0f, z0 = -CITY_HALF + j * 96.0f;
             float cx = x0 + 48.0f, cz = z0 + 48.0f;
-            if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) < 185.0f * 185.0f)
-                continue; // slabs + road strips cover this area
+            // v1.2.4: sem corte por distancia aqui. Antes o tile
+            // so entrava com centro >185 m, mas a laje corta em
+            // 105 m (detail_tight/APK) ou 198 m: sobrava um anel
+            // sem chao e o ceu (por do sol) aparecia como faixa
+            // escura atravessando a rua (foto do Arthur 30/12).
+            // O tile e a base de asfalto; laje/rua desenham por
+            // cima e o zb resolve.
             if (!sphere_visible(cx, 0, cz, 70.0f)) continue;
             quad_world(V3(x0, -0.02f, z0), V3(x0 + 96.0f, -0.02f, z0),
                        V3(x0 + 96.0f, -0.02f, z0 + 96.0f),
@@ -28145,7 +28163,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.3).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.4).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -28222,7 +28240,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.3) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.4) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -28250,6 +28268,16 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.4 - FAIXA NO CHAO",
+    "  Corrigida a faixa escura",
+    "  que atravessava a rua",
+    "  no por do sol: era o ceu",
+    "  aparecendo num anel sem",
+    "  chao entre a laje perto",
+    "  e o asfalto longe. Agora",
+    "  a base de asfalto cobre",
+    "  a cidade inteira.",
+    "",
     "V1.2.3 - AUTO-UPDATE",
     "  O jogo ja baixava a",
     "  versao nova do GitHub,",
@@ -28534,7 +28562,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.3) jogam",
+    "  celular (APK 1.2.4) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -29848,11 +29876,11 @@ static void draw_jobs_world() {
         float ox2 = cosf(a2) * 2.6f, oz2 = sinf(a2) * 2.6f;
         quad_world(V3(tx + ox, 0, tz + oz), V3(tx + ox2, 0, tz + oz2),
                    V3(tx + ox2, 16.0f, tz + oz2), V3(tx + ox, 16.0f, tz + oz),
-                   col, 42);
+                   col, pillar_alpha(tx, tz, 42));
     }
     quad_world(V3(tx - 3.4f, 0.10f, tz - 3.4f), V3(tx + 3.4f, 0.10f, tz - 3.4f),
                V3(tx + 3.4f, 0.10f, tz + 3.4f), V3(tx - 3.4f, 0.10f, tz + 3.4f),
-               col, 80);
+               col, pillar_alpha(tx, tz, 80));
     draw_box(V3(tx, 5.2f + bob, tz), 0.7f, 0.7f, 0.7f,
              g_time * 2.2f, col);
     // package waiting at the pickup point
@@ -41221,7 +41249,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.3") == 0;
+                                    strcmp(VERSION, "V1.2.4") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -41842,7 +41870,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -41948,7 +41976,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -42046,7 +42074,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -42365,7 +42393,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -42733,7 +42761,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -43008,7 +43036,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -43165,7 +43193,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -43363,7 +43391,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43577,8 +43605,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.3") &&
-                                    strcmp(VERSION, "V1.2.3") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.4") &&
+                                    strcmp(VERSION, "V1.2.4") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -44353,9 +44381,9 @@ int main(int, char **) {
                                             g_person_tris > 100;
                                         bool name119_ok =
                                             strstr(CHANGELOG[0],
-                                                   "V1.2.3") &&
+                                                   "V1.2.4") &&
                                             strcmp(VERSION,
-                                                   "V1.2.3") == 0 &&
+                                                   "V1.2.4") == 0 &&
                                             LAN_PROTO_VERSION == 7;
                                         bool v119_ok = clips_ok &&
                                             bounds_ok && loco_ok &&
@@ -44725,7 +44753,7 @@ int main(int, char **) {
                                                 front_ok && top_ok &&
                                                 obb_ok && prop_ok &&
                                                 strcmp(VERSION,
-                                                       "V1.2.3") == 0;
+                                                       "V1.2.4") == 0;
                                             printf("HOSTCHECK v121 "
                                                    "colisao lado=%d "
                                                    "frente=%d teto=%d "
@@ -44870,9 +44898,9 @@ int main(int, char **) {
                                                 inst_ok && bak_ok &&
                                                 fail_ok &&
                                                 strcmp(VERSION,
-                                                       "V1.2.3") == 0 &&
+                                                       "V1.2.4") == 0 &&
                                                 strcmp(UPD_CURRENT,
-                                                       "1.2.3") == 0;
+                                                       "1.2.4") == 0;
                                             // foto costas/lado sem a
                                             // placa (gola levantada)
                                             clear17();

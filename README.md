@@ -9,7 +9,20 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-"> **Estado:** **v1.2.3** (30/12/2026) — auto-update corrigido
+"> **Estado:** **v1.2.4** (30/12/2026) — faixa escura no chao
+> corrigida (foto do Arthur no APK, Porto Sul 18:44): era o
+> ceu do por do sol aparecendo num anel sem chao entre a
+> laje perto (corta em 105 m no detail_tight) e o tile de
+> asfalto longe (so entrava com centro >185 m), somado a
+> sombra/poca e pad de objetivo alpha perto da camera
+> projetando faixa. Agora o tile e base de asfalto da
+> cidade inteira e o alpha de chao/pilar some com a
+> camera perto (fade pela borda, nao pelo centro). Pacote
+> `free-city-v1.2.4-xbox.zip` + `FreeCity-1.2.4.apk`
+> (versionCode 1204). Rollback: v1.2.3. Auto-update ainda
+> NAO provado de ponta a ponta no console.
+>
+> Antes, **v1.2.3** (30/12/2026) — auto-update corrigido
 > (Arthur testou no Xbox: baixou a v1.2.2 do GitHub, 75%
 > 5.2/7.0 MB, mas "NAO DEU P/ INSTALAR"). Causa: rename() do
 > runtime xexkit era stub ENOSYS, a troca do default.xex sempre
