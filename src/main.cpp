@@ -133,6 +133,8 @@
 #include "lan_net.h"
 #include "online.h" // v0.6.0 STUN/UPnP/NAT-PMP/PCP + entrada IP
 #include "update.h" // v1.1.0 atualizacao pelo GitHub (logica pura)
+#include "cars_quaternius.h" // v1.1.6 carros Quaternius CC0
+#include "guns_quaternius.h" // v1.1.6 armas Quaternius CC0
 static void upd_start_selftest(); // v1.1.2, definido junto do atualizador
 #ifndef ANDROID
 #include "upd_transport.h" // HTTPS BearSSL (Xbox/host)
@@ -1381,6 +1383,46 @@ static void quad_cam(const V3 &a, const V3 &b, const V3 &c, const V3 &d,
 }
 static void quad_world(const V3 &a, const V3 &b, const V3 &c, const V3 &d, uint32_t color, int alpha = 255) {
     quad_cam(to_cam(a), to_cam(b), to_cam(c), to_cam(d), color, alpha);
+}
+
+// v1.1.6 arma Quaternius exata na mao (mesh inteiro, cores
+// originais). Origem = empunhadura do modelo; pitch baixa o cano.
+static void draw_qgun(const QGun &q, float x, float y, float z,
+                      float yaw, float pitch, float target_len,
+                      uint32_t tint = 0) {
+    float sc = target_len / q.len;
+    float s = sinf(yaw), c = cosf(yaw);
+    float cp = cosf(pitch), sp = sinf(pitch);
+    static V3 gcam[3100];
+    static float gsx[3100], gsy[3100], giz[3100];
+    static uint8_t gin[3100];
+    float kx = cam_tan * CAM_ASPECT * 1.002f;
+    float ky = cam_tan * 1.002f;
+    for (int i = 0; i < q.nverts; i++) {
+        float lx = q.verts[i * 3] * sc, ly = q.verts[i * 3 + 1] * sc,
+              lz = q.verts[i * 3 + 2] * sc;
+        float ry = ly * cp - lz * sp, rz = ly * sp + lz * cp;
+        V3 w(x + lx * c + rz * s, y + ry, z - lx * s + rz * c);
+        V3 p = to_cam(w);
+        gcam[i] = p;
+        gin[i] = cam_inside(p, kx, ky) ? 1 : 0;
+        if (gin[i]) proj_cam(p, gsx[i], gsy[i], giz[i]);
+    }
+    for (int t = 0; t < q.ntris; t++) {
+        int a = q.tris[t * 3], b = q.tris[t * 3 + 1],
+            d = q.tris[t * 3 + 2];
+        uint32_t col = tint ? tint : q.cols[t];
+        if (gin[a] && gin[b] && gin[d]) {
+            float area = (gsx[b] - gsx[a]) * (gsy[d] - gsy[a]) -
+                         (gsy[b] - gsy[a]) * (gsx[d] - gsx[a]);
+            if (area <= 0) continue;
+            raster_tri(gsx[a], gsy[a], giz[a], gsx[b], gsy[b],
+                       giz[b], gsx[d], gsy[d], giz[d],
+                       tint_ambient(col), 255);
+        } else {
+            tri_cam(gcam[a], gcam[b], gcam[d], col, 255);
+        }
+    }
 }
 // screen-space 3D line (tracers); skipped if either end is behind the camera
 static void line_world_band(const V3 &a, const V3 &b, uint32_t color,
@@ -5481,7 +5523,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.1.5";
+static const char *VERSION = "V1.1.6";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -20726,8 +20768,20 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                        h0 + V3(0, -0.05f, 0), 0x4E342E);
         }
     }
-    if (gun) { // NPC gun: forward when aiming, in hand when not
-        if (aiming) {
+    if (gun) { // NPC gun: pistola Quaternius exata de perto
+        if (dist2 < 62.0f * 62.0f) {
+            if (aiming) {
+                float gx = x + c * 0.34f + s * 0.62f;
+                float gz = z - s * 0.34f + c * 0.62f;
+                draw_qgun(QGUN_Pistol, gx, y + hip_y + 0.50f + base,
+                          gz, yaw, 0, 0.48f);
+            } else {
+                V3 wr = person_right_wrist(x, y, z, yaw, phase,
+                                           false, crouch, seed, pose);
+                draw_qgun(QGUN_Pistol, wr.x + s * 0.05f, wr.y - 0.02f,
+                          wr.z + c * 0.05f, yaw, 0.82f, 0.48f);
+            }
+        } else if (aiming) {
             float gx = x + c * 0.34f + s * 0.86f;
             float gz = z - s * 0.34f + c * 0.86f;
             draw_box(V3(gx, y + hip_y + 0.53f + base, gz),
@@ -20851,6 +20905,109 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     const uint32_t GLASS = v.burning ? 0x1E1E1E :
         dent_max > 0.52f ? 0x7E97A8 : 0x22384A;
     const uint32_t CHROME = 0xCFD8DC;
+    // v1.1.6 (Arthur: "exatamente igual"): carros do Quaternius
+    // (Realistic Car Pack, CC0) com o mesh EXATO do pacote, sem
+    // simplificar nem redesenhar, cores originais dos materiais.
+    // Perto (<62 m ou jogador) desenha o modelo original inteiro;
+    // longe cai no desenho leve de caixas (LOD), como ja era.
+    {
+        int qm = -1;
+        switch (v.type) {
+        case VT_SEDAN: qm = 0; break;              // NormalCar1
+        case VT_HATCH: qm = 1; break;              // NormalCar2
+        case VT_SPORTS: qm = (v.color & 1) ? 3 : 2; break;
+        case VT_SUV: qm = 4; break;
+        case VT_TAXI: qm = 5; break;
+        case VT_POLICE: qm = 6; break;             // Cop
+        default: break;
+        }
+        if (qm >= 0 && near) {
+            const QCar &qc = *QCARS[qm];
+            float qscale = def.half_l / qc.half_l;
+            float spin = (v.x * s + v.z * c) / 0.30f;
+            float cs = cosf(spin), sn = sinf(spin);
+            float steer_a = v.steer * 0.55f;
+            float cst = cosf(steer_a), sst = sinf(steer_a);
+            static V3 qcam[1750];
+            static float qsx[1750], qsy[1750], qiz[1750];
+            static uint8_t qin[1750];
+            float kx = cam_tan * CAM_ASPECT * 1.002f;
+            float ky = cam_tan * 1.002f;
+            for (int pi = 0; pi < 4; pi++) {
+                const QCarPart &pt = qc.part[pi];
+                for (int i = 0; i < pt.vn; i++) {
+                    const float *vv = &qc.verts[(pt.v0 + i) * 3];
+                    float lx = vv[0], ly = vv[1], lz = vv[2];
+                    if (pi > 0) { // roda: gira no eixo x do centro
+                        float dy = ly - pt.cy, dz = lz - pt.cz;
+                        ly = pt.cy + dy * cs - dz * sn;
+                        lz = pt.cz + dy * sn + dz * cs;
+                        if (pi > 1) { // dianteira: esterco (eixo y)
+                            float dx = lx - pt.cx;
+                            dz = lz - pt.cz;
+                            lx = pt.cx + dx * cst + dz * sst;
+                            lz = pt.cz - dx * sst + dz * cst;
+                        }
+                    }
+                    V3 w = part_center(lx * qscale, ly * qscale,
+                                       lz * qscale);
+                    V3 cp = to_cam(w);
+                    int vi = pt.v0 + i;
+                    qcam[vi] = cp;
+                    qin[vi] = cam_inside(cp, kx, ky) ? 1 : 0;
+                    if (qin[vi]) proj_cam(cp, qsx[vi], qsy[vi], qiz[vi]);
+                }
+                for (int t = 0; t < pt.tn; t++) {
+                    int ti = pt.t0 + t;
+                    int a = qc.tris[ti * 3], b = qc.tris[ti * 3 + 1],
+                        d = qc.tris[ti * 3 + 2];
+                    uint32_t col = qc.cols[ti];
+                    if (v.burning) col = shade(col, 0.22f);
+                    if (qin[a] && qin[b] && qin[d]) {
+                        // backface pela area assinada na tela
+                        float area = (qsx[b] - qsx[a]) * (qsy[d] - qsy[a]) -
+                                     (qsy[b] - qsy[a]) * (qsx[d] - qsx[a]);
+                        if (area <= 0) continue;
+                        raster_tri(qsx[a], qsy[a], qiz[a],
+                                   qsx[b], qsy[b], qiz[b],
+                                   qsx[d], qsy[d], qiz[d],
+                                   tint_ambient(col), 255);
+                    } else {
+                        tri_cam(qcam[a], qcam[b], qcam[d], col, 255);
+                    }
+                }
+            }
+            // cones de farol a noite + chama do nitro (extras do
+            // jogo; o modelo em si nao muda)
+            const bool qengine = v.engine_on && !v.burning;
+            if (qengine && g_darkness > 0.25f) {
+                g_no_tint++;
+                int alpha = (int)(26.0f + g_darkness * 44.0f);
+                float front = def.half_l + 0.06f, lx2 = def.half_w * 0.66f;
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    float hx = v.x + c * sd * lx2 + s * front;
+                    float hz = v.z - s * sd * lx2 + c * front;
+                    float ex = hx + s * 13.0f, ez = hz + c * 13.0f;
+                    float px = c * 1.9f, pz = -s * 1.9f;
+                    quad_world(V3(hx, v.y + 0.66f, hz),
+                               V3(hx, v.y + 0.66f, hz),
+                               V3(ex + px, 0.05f, ez + pz),
+                               V3(ex - px, 0.05f, ez - pz),
+                               0xFFE9A8, alpha);
+                }
+                g_no_tint--;
+            }
+            if (v.nitro_on) {
+                g_no_tint++;
+                part(0, 0.42f, -def.half_l - 0.51f, 0.16f, 0.16f,
+                     0.5f, 0x29B6F6);
+                part(0, 0.42f, -def.half_l - 1.01f, 0.1f, 0.1f,
+                     0.35f, 0xB3E5FC);
+                g_no_tint--;
+            }
+            return;
+        }
+    }
     if (v.type == VT_MOTO) {
         part(0, 0.62f, 0, 0.26f, 0.30f, 1.05f, body);
         part(0, 0.95f, 0.55f, 0.20f, 0.22f, 0.35f, 0x222222);
@@ -25553,7 +25710,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.1.5", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.1.6", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -26314,7 +26471,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.1.5).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.1.6).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -26391,7 +26548,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.1.5) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.1.6) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -26419,6 +26576,19 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.1.6 - CARROS QUATERNIUS",
+    "  Carros, esportivo, SUV,",
+    "  taxi e viatura agora sao",
+    "  os modelos exatos do",
+    "  Quaternius (CC0), sem",
+    "  mudar nada: mesma forma",
+    "  e mesmas cores. Rodas",
+    "  giram e estercam.",
+    "  Armas do Quaternius",
+    "  (CC0) exatas na mao:",
+    "  pistola, SMG, escopeta,",
+    "  sniper, revolver e fuzil.",
+    "",
     "V1.1.5 - CAMERA E VISAO",
     "  Back muda a camera:",
     "  perto, media ou longe,",
@@ -26569,7 +26739,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.1.5) jogam",
+    "  celular (APK 1.1.6) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -27874,6 +28044,29 @@ static void draw_jobs_world() {
 // and in the player's hand. Local +Z is the barrel direction.
 static void draw_weapon_model(float x, float y, float z, float yaw,
                               int weapon, float sc, float pitch) {
+    // v1.1.6 armas Quaternius exatas de perto (<62 m); longe e
+    // armas sem equivalente (RPG/minigun/faca/arremessaveis)
+    // seguem no desenho leve de caixas abaixo.
+    {
+        int qg = -1; float qlen = 0.5f;
+        switch (weapon) {
+        case W_PISTOL: case W_GOLD_PISTOL: qg = 0; qlen = 0.48f; break;
+        case W_SMG: qg = 1; qlen = 0.88f; break;
+        case W_SHOTGUN: qg = 2; qlen = 1.18f; break;
+        case W_SNIPER: qg = 3; qlen = 1.48f; break;
+        case W_REVOLVER: qg = 4; qlen = 0.52f; break;
+        case W_GHOST_RIFLE: qg = 5; qlen = 1.15f; break;
+        case W_AUTO_SHOTGUN: qg = 6; qlen = 1.02f; break;
+        default: break;
+        }
+        float qd2 = dist2_xz(x - cam_pos.x, z - cam_pos.z);
+        if (qg >= 0 && qd2 < 62.0f * 62.0f) {
+            draw_qgun(*QGUNS[qg], x, y, z, yaw, pitch,
+                      qlen * sc,
+                      weapon == W_GOLD_PISTOL ? 0xD4A017 : 0);
+            return;
+        }
+    }
     float s = sinf(yaw), c = cosf(yaw);
     auto part = [&](float lx, float ly, float lz, float hx, float hy,
                     float hz, uint32_t col) {
@@ -39164,7 +39357,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.1.5") == 0;
+                                    strcmp(VERSION, "V1.1.6") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -39785,7 +39978,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -39891,7 +40084,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -39989,7 +40182,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -40308,7 +40501,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -40676,7 +40869,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -40951,7 +41144,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -41108,7 +41301,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -41306,7 +41499,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -41520,8 +41713,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.1.5") &&
-                                    strcmp(VERSION, "V1.1.5") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.1.6") &&
+                                    strcmp(VERSION, "V1.1.6") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -41741,6 +41934,30 @@ int main(int, char **) {
                                            car_d[1], car_d[2],
                                            v115_ok ? "OK" : "FAIL");
                                     if (!v115_ok) return 115;
+                                    // v1.1.6 carros Quaternius exatos
+                                    {
+                                        int qt = 0; bool qok = true;
+                                        for (int i = 0; i < 7; i++) {
+                                            qt += QCARS[i]->ntris;
+                                            if (QCARS[i]->ntris < 2900 ||
+                                                QCARS[i]->part[0].tn < 1200 ||
+                                                QCARS[i]->part[1].tn != 840 ||
+                                                QCARS[i]->part[2].tn != 420 ||
+                                                QCARS[i]->part[3].tn != 420)
+                                                qok = false;
+                                        }
+                                        int qgt = 0;
+                                        for (int i = 0; i < 7; i++)
+                                            qgt += QGUNS[i]->ntris;
+                                        if (qgt < 8000) qok = false;
+                                        printf("HOSTCHECK v116 qcars=7 "
+                                               "tris=%d qguns_tris=%d por_carro=%d-%d "
+                                               "%s\n", qt, qgt,
+                                               QCARS[0]->ntris,
+                                               QCARS[4]->ntris,
+                                               qok ? "OK" : "FAIL");
+                                        if (!qok) return 116;
+                                    }
                                 }
                             }
                         clear17(); spawn_initial_world();

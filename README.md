@@ -9,25 +9,22 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.1.5** (29/12/2026) — camera e visao: toque no
-> Back alterna 3 distancias de camera (perto/media/longe, a pe e
-> de carro, proporcional ao veiculo), segurar Back abre o mapa
-> grande (toque fecha). Contador de FPS de volta, ligado so nas
-> OPCOES e salvo no config. Distancia de renderizacao maior por
-> padrao (OPCOES: NORMAL/LONGE/MUITO LONGE; fog/LOD/atores
-> acompanham). Personagens mais naturais (ref. foto do Arthur):
-> proporcoes ajustadas, jaqueta aberta sobre camiseta com lapelas
-> e gola levantada, jeans reto com bolsos, bota de cano escuro,
-> olhos de perto — cor solida, sem textura, detalhe por LOD.
-> Atualizador: ECDSA/EC trocados p/ implementacao i15/m15 do
-> BearSSL (no Xbox real a v1.1.4 falhou o SIG71 do autoteste e o
-> handshake com o GitHub caiu no codigo 27 com assinatura de 71
-> bytes; i15 evita os produtos de 64 bits do i31/m31). Autoteste
-> ganhou SIG71B (r32/s33) e SIG69 (r31/s32). B cancela a procura
-> e volta da tela de atualizacao sem travar.
-> Pacote `free-city-v1.1.5-xbox.zip` + `FreeCity-1.1.5.apk`
-> (versionCode 1105). Rollback: v1.1.4.
+> **Estado:** **v1.1.6** (29/12/2026) — carros do Quaternius
+> exatamente como no pacote (Arthur: "exatamente igual, nenhuma
+> diferenca a mais ou a menos"): hatch, seda, esportivo (2
+> modelos), SUV, taxi e viatura usam os meshes reais do
+> Realistic Car Pack (CC0, quaternius.itch.io/lowpoly-cars),
+> sem simplificacao nem redesenho, cores originais dos
+> materiais, rodas girando/estercando. Perto (<62 m ou jogador)
+> modelo exato inteiro (~2.954-3.294 triangulos por carro);
+> longe LOD leve de caixas como antes. Moto, classico, hot rod,
+> caminhao, van, onibus, barco, picape, conversivel, jeep e
+> blindado seguem procedurais (pacote nao tem esses modelos).
+> Conversor em quaternius/convert_cars.py gera
+> src/cars_quaternius.h. Pacote `free-city-v1.1.6-xbox.zip` +
+> `FreeCity-1.1.6.apk` (versionCode 1106). Rollback: v1.1.5.
 >
+> Antes, **v1.1.5** — camera e visao (ver historico).
 > Antes, **v1.1.4** — modelos melhorados (ver historico).
 > Antes, **v1.1.3** (28/12/2026) — atualizador: handshake
 > restrito a secp256r1+SHA-256 (a v1.1.1 validou o certificado no

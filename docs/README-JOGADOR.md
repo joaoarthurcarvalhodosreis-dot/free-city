@@ -1,6 +1,8 @@
-# Free City — v1.1.5
+# Free City — v1.1.6
 
-> **Versão 1.1.5**: toque no **Back** muda a distância da câmera
+> **Versão 1.1.6**: carros, esportivo, SUV, táxi e viatura são os
+> modelos exatos do Quaternius (CC0), sem mudar forma nem cores;
+> rodas giram e esterçam. Toque no **Back** muda a distância da câmera
 > (perto/média/longe, a pé e de carro); **segure Back** para o mapa
 > grande. Contador de FPS e distância de renderização nas
 > **OPÇÕES**. Personagens mais naturais. Correção da assinatura
@@ -20,6 +22,7 @@ ou online, inclusive Xbox com celular.
 
 **Um jogo de 1616Arth, feito com Caju.** 🍊
 
+Carros do Realistic Car Pack e armas do Ultimate Guns Pack do Quaternius (CC0), modelos exatos.
 Fachadas e props inspirados no Downtown City MegaKit do Quaternius (CC0).
 
 ## Instalar
@@ -71,7 +74,7 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
 
-## Atualização automática (v1.1.5)
+## Atualização automática (v1.1.6)
 
 - Ao abrir, o jogo procura a versão mais nova no GitHub em segundo
   plano (sem travar a tela inicial). Se houver, aparece a tela
@@ -143,7 +146,7 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 1.1.5** do Free
+Xbox e celular jogam juntos: no celular, use o **APK 1.1.6** do Free
 City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 
