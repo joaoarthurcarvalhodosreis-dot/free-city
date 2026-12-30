@@ -9,7 +9,44 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.1.8** (30/12/2026) — tres motos detalhadas
+> **Estado:** **v1.1.9** (30/12/2026) — animacoes da
+> **Universal Animation Library Standard do Quaternius**
+> (pacote enviado pelo Arthur; License.txt = CC0 1.0, modelos
+> de @Quaternius). O GLB sem root motion foi amostrado por
+> `quaternius/convert_ual.py` (curvas reais de 18 juntas,
+> int16 em mm, ~45,6 KB de dados em
+> `src/animations_quaternius.h`) e retargetado p/ os
+> personagens procedurais de cor solida (sem importar o
+> manequim nem texturas): 29 clipes — Idle/Talking, Walk,
+> Jog, Sprint, Crouch idle/fwd, Jump start/loop/land,
+> Punch jab/cross, Pistol idle/aim down-neutral-up/shoot/
+> reload, Driving, Sitting idle/enter/exit, Death01,
+> Hit chest/head, Swim fwd/idle, Roll e Interact. Vale p/
+> jogador, civis, policia, rivais, aliados, guardas, caixa/
+> atendente, atirador da patrulha, piloto de moto (tronco
+> Driving; maos/pernas na posicao de cada moto) e peer LAN
+> (velocidade estimada da phase; protocolo v7 igual).
+> Tronco/braco de mirar/atirar/recarregar/soco/levar tiro
+> entra como overlay sobre as pernas andando/correndo, com a
+> mao direita levada ate o ponto da arma de sempre. Morte de
+> NPC mostra Death01 num corpo so visual por ~2,7 s (loot/
+> recompensa/rede no mesmo instante de antes). Entrar/sair
+> de veiculo mostra Sitting_Enter/Exit so visual, sem
+> atrasar o controle. Sem equivalente no pacote: chute
+> (procedural), faca/bastao (braco do soco + lamina),
+> rifle/escopeta/sniper/RPG/minigun (tronco adaptado da
+> pistola), entrar/sair de carro como transicao de gameplay
+> (nao existe; motorista de carro fechado nao e desenhado).
+> Dance/Push/Spell/Sword/Fixing/PickUp/Torch/Formal/Talking
+> sentado nao entraram (sem estado no jogo). So visual:
+> hitbox, velocidade, dano, controles, save/config e
+> protocolo inalterados. Hostcheck v119 cobre clipes/
+> limites/selecao/mao na arma/poses/estados/corpo/desenho e
+> gera fotos + GIF no PC. Pacote
+> `free-city-v1.1.9-xbox.zip` + `FreeCity-1.1.9.apk`
+> (versionCode 1109). Rollback: v1.1.8.
+>
+> Antes, **v1.1.8** (30/12/2026) — tres motos detalhadas
 > modeladas proceduralmente em cor solida (nao ha pacote Quaternius
 > de motos; os modelos CC0 achados eram pesados/texturizados, entao
 > NAO sao modelos prontos importados): **MOTO POPULAR** (id 1, o
@@ -33,8 +70,8 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > empina mais: A derrapar a moto** em curva (freio traseiro,
 > fumaca na roda). Hostcheck v118 cobre tipos/defs/mix/spawn/
 > garagem/LAN/wheelie analogico/A sem empinar/A derrapando e
-> gera fotos das tres. Pacote `free-city-v1.1.8-xbox.zip` +
-> `FreeCity-1.1.8.apk` (versionCode 1108). Rollback: v1.1.7.
+> gera fotos das tres. Pacote da epoca `free-city-v1.1.8-xbox.zip` +
+> `FreeCity-1.1.8.apk` (versionCode 1108).
 >
 > Antes, **v1.1.7** (29/12/2026) — correcoes: carro/arma
 > Quaternius opacos (backface com sinal corrigido) e NPC sem

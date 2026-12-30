@@ -135,6 +135,7 @@
 #include "update.h" // v1.1.0 atualizacao pelo GitHub (logica pura)
 #include "cars_quaternius.h" // v1.1.6 carros Quaternius CC0
 #include "guns_quaternius.h" // v1.1.6 armas Quaternius CC0
+#include "animations_quaternius.h" // v1.1.9 animacoes UAL CC0
 static void upd_start_selftest(); // v1.1.2, definido junto do atualizador
 #ifndef ANDROID
 #include "upd_transport.h" // HTTPS BearSSL (Xbox/host)
@@ -4674,6 +4675,7 @@ struct Ped {
     // shoot_t pelo snapshot v7 (protocolo intacto).
     int mag, burst_left;
     float reload_t, fire_token_t, burst_pause_t;
+    float anim_speed; // v1.1.9 so visual (clipe andar/correr)
 };
 static const int MAX_PEDS = 48; // v3.14: 36 sync + 12 locais
 static Ped g_peds[MAX_PEDS];
@@ -5104,6 +5106,10 @@ static int assist_max(int item) {
            item == 1 ? PLATE_MAX : AMMOPACK_MAX;
 }
 static float g_bail_vx = 0, g_bail_vz = 0, g_bail_roll_t = 0;
+// v1.1.9 timers so de animacao (nao mudam gameplay)
+static float g_shoot_anim_t = 0, g_land_anim_t = 0;
+static float g_vehicle_anim_t = 0; // entrar (visual)
+static float g_sitting_exit_t = 0; // sair (visual)
 // v3.23 bug veiculo: timers Y/bail globais (resetaveis) e
 // bail so arma depois de soltar o Y uma vez apos entrar.
 static float g_y_hold_t = 0, g_bail_hold_t = 0;
@@ -5295,6 +5301,7 @@ static bool player_safe() { // protected from NPC aggro/fire right now
             g_safe_fired_t <= 0 && P.y < 6.0f);
 }
 static void note_player_fired() {
+    if (P.aiming) g_shoot_anim_t = 0.28f; // v1.1.9 recuo visual
     if (in_safe_zone(P.x, P.z) && P.y < 6.0f) g_safe_fired_t = 10.0f;
     if (g_grace_t > 0) g_grace_t = 0; // shooting ends respawn grace
 }
@@ -5561,7 +5568,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.1.8";
+static const char *VERSION = "V1.1.9";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -7135,6 +7142,7 @@ static float fall_damage_for(float height) {
     return fminf(120.0f, over * 4.5f + over * over * 0.08f);
 }
 static void land_player(float ground) {
+    g_land_anim_t = 0.55f; // v1.1.9 Jump_Land visual
     float height = g_fall_peak - ground;
     float dmg = fall_damage_for(height);
     if (g_fall_cap > 0 && dmg > g_fall_cap) dmg = g_fall_cap;
@@ -7300,8 +7308,35 @@ static void explode(float x, float y, float z, float radius, float dmg, bool by_
         g_guest_provoked_t = 12.0f;
     } else if (by_player) { add_heat(0.8f); note_provocation(); }
 }
+// v1.1.9 corpo visual da animacao Death01: so desenho por
+// ~2,7 s. O NPC ja morreu p/ gameplay/loot/rede no mesmo
+// instante de antes; isto nao colide nem segura nada.
+struct AnimCorpse {
+    bool active, interior;
+    float x, y, z, yaw, t0;
+    uint32_t color;
+    int seed, kind;
+};
+static AnimCorpse g_corpses[12];
+static void spawn_corpse(float x, float y, float z, float yaw,
+                         uint32_t color, int seed, int kind,
+                         bool interior) {
+    int best = 0;
+    for (int i = 0; i < 12; i++)
+        if (!g_corpses[i].active ||
+            g_corpses[i].t0 < g_corpses[best].t0)
+            best = i;
+    AnimCorpse &c = g_corpses[best];
+    c.active = true; c.interior = interior;
+    c.x = x; c.y = y; c.z = z; c.yaw = yaw; c.t0 = g_time;
+    c.color = color; c.seed = seed; c.kind = kind;
+}
 static void kill_ped(Ped &p, bool by_player) {
     int slot = (int)(&p - g_peds);
+    spawn_corpse(p.x,
+                 p.camp_y > 0 ? p.camp_y : island_height(p.x, p.z),
+                 p.z, p.yaw, p.color,
+                 100 + slot * 37 + p.kind * 11, p.kind, false);
     p.active = false;
     burst(p.x, 1.0f, p.z, 14, 0xA93226, 3.5f, 0.6f, 0.28f);
     // v0.4.15: loot de municao local em qualquer papel (host,
@@ -7470,6 +7505,10 @@ static bool melee_attack(bool knife) {
             burst(n.x, 1.1f, n.z, 8, 0xA93226, 2.6f, 0.45f, 0.24f);
             hit = true;
             if (n.hp <= 0) {
+                spawn_corpse(n.x, 0, n.z, n.yaw,
+                             n.kind == 1 ? 0xC0392B : 0x1ABC9C,
+                             700 + best * 31,
+                             n.kind == 1 ? PED_RIVAL : -1, true);
                 n.active = false;
                 if (n.kind == 1) {
                     drop_ammo(n.x, n.z, 0, W_PISTOL, 12);
@@ -7890,6 +7929,10 @@ static void player_shoot() {
             n.hp -= wd.dmg;
             burst(n.x, 1.0f, n.z, 8, 0xA93226, 3.0f, 0.5f, 0.25f);
             if (n.hp <= 0) {
+                spawn_corpse(n.x, 0, n.z, n.yaw,
+                             n.kind == 1 ? 0xC0392B : 0x1ABC9C,
+                             700 + best * 31,
+                             n.kind == 1 ? PED_RIVAL : -1, true);
                 n.active = false;
                 if (n.kind == 1) {
                     drop_ammo(n.x, n.z, 0, W_PISTOL, 12);
@@ -10221,6 +10264,10 @@ static void update_player(const Input &in, float dt) {
     P.hurt_t -= dt;
     if (g_hurt_flash > 0) g_hurt_flash = fmaxf(0.0f, g_hurt_flash - dt * 1.6f); // v0.4.12
     if (g_melee_t > 0) g_melee_t -= dt;
+    if (g_shoot_anim_t > 0) g_shoot_anim_t -= dt; // v1.1.9
+    if (g_land_anim_t > 0) g_land_anim_t -= dt;
+    if (g_vehicle_anim_t > 0) g_vehicle_anim_t -= dt;
+    if (g_sitting_exit_t > 0) g_sitting_exit_t -= dt;
     if (g_melee_cd > 0) g_melee_cd -= dt;
     if (g_melee_combo_t > 0) g_melee_combo_t -= dt;
     if (g_smg_heat > 0) g_smg_heat = fmaxf(0, g_smg_heat - dt * 1.8f);
@@ -10597,6 +10644,7 @@ static void update_player(const Input &in, float dt) {
             P.y = floor_height(P.x, P.z, v.y + 0.6f);
             P.vy = 0; // nao herda queda do veiculo
             P.vehicle = -1;
+            if (!boat) g_sitting_exit_t = 0.6f; // v1.1.9 visual
             v.traffic = false;
             v.engine_on = false; // v3.5: lights off when you leave
             v.brake_light = false; v.indicator = 0; v.nitro_on = false;
@@ -11087,6 +11135,7 @@ static void update_player(const Input &in, float dt) {
                 g_sync_veh_taken_t[vi] = g_time;
             }
             P.vehicle = vi;
+            g_vehicle_anim_t = 0.8f; // v1.1.9 Sitting_Enter visual
             g_vehicles[vi].traffic = false;
             g_vehicles[vi].engine_on = true; // v3.5: lights on
             if (parked_steal) {
@@ -13307,6 +13356,8 @@ static void update_peds(float dt) {
             // host-owned replica: snapshots move it; advance the
             // walk phase locally so legs do not freeze at 10 Hz
             if (!p.crouching) p.phase += dt * (p.fleeing ? 11.0f : 5.0f);
+            p.anim_speed = p.crouching ? 0
+                           : p.fleeing ? 5.2f : 2.4f; // v1.1.9
             if (p.shoot_t > 0) p.shoot_t -= dt;
             continue;
         }
@@ -13956,6 +14007,7 @@ static void update_peds(float dt) {
             }
             } // v3.18 invis else
         }
+        p.anim_speed = 0; // v1.1.9 (sobe se andar abaixo)
         float mdx = tx - p.x, mdz = tz - p.z;
         float md = len2_xz(mdx, mdz);
         if (move_speed > 0 && md > 0.4f) {
@@ -13978,7 +14030,9 @@ static void update_peds(float dt) {
                                    : atan2f(vx, vz);
             p.yaw = angle_lerp(p.yaw, target_yaw, pdt * 10.0f);
             p.phase += pdt * move_speed * 2.1f;
+            p.anim_speed = move_speed; // v1.1.9 so visual
         } else if (face_target) {
+            p.anim_speed = 0; // v1.1.9
             p.yaw = angle_lerp(p.yaw, atan2f(face_x - p.x, face_z - p.z), pdt * 8.0f);
         } else if (armed && p.kind != PED_ALLY && !g_dev_invis) {
             p.yaw = angle_lerp(p.yaw, atan2f(dx, dz), pdt * 8.0f);
@@ -20361,6 +20415,367 @@ static void draw_tree(const Tree &t) {
 // Tapered polygonal rings form pelvis/waist/chest/shoulders and
 // articulated limbs; each facet gets its own flat shade. LOD is by
 // camera distance: 8-sided near, 6-sided mid, 4-sided far.
+// ---- v1.1.9 animacoes Universal Animation Library (Quaternius
+// CC0, pacote enviado pelo Arthur) retargetadas p/ os
+// personagens procedurais. So visual: nao muda hitbox,
+// velocidade, dano nem protocolo. Clipes sem equivalente no
+// pacote (chute, faca/bastao como arma, rifle/escopeta/
+// sniper/RPG/minigun, entrar/sair de carro como transicao de
+// gameplay) seguem procedurais ou adaptados do tronco da
+// pistola/soco, como anotado no README.
+struct PersonAnim {
+    int clip; float t;            // clipe base + segundos
+    int clip2; float t2; float w2; // mistura da base (velocidade)
+    int upper; float upper_t; float upper_w;   // tronco/braco
+    int upper2; float upper2_t; float upper2_w; // mistura do tronco
+    bool aim_grip;   // leva as maos do tronco ate a arma
+    float grip_y;    // altura da mao da arma (agachado menor)
+    float upper_y;   // desloca o tronco (recarregar agachado)
+    PersonAnim()
+        : clip(-1), t(0), clip2(-1), t2(0), w2(0), upper(-1),
+          upper_t(0), upper_w(0), upper2(-1), upper2_t(0),
+          upper2_w(0), aim_grip(false), grip_y(1.45f),
+          upper_y(0) {}
+};
+static void qanim_sample(int clip, float t,
+                         float out[QJ_COUNT][3]) {
+    const QAnimClip &c = QANIM_CLIPS[clip];
+    float ft;
+    if (c.loop) {
+        float tt = fmodf(t, c.dur);
+        if (tt < 0) tt += c.dur;
+        ft = tt / c.dur * c.frames;
+    } else {
+        ft = clampf(t / c.dur, 0.0f, 1.0f) * (c.frames - 1);
+    }
+    int f0 = (int)ft;
+    float fr = ft - f0;
+    int f1 = c.loop ? (f0 + 1) % c.frames
+                    : (f0 + 1 < c.frames ? f0 + 1 : f0);
+    const int16_t *a = c.data + f0 * QJ_COUNT * 3;
+    const int16_t *b = c.data + f1 * QJ_COUNT * 3;
+    for (int j = 0; j < QJ_COUNT; j++)
+        for (int k = 0; k < 3; k++)
+            out[j][k] = lerpf(a[j * 3 + k], b[j * 3 + k], fr) *
+                        0.001f;
+}
+static void person_anim_pose(const PersonAnim &an,
+                             float out[QJ_COUNT][3]) {
+    qanim_sample(an.clip, an.t, out);
+    if (an.clip2 >= 0 && an.w2 > 0.001f) {
+        float o2[QJ_COUNT][3];
+        qanim_sample(an.clip2, an.t2, o2);
+        float w = clampf(an.w2, 0.0f, 1.0f);
+        for (int j = 0; j < QJ_COUNT; j++)
+            for (int k = 0; k < 3; k++)
+                out[j][k] = lerpf(out[j][k], o2[j][k], w);
+    }
+    if (an.upper >= 0 && an.upper_w > 0.001f) {
+        float up[QJ_COUNT][3];
+        qanim_sample(an.upper, an.upper_t, up);
+        if (an.upper2 >= 0 && an.upper2_w > 0.001f) {
+            float u2[QJ_COUNT][3];
+            qanim_sample(an.upper2, an.upper2_t, u2);
+            float w = clampf(an.upper2_w, 0.0f, 1.0f);
+            for (int j = 0; j < QJ_COUNT; j++)
+                for (int k = 0; k < 3; k++)
+                    up[j][k] = lerpf(up[j][k], u2[j][k], w);
+        }
+        // tronco/cabeca/bracos do clipe de cima; pernas da base
+        float w = clampf(an.upper_w, 0.0f, 1.0f);
+        float dy = an.upper_y;
+        if (an.aim_grip) dy += an.grip_y - 1.45f;
+        for (int j = QJ_CHEST; j <= QJ_WRIST_R; j++) {
+            for (int k = 0; k < 3; k++)
+                out[j][k] = lerpf(out[j][k], up[j][k] +
+                                   (k == 1 ? dy : 0.0f), w);
+        }
+        if (an.aim_grip) {
+            // mao direita na arma (mesmo ponto de sempre:
+            // x 0,34 / z 0,74); cotovelos acompanham metade,
+            // ombros quase nada, p/ nao descolar do tronco.
+            float dx = (0.34f - up[QJ_WRIST_R][0]) * w;
+            float dz = (0.74f - up[QJ_WRIST_R][2]) * w;
+            static const int ARM_J[6] = {QJ_SHOULDER_L, QJ_ELBOW_L,
+                QJ_WRIST_L, QJ_SHOULDER_R, QJ_ELBOW_R, QJ_WRIST_R};
+            static const float ARM_W[6] = {0.12f, 0.55f, 1.0f,
+                                           0.12f, 0.55f, 1.0f};
+            for (int i = 0; i < 6; i++) {
+                out[ARM_J[i]][0] += dx * ARM_W[i];
+                out[ARM_J[i]][2] += dz * ARM_W[i];
+            }
+        }
+    }
+}
+static float anim_smooth(float a, float b, float v) {
+    float t = clampf((v - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+// base andar/correr/parado/agachado pela velocidade visual;
+// o ciclo segue a phase de sempre (sincroniza com o passo)
+static PersonAnim loco_anim(float speed, float phase, int seed,
+                            bool crouch) {
+    PersonAnim an;
+    float frac = phase / 6.2831853f;
+    float clock = g_time + (seed & 31) * 0.37f;
+    if (crouch) {
+        an.clip = QANIM_CROUCH_IDLE_I;
+        an.t = clock;
+        if (speed > 0.15f) {
+            an.clip2 = QANIM_CROUCH_FWD_I;
+            an.t2 = frac * QANIM_CLIPS[an.clip2].dur;
+            an.w2 = anim_smooth(0.15f, 0.9f, speed);
+        }
+        return an;
+    }
+    if (speed < 2.6f) {
+        an.clip = (seed % 3 == 0) ? QANIM_TALK_I : QANIM_IDLE_I;
+        an.t = clock;
+        an.clip2 = QANIM_WALK_I;
+        an.t2 = frac * QANIM_CLIPS[an.clip2].dur;
+        an.w2 = anim_smooth(0.12f, 1.1f, speed);
+    } else if (speed < 5.4f) {
+        an.clip = QANIM_WALK_I;
+        an.t = frac * QANIM_CLIPS[an.clip].dur;
+        an.clip2 = QANIM_JOG_I;
+        an.t2 = frac * QANIM_CLIPS[an.clip2].dur;
+        an.w2 = anim_smooth(2.8f, 4.4f, speed);
+    } else {
+        an.clip = QANIM_JOG_I;
+        an.t = frac * QANIM_CLIPS[an.clip].dur;
+        an.clip2 = QANIM_SPRINT_I;
+        an.t2 = frac * QANIM_CLIPS[an.clip2].dur;
+        an.w2 = anim_smooth(5.8f, 7.4f, speed);
+    }
+    return an;
+}
+static void aim_upper(PersonAnim &an, float pitch, bool crouch,
+                      float shoot01) {
+    // pitch da camera: negativo olha p/ cima (mira p/ cima)
+    an.upper_w = 1.0f;
+    an.aim_grip = true;
+    an.grip_y = crouch ? 1.13f : 1.45f;
+    if (shoot01 >= 0) {
+        an.upper = QANIM_PISTOL_SHOOT_I;
+        an.upper_t = shoot01 * 0.40f; // recuo do comeco do clipe
+        return;
+    }
+    if (pitch < -0.06f) {
+        an.upper = QANIM_AIM_NEUTRAL_I;
+        an.upper2 = QANIM_AIM_UP_I;
+        an.upper2_w = anim_smooth(-0.06f, -0.45f, pitch);
+    } else {
+        an.upper = QANIM_AIM_NEUTRAL_I;
+        an.upper2 = QANIM_AIM_DOWN_I;
+        an.upper2_w = anim_smooth(0.10f, 0.55f, pitch);
+    }
+    an.upper_t = an.upper2_t = 0;
+}
+static PersonAnim player_anim() {
+    PersonAnim an;
+    float speed = g_player_speed_smooth;
+    bool swim = !g_interior && in_water(P.x, P.z) && P.y < 0.4f;
+    if (g_bail_roll_t > 0) { // rolamento ao pular do veiculo
+        an.clip = QANIM_ROLL_I;
+        float prog = clampf(1.0f - g_bail_roll_t / 0.9f, 0, 1);
+        an.t = prog * QANIM_CLIPS[an.clip].dur * 0.92f;
+        return an;
+    }
+    if (swim) {
+        if (speed > 0.45f) {
+            an.clip = QANIM_SWIM_FWD_I;
+            an.t = P.walk_phase / 6.2831853f *
+                   QANIM_CLIPS[an.clip].dur;
+        } else {
+            an.clip = QANIM_SWIM_IDLE_I;
+            an.t = g_time;
+        }
+        return an;
+    }
+    if (g_land_anim_t > 0) {
+        an = loco_anim(0, P.walk_phase, 1001, P.crouch);
+        an.clip2 = -1; an.w2 = 0;
+        an.upper = QANIM_JUMP_LAND_I; // absorve com o corpo todo
+        an.upper_t = (0.55f - g_land_anim_t) * 1.6f;
+        an.upper_w = clampf(g_land_anim_t / 0.30f, 0.0f, 1.0f);
+        // pernas do pouso tambem: mistura na base
+        an.clip2 = QANIM_JUMP_LAND_I;
+        an.t2 = an.upper_t;
+        an.w2 = an.upper_w;
+        an.upper = -1; an.upper_w = 0;
+        return an;
+    }
+    if (P.vy > 2.2f) { // subindo do pulo (2a metade do clipe)
+        an.clip = QANIM_JUMP_START_I;
+        float f = clampf(1.0f - (P.vy - 2.2f) / 4.2f, 0, 1);
+        an.t = lerpf(0.50f, 0.98f, f) *
+               QANIM_CLIPS[an.clip].dur;
+    } else if (P.vy < -1.2f || g_glider) { // caindo/planando
+        an.clip = QANIM_JUMP_LOOP_I;
+        an.t = g_time;
+    } else {
+        an = loco_anim(speed, P.walk_phase, 1001, P.crouch);
+        if (g_sitting_exit_t > 0 && speed < 1.2f) {
+            // acabou de descer: Sitting_Exit so visual
+            float prog = clampf(1.0f - g_sitting_exit_t / 0.6f,
+                                0.0f, 1.0f);
+            an.clip2 = QANIM_SITTING_EXIT_I;
+            an.t2 = prog * QANIM_CLIPS[an.clip2].dur;
+            an.w2 = 1.0f - prog;
+        }
+    }
+    if (g_melee_t > 0 && g_melee_kind != 2) {
+        float prog = 1.0f - g_melee_t / g_melee_dur;
+        an.upper = g_melee_kind == 1 ? QANIM_PUNCH_JAB_I
+                                     : QANIM_PUNCH_CROSS_I;
+        an.upper_t = prog * QANIM_CLIPS[an.upper].dur * 0.92f;
+        an.upper_w = 1.0f;
+        an.upper_y = P.crouch ? -0.30f : 0;
+    } else if (P.aiming && g_melee_t <= 0) {
+        float s01 = g_shoot_anim_t > 0
+                        ? 1.0f - g_shoot_anim_t / 0.28f : -1.0f;
+        aim_upper(an, g_cam_pitch, P.crouch, s01);
+    } else if (P.weapon == W_REVOLVER && !P.holstered &&
+               P.shoot_cd > 0.55f) { // recarga do revolver
+        an.upper = QANIM_PISTOL_RELOAD_I;
+        an.upper_t = clampf((1.4f - P.shoot_cd) / 1.4f, 0, 1) *
+                     QANIM_CLIPS[an.upper].dur;
+        an.upper_w = 1.0f;
+        an.upper_y = P.crouch ? -0.30f : 0;
+    } else if (g_assist_using >= 0) { // usando kit/colete/municao
+        an.upper = QANIM_INTERACT_I;
+        an.upper_t = fmodf(g_time, QANIM_CLIPS[an.upper].dur);
+        an.upper_w = 0.9f;
+    } else if (!P.holstered && P.weapon != W_KNIFE &&
+               P.weapon != W_GRENADE && P.weapon != W_MOLOTOV &&
+               P.weapon != W_C4 && P.weapon != W_SMOKE &&
+               speed < 5.4f) { // arma na mao, sem mirar
+        an.upper = QANIM_PISTOL_IDLE_I;
+        an.upper_t = g_time;
+        an.upper_w = 0.85f;
+        an.upper_y = P.crouch ? -0.30f : 0;
+    }
+    if (P.hurt_t > 0.05f && g_melee_t <= 0 && !P.aiming) {
+        an.upper = QANIM_HIT_CHEST_I;
+        an.upper_t = clampf(0.35f - P.hurt_t, 0.0f, 0.33f);
+        an.upper_w = 0.8f;
+        an.aim_grip = false;
+    }
+    return an;
+}
+static PersonAnim ped_anim(const Ped &p, bool armed, bool aiming,
+                           int seed) {
+    PersonAnim an;
+    if (p.knock_t > 0) { // derrubado: comeco do Death01
+        an.clip = QANIM_DEATH_I;
+        an.t = clampf((0.9f - p.knock_t) * 1.5f, 0.0f, 1.25f);
+        return an;
+    }
+    an = loco_anim(p.anim_speed, p.phase, seed, p.crouching);
+    if (p.melee_t > 0) {
+        float prog = clampf(1.0f - p.melee_t / 0.32f, 0, 1);
+        an.upper = (p.melee_kind == 3 || p.melee_kind == 4 ||
+                    (seed & 1))
+                       ? QANIM_PUNCH_CROSS_I : QANIM_PUNCH_JAB_I;
+        an.upper_t = prog * QANIM_CLIPS[an.upper].dur * 0.92f;
+        an.upper_w = 1.0f;
+        an.upper_y = p.crouching ? -0.30f : 0;
+    } else if (p.reload_t > 0) {
+        an.upper = QANIM_PISTOL_RELOAD_I;
+        float prog = clampf(1.0f - p.reload_t / 2.2f, 0, 1);
+        an.upper_t = prog * QANIM_CLIPS[an.upper].dur;
+        an.upper_w = 1.0f;
+        an.upper_y = p.crouching ? -0.30f : 0;
+    } else if (aiming) {
+        float s01 = p.shoot_t > 0.18f
+                        ? clampf(1.0f - (p.shoot_t - 0.18f) / 0.2f,
+                                 0.0f, 1.0f)
+                        : -1.0f;
+        aim_upper(an, 0.05f, p.crouching, s01);
+    } else if (armed && p.anim_speed < 5.4f) {
+        an.upper = QANIM_PISTOL_IDLE_I;
+        an.upper_t = g_time + (seed & 15) * 0.21f;
+        an.upper_w = 0.85f;
+        an.upper_y = p.crouching ? -0.30f : 0;
+    }
+    if (p.stagger_t > 0.05f && p.melee_t <= 0) {
+        an.upper = (seed & 2) ? QANIM_HIT_HEAD_I
+                              : QANIM_HIT_CHEST_I;
+        an.upper_t = clampf(0.45f - p.stagger_t, 0.0f, 0.40f);
+        an.upper_w = 0.85f;
+        an.aim_grip = false;
+        an.upper_y = p.crouching ? -0.30f : 0;
+    }
+    return an;
+}
+static PersonAnim peer_anim(int slot, float phase, bool aiming,
+                            bool crouch, bool holstered) {
+    // protocolo v7 nao manda velocidade: estima pela phase
+    static float last_phase[8] = {0};
+    static float last_t[8] = {0};
+    static float speed_sm[8] = {0};
+    float now = g_time;
+    if (slot >= 0 && slot < 8 && now > last_t[slot] + 0.01f) {
+        float d = phase - last_phase[slot];
+        while (d > 3.14159f) d -= 6.2831853f;
+        while (d < -3.14159f) d += 6.2831853f;
+        float inst = fabsf(d) / (now - last_t[slot]) / 1.9f;
+        if (inst > 12.0f) inst = 0;
+        speed_sm[slot] = lerpf(speed_sm[slot], inst, 0.35f);
+        last_phase[slot] = phase;
+        last_t[slot] = now;
+    }
+    float speed = (slot >= 0 && slot < 8) ? speed_sm[slot] : 0;
+    PersonAnim an = loco_anim(speed, phase, 1002 + slot, crouch);
+    if (aiming) aim_upper(an, 0.05f, crouch, -1.0f);
+    else if (!holstered && speed < 5.4f) {
+        an.upper = QANIM_PISTOL_IDLE_I;
+        an.upper_t = g_time;
+        an.upper_w = 0.85f;
+        an.upper_y = crouch ? -0.30f : 0;
+    }
+    return an;
+}
+static PersonAnim seated_anim(int rider_style, bool is_player) {
+    // pilotando: Driving_Loop no tronco; maos/pernas seguem a
+    // posicao de cada moto (procedural, como na v1.1.8)
+    PersonAnim an;
+    an.clip = QANIM_DRIVING_I;
+    an.t = g_time;
+    if (is_player && g_vehicle_anim_t > 0) {
+        // entrou agora: Sitting_Enter so visual, sem atrasar
+        float prog = clampf(1.0f - g_vehicle_anim_t / 0.8f, 0, 1);
+        an.clip2 = QANIM_SITTING_ENTER_I;
+        an.t2 = prog * QANIM_CLIPS[an.clip2].dur;
+        an.w2 = 1.0f - prog;
+    }
+    (void)rider_style;
+    return an;
+}
+static PersonAnim idle_anim(int seed, bool talk) {
+    PersonAnim an;
+    an.clip = talk ? QANIM_TALK_I : QANIM_IDLE_I;
+    an.t = g_time + (seed & 31) * 0.37f;
+    return an;
+}
+static PersonAnim guard_anim(float hurt_t) {
+    PersonAnim an = idle_anim(900, false);
+    aim_upper(an, 0.05f, false, -1.0f);
+    if (hurt_t > 0.03f) {
+        an.upper = QANIM_HIT_CHEST_I;
+        an.upper2 = -1; an.upper2_w = 0;
+        an.aim_grip = false;
+        an.upper_t = clampf(0.30f - hurt_t, 0.0f, 0.33f);
+        an.upper_w = 0.85f;
+    }
+    return an;
+}
+static PersonAnim death_anim(float t) {
+    PersonAnim an;
+    an.clip = QANIM_DEATH_I;
+    an.t = t;
+    return an;
+}
 enum PersonPose { POSE_NORMAL = 0, POSE_RUN, POSE_SEATED, POSE_SWIM,
                   POSE_ROLL, POSE_DEAD };
 static int g_person_tris = 0; // host/perf accounting (submitted quads*2)
@@ -20369,7 +20784,17 @@ static int g_person_tris = 0; // host/perf accounting (submitted quads*2)
 // swings with the walk/run phase instead of floating in front.
 static V3 person_right_wrist(float x, float y, float z, float yaw,
                              float phase, bool aiming, bool crouch,
-                             int seed, int pose = POSE_NORMAL) {
+                             int seed, int pose = POSE_NORMAL,
+                             const PersonAnim *anim = nullptr) {
+    if (anim && anim->clip >= 0) { // v1.1.9 mao do clipe
+        float aj[QJ_COUNT][3];
+        person_anim_pose(*anim, aj);
+        float wx = aj[QJ_WRIST_R][0], wy = aj[QJ_WRIST_R][1];
+        float wz = aj[QJ_WRIST_R][2];
+        float ss = sinf(yaw), cc = cosf(yaw);
+        return V3(x + wx * cc + wz * ss, y + wy,
+                  z - wx * ss + wz * cc);
+    }
     unsigned h = (unsigned)(seed * 2654435761u + 97u);
     bool female = (seed == 1001) ||
                   (seed != 1002 && ((h >> 7) & 1u));
@@ -20425,7 +20850,8 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                         float melee_prog = -1.0f, int melee_kind = 0,
                         uint32_t pants_override = 0,
                         uint32_t cap_col = 0,
-                        int rider_style = 0) { // v1.1.8 moto 1/2/3
+                        int rider_style = 0, // v1.1.8 moto 1/2/3
+                        const PersonAnim *anim = nullptr) {
     float dx = x - cam_pos.x, dz = z - cam_pos.z;
     float dist2 = dx * dx + dz * dz;
     float actor_cut = 210.0f * view_mul();
@@ -20461,9 +20887,17 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
     uint32_t sleeve71 = (civ71 && ((h >> 4) % 4) == 1) ? skin
                                                         : shirt;
     float s = sinf(yaw), c = cosf(yaw);
+    // v1.1.9 juntas do clipe (se houver); piloto de moto mantem
+    // maos/pernas na posicao de cada moto, tronco do Driving
+    bool use_anim = anim && anim->clip >= 0;
+    float aj[QJ_COUNT][3];
+    if (use_anim) person_anim_pose(*anim, aj);
+    bool anim_limbs = use_anim &&
+                      !(pose == POSE_SEATED && rider_style > 0);
     float hip_y = crouch ? 0.60f : 0.92f;
     if (pose == POSE_SEATED) hip_y = 0.58f;
     if (pose == POSE_SWIM) hip_y = 0.42f;
+    if (use_anim) hip_y = aj[QJ_PELVIS][1];
     float lean = crouch ? 0.34f : aiming ? 0.10f :
                  pose == POSE_RUN ? 0.27f : pose == POSE_SWIM ? 1.15f : 0.05f; // v0.4.12 inclinacao correndo
     // v1.1.8 postura por moto: popular ereto, chopper
@@ -20472,7 +20906,11 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
     if (pose == POSE_SEATED && rider_style == 2) lean = -0.16f;
     if (pose == POSE_SEATED && rider_style == 3) lean = 0.80f;
     lean += body_pitch; // v3.16 rider follows moto pitch/wheelie
-    float roll_a = pose == POSE_ROLL ? phase : pose == POSE_DEAD ? 1.52f : 0;
+    if (use_anim && pose != POSE_SEATED)
+        lean = body_pitch * 0.5f; // inclinacao ja vem do clipe
+    float roll_a = use_anim ? 0.0f
+                   : pose == POSE_ROLL ? phase
+                   : pose == POSE_DEAD ? 1.52f : 0;
     // v0.6.5 CENA RAPIDA: sin/cos do lean 1x por personagem
     // (antes: 2 trig por ponto, centenas por personagem perto)
     float lean_a = lean + roll_a;
@@ -20489,8 +20927,10 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             ry = ny; rz = nz;
         }
         float wy = y + hip_y + ry;
-        if (pose == POSE_DEAD) wy = y + 0.18f + (ly * 0.12f);
-        if (pose == POSE_ROLL) wy = y + 0.45f + ry * 0.55f;
+        if (!use_anim && pose == POSE_DEAD)
+            wy = y + 0.18f + (ly * 0.12f);
+        if (!use_anim && pose == POSE_ROLL)
+            wy = y + 0.45f + ry * 0.55f;
         return V3(x + lx * c + rz * s, wy, z - lx * s + rz * c);
     };
     auto facet = [&](const V3 &a, const V3 &b, const V3 &cc, const V3 &d,
@@ -20583,20 +21023,44 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             kz = ph * amp * 0.62f + 0.06f + lift * 0.16f;
             ax = hx; ay = 0.08f + lift * 0.16f; az = ph * amp;
         }
+        if (anim_limbs) { // v1.1.9 quadril/joelho/tornozelo
+            int jh = side < 0 ? QJ_HIP_L : QJ_HIP_R;
+            int jk = side < 0 ? QJ_KNEE_L : QJ_KNEE_R;
+            int ja = side < 0 ? QJ_ANKLE_L : QJ_ANKLE_R;
+            hx = aj[jh][0];
+            kx = aj[jk][0]; ky = aj[jk][1]; kz = aj[jk][2];
+            ax = aj[ja][0]; ay = aj[ja][1]; az = aj[ja][2];
+        }
         if (melee_prog >= 0 && melee_kind == 2 && side > 0) {
             float sw2 = sinf(melee_prog * 3.14159f); // chute
             kx = hx; ky = 0.62f; kz = 0.30f * sw2;
             ax = hx; ay = 0.25f + 0.75f * sw2; az = 0.95f * sw2;
         }
         // v1.1.5 jeans reto: coxa/canela mais cheias e uniformes
-        limb(hx, hip_y + base, 0, kx, ky, kz, ax, ay, az,
+        limb(hx, anim_limbs ? aj[side < 0 ? QJ_HIP_L : QJ_HIP_R][1]
+                            : hip_y + base,
+             anim_limbs ? aj[side < 0 ? QJ_HIP_L : QJ_HIP_R][2] : 0,
+             kx, ky, kz, ax, ay, az,
              female ? 0.108f : 0.118f, 0.082f, 0.062f, pants, shin71);
         if (sides >= 6 && shin71 == pants &&
             pose != POSE_SWIM) // bota: cano escuro sobre o tornozelo
             segment(lerpf(kx, ax, 0.55f), lerpf(ky, ay, 0.55f),
                     lerpf(kz, az, 0.55f), 0.068f, 0.064f,
                     ax, ay + 0.02f, az, 0.064f, 0.060f, 0x1B1B1B);
-        // foot: wedge forward from ankle
+        // foot: wedge forward from ankle (v1.1.9 ate o dedo)
+        if (anim_limbs && melee_kind != 2) {
+            int jt = side < 0 ? QJ_TOE_L : QJ_TOE_R;
+            float tx2 = aj[jt][0], ty2 = aj[jt][1] - 0.04f;
+            float tz2 = aj[jt][2];
+            facet(P3(ax - 0.05f, ay - 0.02f, az - 0.04f),
+                  P3(ax + 0.05f, ay - 0.02f, az - 0.04f),
+                  P3(tx2 + 0.045f, ty2, tz2),
+                  P3(tx2 - 0.045f, ty2, tz2), shoes);
+            facet(P3(ax - 0.05f, ay + 0.06f, az - 0.04f),
+                  P3(ax + 0.05f, ay + 0.06f, az - 0.04f),
+                  P3(tx2 + 0.045f, ty2 + 0.05f, tz2),
+                  P3(tx2 - 0.045f, ty2 + 0.05f, tz2), shoes);
+        } else {
         facet(P3(ax - 0.05f, ay - 0.03f, az - 0.05f),
               P3(ax + 0.05f, ay - 0.03f, az - 0.05f),
               P3(ax + 0.045f, ay - 0.05f, az + 0.20f),
@@ -20611,6 +21075,7 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                   P3(ax + 0.047f, ay - 0.065f, az + 0.205f),
                   P3(ax - 0.047f, ay - 0.065f, az + 0.205f),
                   0xECEFF1);
+        }
     }
     // ---- torso rings: pelvis -> waist -> chest -> shoulders
     // v1.1.5 proporcoes mais naturais (ref. foto do Arthur):
@@ -20622,31 +21087,53 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
     // v0.4.12 balanco lateral do quadril/ombros na passada
     float sway = (aiming || crouch || pose == POSE_SEATED)
                      ? 0.0f : sinf(phase) * 0.028f;
-    segment(sway * 0.4f, y0, 0, pw, 0.115f, sway * 0.7f, y1, 0.01f, ww, 0.095f, pants);
-    segment(sway * 0.7f, y1, 0.01f, ww, 0.095f, sway, y2, 0.02f, cw, 0.12f, shirt);
-    segment(sway, y2, 0.02f, cw, 0.12f, sway * 1.25f, y3, 0.01f, sw, 0.105f, shirt);
+    float tcx[4] = {sway * 0.4f, sway * 0.7f, sway, sway * 1.25f};
+    float tcz[4] = {0, 0.01f, 0.02f, 0.01f};
+    if (use_anim) { // v1.1.9 pelvis -> peito -> pescoco
+        y0 = aj[QJ_PELVIS][1] - 0.06f;
+        y1 = lerpf(aj[QJ_PELVIS][1], aj[QJ_CHEST][1], 0.45f);
+        y2 = aj[QJ_CHEST][1] + 0.04f;
+        y3 = aj[QJ_NECK][1] + 0.02f;
+        tcx[0] = aj[QJ_PELVIS][0];
+        tcx[1] = lerpf(aj[QJ_PELVIS][0], aj[QJ_CHEST][0], 0.45f);
+        tcx[2] = aj[QJ_CHEST][0];
+        tcx[3] = aj[QJ_NECK][0];
+        tcz[0] = aj[QJ_PELVIS][2];
+        tcz[1] = lerpf(aj[QJ_PELVIS][2], aj[QJ_CHEST][2], 0.45f);
+        tcz[2] = aj[QJ_CHEST][2];
+        tcz[3] = aj[QJ_NECK][2];
+    }
+    // detalhes do tronco acompanham o centro do peito
+    float tdx = use_anim ? tcx[2] : 0.0f;
+    float tdz = use_anim ? tcz[2] - 0.02f : 0.0f;
+    auto P3d = [&](float lx, float ly, float lz) {
+        return P3(lx + tdx, ly, lz + tdz);
+    };
+    segment(tcx[0], y0, tcz[0], pw, 0.115f, tcx[1], y1, tcz[1], ww, 0.095f, pants);
+    segment(tcx[1], y1, tcz[1], ww, 0.095f, tcx[2], y2, tcz[2], cw, 0.12f, shirt);
+    segment(tcx[2], y2, tcz[2], cw, 0.12f, tcx[3], y3, tcz[3], sw, 0.105f, shirt);
     // v0.7.1 saia em parte das civis (LOD medio/perto)
     if (civ71 && female && ((h >> 6) % 3) == 1 && detail &&
         (pose == POSE_NORMAL || pose == POSE_RUN)) {
         static const uint32_t SKIRT71[4] = {0xE91E63, 0x00838F,
                                             0xF9A825, 0x6A1B9A};
-        segment(sway * 0.4f, y0 + 0.04f, 0, pw + 0.02f, 0.13f,
-                sway * 0.4f, y0 - 0.36f, 0, pw + 0.14f, 0.21f,
+        segment(tcx[0], y0 + 0.04f, tcz[0], pw + 0.02f, 0.13f,
+                tcx[0], y0 - 0.36f, tcz[0], pw + 0.14f, 0.21f,
                 SKIRT71[(h >> 8) & 3]);
     }
     if (detail) { // v0.4: cinto, gola e colete/bolso
-        segment(0, y1 - 0.015f, 0.01f, ww + 0.012f, 0.105f,
-                0, y1 + 0.045f, 0.01f, ww + 0.008f, 0.10f,
+        segment(tcx[1], y1 - 0.015f, tcz[1], ww + 0.012f, 0.105f,
+                tcx[1], y1 + 0.045f, tcz[1], ww + 0.008f, 0.10f,
                 0x212121);
-        segment(0, y3 - 0.015f, 0.01f, sw * 0.62f, 0.085f,
-                0, y3 + 0.045f, 0.01f, sw * 0.52f, 0.075f,
+        segment(tcx[3], y3 - 0.015f, tcz[3], sw * 0.62f, 0.085f,
+                tcx[3], y3 + 0.045f, tcz[3], sw * 0.52f, 0.075f,
                 shade(shirt, 0.72f));
         if (kind == PED_POLICE || kind == PED_RIVAL ||
             kind == PED_ALLY)
-            facet(P3(-cw * 0.72f, y2 + 0.16f, 0.125f),
-                  P3(cw * 0.72f, y2 + 0.16f, 0.125f),
-                  P3(cw * 0.66f, y1 + 0.06f, 0.115f),
-                  P3(-cw * 0.66f, y1 + 0.06f, 0.115f),
+            facet(P3d(-cw * 0.72f, y2 + 0.16f, 0.125f),
+                  P3d(cw * 0.72f, y2 + 0.16f, 0.125f),
+                  P3d(cw * 0.66f, y1 + 0.06f, 0.115f),
+                  P3d(-cw * 0.66f, y1 + 0.06f, 0.115f),
                   kind == PED_POLICE ? 0x16365E : 0x263238);
     }
     if (detail) {
@@ -20657,26 +21144,26 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         uint32_t tee = kind == PED_POLICE || kind == PED_CORRUPT
                            ? 0xECEFF1
                            : shade(shirt, 1.55f);
-        facet(P3(-0.075f, y2 + 0.20f, 0.118f),
-              P3(0.075f, y2 + 0.20f, 0.118f),
-              P3(0.065f, y1 + 0.02f, 0.112f),
-              P3(-0.065f, y1 + 0.02f, 0.112f), tee);
+        facet(P3d(-0.075f, y2 + 0.20f, 0.118f),
+              P3d(0.075f, y2 + 0.20f, 0.118f),
+              P3d(0.065f, y1 + 0.02f, 0.112f),
+              P3d(-0.065f, y1 + 0.02f, 0.112f), tee);
         for (int sd = -1; sd <= 1; sd += 2) // lapelas
-            facet(P3(sd * 0.075f, y2 + 0.20f, 0.122f),
-                  P3(sd * cw * 0.92f, y2 + 0.14f, 0.105f),
-                  P3(sd * cw * 0.88f, y1 + 0.02f, 0.100f),
-                  P3(sd * 0.065f, y1 + 0.02f, 0.116f),
+            facet(P3d(sd * 0.075f, y2 + 0.20f, 0.122f),
+                  P3d(sd * cw * 0.92f, y2 + 0.14f, 0.105f),
+                  P3d(sd * cw * 0.88f, y1 + 0.02f, 0.100f),
+                  P3d(sd * 0.065f, y1 + 0.02f, 0.116f),
                   shade(shirt, 0.82f));
-        facet(P3(-0.11f, y3 + 0.10f, -0.085f), // gola levantada
-              P3(0.11f, y3 + 0.10f, -0.085f),
-              P3(0.13f, y3 - 0.04f, -0.115f),
-              P3(-0.13f, y3 - 0.04f, -0.115f), shade(shirt, 0.78f));
+        facet(P3d(-0.11f, y3 + 0.10f, -0.085f), // gola levantada
+              P3d(0.11f, y3 + 0.10f, -0.085f),
+              P3d(0.13f, y3 - 0.04f, -0.115f),
+              P3d(-0.13f, y3 - 0.04f, -0.115f), shade(shirt, 0.78f));
         // bolsos do jeans (frente)
         for (int sd = -1; sd <= 1; sd += 2)
-            facet(P3(sd * 0.05f, y0 + 0.10f, 0.112f),
-                  P3(sd * 0.15f, y0 + 0.10f, 0.098f),
-                  P3(sd * 0.14f, y0 - 0.02f, 0.100f),
-                  P3(sd * 0.06f, y0 - 0.02f, 0.114f),
+            facet(P3d(sd * 0.05f, y0 + 0.10f, 0.112f),
+                  P3d(sd * 0.15f, y0 + 0.10f, 0.098f),
+                  P3d(sd * 0.14f, y0 - 0.02f, 0.100f),
+                  P3d(sd * 0.06f, y0 - 0.02f, 0.114f),
                   shade(pants, 0.78f));
     }
     if (detail && civ71) {
@@ -20685,67 +21172,79 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                                           0x26C6DA, 0xEF5350,
                                           0x9CCC65};
         if ((h >> 10) & 1)
-            facet(P3(-cw * 0.80f, y2 + 0.10f, 0.125f),
-                  P3(cw * 0.80f, y2 + 0.10f, 0.125f),
-                  P3(cw * 0.80f, y2 + 0.02f, 0.13f),
-                  P3(-cw * 0.80f, y2 + 0.02f, 0.13f),
+            facet(P3d(-cw * 0.80f, y2 + 0.10f, 0.125f),
+                  P3d(cw * 0.80f, y2 + 0.10f, 0.125f),
+                  P3d(cw * 0.80f, y2 + 0.02f, 0.13f),
+                  P3d(-cw * 0.80f, y2 + 0.02f, 0.13f),
                   ACC71[(h >> 11) % 5]);
         if (h % 3 == 2) {
             uint32_t pack71 = ACC71[(h >> 13) % 5];
-            facet(P3(-0.16f, y2 + 0.16f, -0.15f),
-                  P3(0.16f, y2 + 0.16f, -0.15f),
-                  P3(0.14f, y1 + 0.02f, -0.21f),
-                  P3(-0.14f, y1 + 0.02f, -0.21f), pack71);
-            facet(P3(-0.16f, y2 + 0.16f, -0.15f),
-                  P3(0.16f, y2 + 0.16f, -0.15f),
-                  P3(0.13f, y2 + 0.22f, -0.10f),
-                  P3(-0.13f, y2 + 0.22f, -0.10f),
+            facet(P3d(-0.16f, y2 + 0.16f, -0.15f),
+                  P3d(0.16f, y2 + 0.16f, -0.15f),
+                  P3d(0.14f, y1 + 0.02f, -0.21f),
+                  P3d(-0.14f, y1 + 0.02f, -0.21f), pack71);
+            facet(P3d(-0.16f, y2 + 0.16f, -0.15f),
+                  P3d(0.16f, y2 + 0.16f, -0.15f),
+                  P3d(0.13f, y2 + 0.22f, -0.10f),
+                  P3d(-0.13f, y2 + 0.22f, -0.10f),
                   shade(pack71, 0.8f));
         }
     }
     if (detail && (kind == PED_POLICE || kind == PED_CORRUPT)) {
         // chest stripe / badge glint for uniform readability
-        facet(P3(-0.10f, y2 + 0.08f, 0.125f), P3(0.10f, y2 + 0.08f, 0.125f),
-              P3(0.10f, y2 + 0.02f, 0.13f), P3(-0.10f, y2 + 0.02f, 0.13f),
+        facet(P3d(-0.10f, y2 + 0.08f, 0.125f), P3d(0.10f, y2 + 0.08f, 0.125f),
+              P3d(0.10f, y2 + 0.02f, 0.13f), P3d(-0.10f, y2 + 0.02f, 0.13f),
               kind == PED_POLICE ? 0x90CAF9 : 0xFFD54F);
     }
     // ---- neck + faceted head (jaw/cheek/brow/crown rings)
     float ny = y3 + 0.02f;
     float hx2 = sway * 1.4f; // v0.4.12 cabeca acompanha o balanco
-    segment(sway * 1.25f, ny, 0.01f, 0.055f, 0.055f, hx2, ny + 0.10f, 0.015f,
-            0.05f, 0.05f, skin);
-    float hy = ny + 0.10f;
-    segment(hx2, hy, 0.015f, 0.075f, 0.08f, hx2, hy + 0.09f, 0.02f,
+    float hz = 0.015f;
+    if (use_anim) { // v1.1.9 junta Head do clipe
+        ny = aj[QJ_NECK][1];
+        hx2 = aj[QJ_HEAD][0];
+        hz = aj[QJ_HEAD][2];
+    }
+    auto P3h = [&](float lx, float ly, float lz) {
+        return P3(lx, ly, lz + hz - 0.015f);
+    };
+    segment(use_anim ? aj[QJ_NECK][0] : sway * 1.25f, ny,
+            use_anim ? aj[QJ_NECK][2] : 0.01f, 0.055f, 0.055f,
+            hx2, ny + 0.10f, hz, 0.05f, 0.05f, skin);
+    float hy = use_anim ? aj[QJ_HEAD][1] - 0.08f : ny + 0.10f;
+    segment(hx2, hy, hz, 0.075f, 0.08f, hx2, hy + 0.09f, hz + 0.005f,
             0.105f, 0.11f, skin);                    // jaw -> cheek
-    segment(hx2, hy + 0.09f, 0.02f, 0.105f, 0.11f, hx2, hy + 0.18f, 0.01f,
+    segment(hx2, hy + 0.09f, hz + 0.005f, 0.105f, 0.11f, hx2,
+            hy + 0.18f, hz - 0.005f,
             0.10f, 0.105f, skin);                    // cheek -> brow
-    segment(hx2, hy + 0.18f, 0.01f, 0.10f, 0.105f, hx2, hy + 0.26f, -0.01f,
+    segment(hx2, hy + 0.18f, hz - 0.005f, 0.10f, 0.105f, hx2,
+            hy + 0.26f, hz - 0.025f,
             0.055f, 0.06f, skin);                    // brow -> crown
     if (detail) { // nose wedge + eyes shade
-        facet(P3(-0.025f, hy + 0.10f, 0.125f), P3(0.025f, hy + 0.10f, 0.125f),
-              P3(0, hy + 0.055f, 0.165f), P3(0, hy + 0.055f, 0.165f), skin);
+        facet(P3h(hx2 - 0.025f, hy + 0.10f, 0.125f), P3h(hx2 + 0.025f, hy + 0.10f, 0.125f),
+              P3h(hx2, hy + 0.055f, 0.165f), P3h(hx2, hy + 0.055f, 0.165f), skin);
         // v1.1.5 olhos simples (rosto mais natural de perto)
         for (int sd = -1; sd <= 1; sd += 2)
-            facet(P3(hx2 + sd * 0.028f, hy + 0.135f, 0.112f),
-                  P3(hx2 + sd * 0.062f, hy + 0.135f, 0.104f),
-                  P3(hx2 + sd * 0.062f, hy + 0.112f, 0.108f),
-                  P3(hx2 + sd * 0.028f, hy + 0.112f, 0.116f),
+            facet(P3h(hx2 + sd * 0.028f, hy + 0.135f, 0.112f),
+                  P3h(hx2 + sd * 0.062f, hy + 0.135f, 0.104f),
+                  P3h(hx2 + sd * 0.062f, hy + 0.112f, 0.108f),
+                  P3h(hx2 + sd * 0.028f, hy + 0.112f, 0.116f),
                   0x1B1410);
         // v0.7.1 oculos escuros em parte dos civis
         if (civ71 && h % 5 == 0)
-            facet(P3(-0.085f, hy + 0.145f, 0.118f),
-                  P3(0.085f, hy + 0.145f, 0.118f),
-                  P3(0.085f, hy + 0.105f, 0.122f),
-                  P3(-0.085f, hy + 0.105f, 0.122f), 0x14181C);
+            facet(P3h(hx2 - 0.085f, hy + 0.145f, 0.118f),
+                  P3h(hx2 + 0.085f, hy + 0.145f, 0.118f),
+                  P3h(hx2 + 0.085f, hy + 0.105f, 0.122f),
+                  P3h(hx2 - 0.085f, hy + 0.105f, 0.122f), 0x14181C);
     }
     // hair cap (offset back/up), female longer back panel
-    segment(hx2, hy + 0.15f, -0.025f, 0.112f, 0.115f, hx2, hy + 0.24f, -0.03f,
-            0.085f, 0.09f, hair);
-    segment(hx2, hy + 0.24f, -0.03f, 0.085f, 0.09f, hx2, hy + 0.29f, -0.02f,
-            0.03f, 0.035f, hair);
+    segment(hx2, hy + 0.15f, hz - 0.04f, 0.112f, 0.115f, hx2,
+            hy + 0.24f, hz - 0.045f, 0.085f, 0.09f, hair);
+    segment(hx2, hy + 0.24f, hz - 0.045f, 0.085f, 0.09f, hx2,
+            hy + 0.29f, hz - 0.035f, 0.03f, 0.035f, hair);
     if (female && sides >= 6)
-        segment(hx2, hy + 0.16f, -0.10f, 0.078f, 0.04f, hx2, hy - 0.06f, -0.12f,
-                0.068f, 0.035f, hair);
+        segment(hx2, hy + 0.16f, hz - 0.115f, 0.078f, 0.04f, hx2,
+                hy - 0.06f, hz - 0.135f, 0.068f, 0.035f, hair);
     // v0.7.1 bone civil de perto (mesma peca do policial)
     bool civ_cap71 = detail && civ71 && ((h >> 15) % 4) == 2;
     if (kind == PED_POLICE || kind == PED_CORRUPT || cap_col ||
@@ -20755,65 +21254,77 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         uint32_t cap = cap_col ? cap_col
                        : civ_cap71 ? CAP71[(h >> 17) & 3]
                        : kind == PED_POLICE ? 0x16365E : 0x0D1526;
-        segment(hx2, hy + 0.22f, -0.01f, 0.12f, 0.125f, hx2, hy + 0.32f, -0.01f,
-                0.09f, 0.095f, cap);
-        facet(P3(-0.10f, hy + 0.21f, 0.10f), P3(0.10f, hy + 0.21f, 0.10f),
-              P3(0.09f, hy + 0.19f, 0.24f), P3(-0.09f, hy + 0.19f, 0.24f), cap);
+        segment(hx2, hy + 0.22f, hz - 0.025f, 0.12f, 0.125f, hx2,
+                hy + 0.32f, hz - 0.025f, 0.09f, 0.095f, cap);
+        facet(P3h(hx2 - 0.10f, hy + 0.21f, 0.10f), P3h(hx2 + 0.10f, hy + 0.21f, 0.10f),
+              P3h(hx2 + 0.09f, hy + 0.19f, 0.24f), P3h(hx2 - 0.09f, hy + 0.19f, 0.24f), cap);
     }
     // v1.1.4 identidade de perto: cabelo/barba por seed e
     // distintivo por tipo (policia/rival/aliado/civil)
     if (detail) {
         int hstyle = (h >> 19) % 4;
         if (!female && hstyle == 1) // moicano
-            facet(P3(hx2 - 0.03f, hy + 0.30f, -0.10f),
-                  P3(hx2 + 0.03f, hy + 0.30f, -0.10f),
-                  P3(hx2 + 0.03f, hy + 0.42f, 0.06f),
-                  P3(hx2 - 0.03f, hy + 0.42f, 0.06f), hair);
+            facet(P3h(hx2 - 0.03f, hy + 0.30f, -0.10f),
+                  P3h(hx2 + 0.03f, hy + 0.30f, -0.10f),
+                  P3h(hx2 + 0.03f, hy + 0.42f, 0.06f),
+                  P3h(hx2 - 0.03f, hy + 0.42f, 0.06f), hair);
         if (female && hstyle == 2) // coque
-            segment(hx2, hy + 0.28f, -0.10f, 0.06f, 0.06f,
-                    hx2, hy + 0.38f, -0.12f, 0.045f, 0.045f, hair);
+            segment(hx2, hy + 0.28f, hz - 0.115f, 0.06f, 0.06f,
+                    hx2, hy + 0.38f, hz - 0.135f, 0.045f, 0.045f,
+                    hair);
         if (!female && (h >> 21) % 3 == 0) // barba
-            facet(P3(hx2 - 0.075f, hy + 0.09f, 0.095f),
-                  P3(hx2 + 0.075f, hy + 0.09f, 0.095f),
-                  P3(hx2 + 0.05f, hy - 0.02f, 0.075f),
-                  P3(hx2 - 0.05f, hy - 0.02f, 0.075f), hair);
+            facet(P3h(hx2 - 0.075f, hy + 0.09f, 0.095f),
+                  P3h(hx2 + 0.075f, hy + 0.09f, 0.095f),
+                  P3h(hx2 + 0.05f, hy - 0.02f, 0.075f),
+                  P3h(hx2 - 0.05f, hy - 0.02f, 0.075f), hair);
         for (int sd = -1; sd <= 1; sd += 2) // orelhas
-            facet(P3(hx2 + sd * 0.105f, hy + 0.15f, -0.02f),
-                  P3(hx2 + sd * 0.105f, hy + 0.15f, 0.03f),
-                  P3(hx2 + sd * 0.105f, hy + 0.07f, 0.03f),
-                  P3(hx2 + sd * 0.105f, hy + 0.07f, -0.02f), skin);
+            facet(P3h(hx2 + sd * 0.105f, hy + 0.15f, -0.02f),
+                  P3h(hx2 + sd * 0.105f, hy + 0.15f, 0.03f),
+                  P3h(hx2 + sd * 0.105f, hy + 0.07f, 0.03f),
+                  P3h(hx2 + sd * 0.105f, hy + 0.07f, -0.02f), skin);
         // fivela do cinto
-        facet(P3(-0.045f, y1 + 0.035f, 0.115f),
-              P3(0.045f, y1 + 0.035f, 0.115f),
-              P3(0.045f, y1 - 0.01f, 0.12f),
-              P3(-0.045f, y1 - 0.01f, 0.12f), 0xFFD54F);
+        facet(P3d(-0.045f, y1 + 0.035f, 0.115f),
+              P3d(0.045f, y1 + 0.035f, 0.115f),
+              P3d(0.045f, y1 - 0.01f, 0.12f),
+              P3d(-0.045f, y1 - 0.01f, 0.12f), 0xFFD54F);
         if (kind == PED_POLICE || kind == PED_CORRUPT) {
             for (int sd = -1; sd <= 1; sd += 2) // ombreiras
-                facet(P3(sd * cw * 0.55f, y3 + 0.01f, -0.09f),
-                      P3(sd * (sw + 0.02f), y3 - 0.02f, -0.09f),
-                      P3(sd * (sw + 0.02f), y3 - 0.02f, 0.09f),
-                      P3(sd * cw * 0.55f, y3 + 0.01f, 0.09f),
+                facet(P3d(sd * cw * 0.55f, y3 + 0.01f, -0.09f),
+                      P3d(sd * (sw + 0.02f), y3 - 0.02f, -0.09f),
+                      P3d(sd * (sw + 0.02f), y3 - 0.02f, 0.09f),
+                      P3d(sd * cw * 0.55f, y3 + 0.01f, 0.09f),
                       0xFFD54F);
-            facet(P3(0.10f, y2 + 0.14f, 0.13f), // radio no peito
-                  P3(0.17f, y2 + 0.14f, 0.13f),
-                  P3(0.17f, y2 + 0.02f, 0.135f),
-                  P3(0.10f, y2 + 0.02f, 0.135f), 0x14181C);
+            facet(P3d(0.10f, y2 + 0.14f, 0.13f), // radio no peito
+                  P3d(0.17f, y2 + 0.14f, 0.13f),
+                  P3d(0.17f, y2 + 0.02f, 0.135f),
+                  P3d(0.10f, y2 + 0.02f, 0.135f), 0x14181C);
         } else if (kind == PED_RIVAL) { // bandana + corrente
-            segment(hx2, hy + 0.17f, -0.01f, 0.115f, 0.12f,
-                    hx2, hy + 0.23f, -0.01f, 0.11f, 0.115f,
+            segment(hx2, hy + 0.17f, hz - 0.025f, 0.115f, 0.12f,
+                    hx2, hy + 0.23f, hz - 0.025f, 0.11f, 0.115f,
                     0xC62828);
-            facet(P3(-0.09f, y2 + 0.15f, 0.125f),
-                  P3(0.09f, y2 + 0.15f, 0.125f),
-                  P3(0.05f, y2 + 0.05f, 0.135f),
-                  P3(-0.05f, y2 + 0.05f, 0.135f), 0xFFD54F);
+            facet(P3d(-0.09f, y2 + 0.15f, 0.125f),
+                  P3d(0.09f, y2 + 0.15f, 0.125f),
+                  P3d(0.05f, y2 + 0.05f, 0.135f),
+                  P3d(-0.05f, y2 + 0.05f, 0.135f), 0xFFD54F);
         } else if (kind == PED_ALLY) { // bracadeira verde
-            segment(-sw * 0.92f, y3 - 0.16f, 0.01f, 0.082f,
-                    0.078f, -sw * 0.92f, y3 - 0.24f, 0.01f,
+            float bx = use_anim ? lerpf(aj[QJ_SHOULDER_L][0],
+                                        aj[QJ_ELBOW_L][0], 0.45f)
+                                : -sw * 0.92f;
+            float by = use_anim ? lerpf(aj[QJ_SHOULDER_L][1],
+                                        aj[QJ_ELBOW_L][1], 0.45f)
+                                : y3 - 0.16f;
+            float bz = use_anim ? lerpf(aj[QJ_SHOULDER_L][2],
+                                        aj[QJ_ELBOW_L][2], 0.45f)
+                                : 0.01f;
+            segment(bx, by, bz, 0.082f, 0.078f, bx, by - 0.08f, bz,
                     0.078f, 0.074f, 0x2E9E57);
         } else if (civ71 && (h >> 23) % 2 == 0) { // relogio
-            segment(sw * 0.94f, y3 - 0.50f, 0.06f, 0.05f,
-                    0.048f, sw * 0.94f, y3 - 0.55f, 0.06f,
-                    0.048f, 0.046f, 0x263238);
+            float wx2 = use_anim ? aj[QJ_WRIST_R][0] : sw * 0.94f;
+            float wy2 = use_anim ? aj[QJ_WRIST_R][1] + 0.06f
+                                 : y3 - 0.50f;
+            float wz2 = use_anim ? aj[QJ_WRIST_R][2] : 0.06f;
+            segment(wx2, wy2, wz2, 0.05f, 0.048f, wx2, wy2 - 0.05f,
+                    wz2, 0.048f, 0.046f, 0x263238);
         }
     }
     // ---- arms: shoulder -> elbow -> wrist -> hand
@@ -20856,7 +21367,7 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             wx = sx + side * 0.02f; wy = shy - 0.53f; wz = ph + 0.10f;
             if (crouch) { ey += 0.08f; wy += 0.16f; wz += 0.12f; }
         }
-        if (melee_prog >= 0 && melee_kind != 2) {
+        if (!anim_limbs && melee_prog >= 0 && melee_kind != 2) {
             float sw2 = sinf(melee_prog * 3.14159f);
             bool strike_arm = melee_kind == 1 ? side < 0 : side > 0;
             if (strike_arm) { // soco/facada/bastao p/ frente
@@ -20871,8 +21382,19 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                 ex = sx + side * 0.08f; ey = shy - 0.38f; ez = 0.05f;
             }
         }
+        if (anim_limbs) { // v1.1.9 ombro/cotovelo/pulso
+            int js = side < 0 ? QJ_SHOULDER_L : QJ_SHOULDER_R;
+            int je = side < 0 ? QJ_ELBOW_L : QJ_ELBOW_R;
+            int jw = side < 0 ? QJ_WRIST_L : QJ_WRIST_R;
+            sx = aj[js][0]; shy_side = aj[js][1];
+            ex = aj[je][0]; ey = aj[je][1]; ez = aj[je][2];
+            wx = aj[jw][0]; wy = aj[jw][1]; wz = aj[jw][2];
+        }
         if (side > 0) { rwx = wx; rwy = wy; rwz = wz; }
-        limb(sx, shy_side, 0.01f, ex, ey, ez, wx, wy, wz,
+        limb(sx, shy_side,
+             anim_limbs ? aj[side < 0 ? QJ_SHOULDER_L
+                                      : QJ_SHOULDER_R][2] : 0.01f,
+             ex, ey, ez, wx, wy, wz,
              female ? 0.068f : 0.078f, 0.056f, 0.044f, sleeve71, skin);
         if (detail) // punho da manga
             segment(lerpf(ex, wx, 0.72f), lerpf(ey, wy, 0.72f),
@@ -20906,8 +21428,9 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                 draw_qgun(QGUN_Pistol, gx, y + hip_y + 0.50f + base,
                           gz, yaw, 0, 0.48f);
             } else {
-                V3 wr = person_right_wrist(x, y, z, yaw, phase,
-                                           false, crouch, seed, pose);
+                V3 wr = person_right_wrist(
+                    x, y, z, yaw, phase, false, crouch, seed, pose,
+                    rider_style > 0 ? nullptr : anim);
                 draw_qgun(QGUN_Pistol, wr.x + s * 0.05f, wr.y - 0.02f,
                           wr.z + c * 0.05f, yaw, 0.82f, 0.48f);
             }
@@ -20917,8 +21440,9 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             draw_box(V3(gx, y + hip_y + 0.53f + base, gz),
                      0.035f, 0.055f, 0.26f, yaw, 0x1B1B1B);
         } else {
-            V3 wr = person_right_wrist(x, y, z, yaw, phase, false,
-                                       crouch, seed, pose);
+            V3 wr = person_right_wrist(
+                x, y, z, yaw, phase, false, crouch, seed, pose,
+                rider_style > 0 ? nullptr : anim);
             draw_box_rot(V3(wr.x + s * 0.05f, wr.y - 0.11f,
                             wr.z + c * 0.05f),
                          0.035f, 0.055f, 0.24f, yaw, 1.02f, 0,
@@ -20942,10 +21466,11 @@ static void draw_moto_rider(int type, float x, float y, float z,
     float w = pitch < 0 ? clampf(-pitch, 0.0f, 1.1f) : 0.0f;
     float back = 0.95f * (1.0f - cosf(w));
     float up = 0.95f * sinf(w);
+    PersonAnim ra = seated_anim(style, seed == 1001);
     draw_person(x + s * (oz - back), y + oy + up,
                 z + c * (oz - back), yaw, shirt, 0, false, false,
                 true, seed, -1, POSE_SEATED, pitch * 0.92f,
-                -1.0f, 0, 0, 0, style);
+                -1.0f, 0, 0, 0, style, &ra);
 }
 // v3.16 striped stunt ramp wedge (yellow/black bands up the slope)
 static void draw_ramps() {
@@ -25819,10 +26344,15 @@ static void lan_draw_one_peer(int slot) {
     } else {
         draw_shadow_blob(s.x, s.z, 0.8f);
         bool holstered = (s.flags & LAN_SF_HOLSTERED) != 0;
+        PersonAnim pa = peer_anim(
+            slot, s.walk_phase,
+            !holstered && (s.flags & LAN_SF_AIMING) != 0,
+            (s.flags & LAN_SF_CROUCH) != 0, holstered);
         draw_person(s.x, s.y, s.z, s.yaw, col, s.walk_phase,
                     !holstered && (s.flags & LAN_SF_AIMING) != 0,
                     (s.flags & LAN_SF_CROUCH) != 0, false,
-                    1002 + slot);
+                    1002 + slot, -1, POSE_NORMAL, 0, -1.0f, 0, 0, 0,
+                    0, &pa);
         if (!holstered && s.weapon < W_COUNT) {
             bool aim = (s.flags & LAN_SF_AIMING) != 0;
             if (aim) {
@@ -25834,7 +26364,8 @@ static void lan_draw_one_peer(int slot) {
             } else {
                 V3 wr = person_right_wrist(
                     s.x, s.y, s.z, s.yaw, s.walk_phase, false,
-                    (s.flags & LAN_SF_CROUCH) != 0, 1002 + slot);
+                    (s.flags & LAN_SF_CROUCH) != 0, 1002 + slot,
+                    POSE_NORMAL, &pa);
                 draw_weapon_model(wr.x + sinf(s.yaw) * 0.05f,
                                   wr.y - 0.08f,
                                   wr.z + cosf(s.yaw) * 0.05f,
@@ -26434,7 +26965,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.1.8", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.1.9", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -27195,7 +27726,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.1.8).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.1.9).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -27272,7 +27803,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.1.8) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.1.9) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -27300,6 +27831,25 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.1.9 - ANIMACOES",
+    "  Personagens com as",
+    "  animacoes da Universal",
+    "  Animation Library do",
+    "  Quaternius (CC0): parado,",
+    "  conversando, andando,",
+    "  correndo, agachado,",
+    "  pulando, caindo, soco,",
+    "  mirando, atirando,",
+    "  recarregando, pilotando,",
+    "  nadando, rolando ao",
+    "  pular do veiculo, levando",
+    "  tiro e caindo morto.",
+    "  Jogador, civis, policia,",
+    "  rivais, aliados e o",
+    "  outro jogador online.",
+    "  So visual: velocidade,",
+    "  dano e controles iguais.",
+    "",
     "V1.1.8 - TRES MOTOS",
     "  Moto nova detalhada e",
     "  tres modelos: POPULAR",
@@ -27497,7 +28047,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.1.8) jogam",
+    "  celular (APK 1.1.9) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -27514,6 +28064,9 @@ static const char *CHANGELOG[] = {
     "CREDITOS",
     "  Free City, um jogo de",
     "  1616Arth, feito com Caju.",
+    "  Carros, armas e",
+    "  animacoes: Quaternius",
+    "  (CC0, quaternius.com).",
 };
 static const int CHANGELOG_N =
     (int)(sizeof(CHANGELOG) / sizeof(CHANGELOG[0]));
@@ -29051,18 +29604,34 @@ static void draw_tunnel() {
         const TunnelNpc &n = g_tunnel_npcs[i];
         if (!n.active) continue;
         draw_shadow_blob(n.x, n.z, 0.7f);
+        PersonAnim na = loco_anim(n.kind == 1 ? 3.4f : 1.7f,
+                                  n.phase, 700 + i * 31, false);
+        if (n.kind == 1) aim_upper(na, 0.05f, false, -1.0f);
+        else if (n.kind == 2) na = idle_anim(700 + i * 31, true);
         draw_person(n.x, 0, n.z, n.yaw,
                     n.kind == 1 ? 0xC0392B :
                     n.kind == 2 ? 0xF9A825 : 0x1ABC9C,
                     n.phase, n.kind == 1, false, n.kind == 1,
-                    700 + i * 31, n.kind == 1 ? PED_RIVAL : -1);
+                    700 + i * 31, n.kind == 1 ? PED_RIVAL : -1,
+                    POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0, &na);
+    }
+    for (int i = 0; i < 12; i++) { // v1.1.9 Death01 visual
+        const AnimCorpse &cp = g_corpses[i];
+        if (!cp.active || !cp.interior) continue;
+        float ct = g_time - cp.t0;
+        if (ct > 2.7f) continue;
+        PersonAnim da = death_anim(ct);
+        draw_person(cp.x, cp.y, cp.z, cp.yaw, cp.color, 0, false,
+                    false, false, cp.seed, cp.kind, POSE_DEAD, 0,
+                    -1.0f, 0, 0, 0, 0, &da);
     }
     draw_shadow_blob(P.x, P.z, 0.8f);
+    PersonAnim pla = player_anim();
     draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                 P.aiming && g_melee_t <= 0, P.crouch, false, 1001, -1,
                 POSE_NORMAL, 0,
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur : -1.0f,
-                g_melee_kind, outfit_pants(), outfit_cap());
+                g_melee_kind, outfit_pants(), outfit_cap(), 0, &pla);
     if (!P.holstered && P.aiming) {
         float s2 = sinf(P.yaw), c2 = cosf(P.yaw);
         draw_weapon_model(P.x + c2 * 0.30f + s2 * 0.85f,
@@ -29072,7 +29641,7 @@ static void draw_tunnel() {
     } else if (!P.holstered) {
         V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
                                    P.walk_phase, false, P.crouch,
-                                   1001);
+                                   1001, POSE_NORMAL, &pla);
         draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f, wr.y - 0.08f,
                           wr.z + cosf(P.yaw) * 0.05f, P.yaw,
                           P.weapon, 1.0f,
@@ -29163,8 +29732,10 @@ static void draw_bank_interior() {
     // balcao + caixa no terreo
     draw_box(V3(0, 0.55f, -4.15f), 7.6f, 0.55f, 0.45f, 0,
              0x6D4C41, 0x8D6E63);
-    draw_person(3.9f, 0, -5.35f, 0, 0x37474F, 0, false, false,
-                false, 308, -1);
+    { PersonAnim ca = idle_anim(308, true);
+      draw_person(3.9f, 0, -5.35f, 0, 0x37474F, 0, false, false,
+                  false, 308, -1, POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0,
+                  &ca); }
     draw_label_world(3.9f, 2.55f, -5.35f, "CAIXA", 0xFFE082, 1);
     // cofre no 3o andar
     float vy = bank_floor_y(2);
@@ -29200,26 +29771,31 @@ static void draw_bank_interior() {
         if (!g.active) continue;
         draw_shadow_blob(g.x, g.z, 0.7f);
         if (g.dead) {
-            draw_box(V3(g.x, g.y + 0.25f, g.z), 0.45f, 0.25f,
-                     0.9f, g.yaw, 0x2456A6);
+            PersonAnim da = death_anim(2.4f);
+            draw_person(g.x, g.y, g.z, g.yaw, 0x2456A6, 0, false,
+                        false, false, 900 + i * 17, PED_POLICE,
+                        POSE_DEAD, 0, -1.0f, 0, 0, 0, 0, &da);
             continue;
         }
-        draw_person(g.x, g.y, g.z, g.yaw, 0x2456A6, g.phase,
-                    true, false, true, 900 + i * 17, PED_POLICE);
+        { PersonAnim ga = guard_anim(g.hurt_t);
+          draw_person(g.x, g.y, g.z, g.yaw, 0x2456A6, g.phase,
+                      true, false, true, 900 + i * 17, PED_POLICE,
+                      POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0, &ga); }
         if (g.hurt_t > 0)
             draw_label_world(g.x, g.y + 2.3f, g.z, "!", 0xFF8A65, 1);
     }
     draw_shadow_blob(P.x, P.z, 0.8f);
+    PersonAnim pla = player_anim();
     draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                 P.aiming && g_melee_t <= 0, P.crouch, false, 1001,
                 -1, POSE_NORMAL, 0,
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur
                               : -1.0f,
-                g_melee_kind, outfit_pants(), outfit_cap());
+                g_melee_kind, outfit_pants(), outfit_cap(), 0, &pla);
     if (!P.holstered) {
         V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
                                    P.walk_phase, false, P.crouch,
-                                   1001);
+                                   1001, POSE_NORMAL, &pla);
         draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f, wr.y - 0.08f,
                           wr.z + cosf(P.yaw) * 0.05f, P.yaw,
                           P.weapon, 1.0f,
@@ -29285,12 +29861,14 @@ static void draw_interior() {
              0x8D6E63);
     // clerk behind the counter (banco: beside the vault)
     float clerk_x = g_interior == 8 ? 3.9f : 0.0f;
+    PersonAnim cla = idle_anim(300 + g_interior, true);
     draw_person(clerk_x, 0, -5.35f, 0,
                 guns ? 0x4A148C : food ? 0xF9A825 :
                 g_interior == 8 ? 0x37474F :
                 g_interior == 9 ? 0x2456A6 : 0xECEFF1, 0,
                 false, false, false, 300 + g_interior,
-                g_interior == 9 ? PED_POLICE : -1);
+                g_interior == 9 ? PED_POLICE : -1, POSE_NORMAL, 0,
+                -1.0f, 0, 0, 0, 0, &cla);
     draw_label_world(clerk_x, 2.55f, -5.35f,
                      guns ? "VENDEDOR" : food ? "ATENDENTE" :
                      g_interior == 8 ? "CAIXA" :
@@ -29439,11 +30017,12 @@ static void draw_interior() {
     }
     // player + held weapon model
     draw_shadow_blob(P.x, P.z, 0.8f);
+    PersonAnim pla = player_anim();
     draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                 P.aiming && g_melee_t <= 0, P.crouch, false, 1001, -1,
                 POSE_NORMAL, 0,
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur : -1.0f,
-                g_melee_kind, outfit_pants(), outfit_cap());
+                g_melee_kind, outfit_pants(), outfit_cap(), 0, &pla);
     if (!P.holstered) { // v3.4 holster hides; v3.16 hand grip
         if (P.aiming) {
             float s = sinf(P.yaw), c = cosf(P.yaw);
@@ -29454,7 +30033,8 @@ static void draw_interior() {
         } else {
             V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
                                        P.walk_phase, false,
-                                       P.crouch, 1001);
+                                       P.crouch, 1001, POSE_NORMAL,
+                                       &pla);
             draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f,
                               wr.y - 0.08f,
                               wr.z + cosf(P.yaw) * 0.05f,
@@ -30226,9 +30806,11 @@ static void draw_v319_world() {
                         g_patrol.z - fz * 0.6f),
                      1.05f, 0.65f, 1.3f, g_patrol.yaw, 0, 0,
                      0xECEFF1);
-        draw_person(g_patrol.x + fx * 1.6f, 0.8f + bob,
-                    g_patrol.z + fz * 1.6f, g_patrol.yaw,
-                    0xC0392B, 0, true, false, true, 991, PED_RIVAL);
+        { PersonAnim ga = guard_anim(0);
+          draw_person(g_patrol.x + fx * 1.6f, 0.8f + bob,
+                      g_patrol.z + fz * 1.6f, g_patrol.yaw,
+                      0xC0392B, 0, true, false, true, 991, PED_RIVAL,
+                      POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0, &ga); }
         draw_label_world(g_patrol.x, 3.4f, g_patrol.z, "PATRULHA",
                          0xEF9A9A, 1);
     }
@@ -30512,11 +31094,13 @@ static void draw_scene_inner() {
         {
             bool armed_draw = p.kind != PED_CIV && p.kind != PED_CORRUPT;
             if (holster_calm() && !is_mission_ped(i)) armed_draw = false;
+            bool aiming_draw = armed_draw && p.shoot_cd > 0.15f &&
+                               p.melee_t <= 0 && p.reload_t <= 0;
+            PersonAnim na = ped_anim(p, armed_draw, aiming_draw,
+                                     100 + i * 37 + p.kind * 11);
             draw_person(p.x, pfeet, p.z, p.yaw,
-                        p.color, p.phase,
-                        armed_draw && p.shoot_cd > 0.15f &&
-                            p.melee_t <= 0 && p.reload_t <= 0,
-                        p.crouching || p.reload_t > 0,
+                        p.color, p.phase, aiming_draw,
+                        p.crouching,
                         armed_draw && p.melee_t <= 0,
                         100 + i * 37 + p.kind * 11, p.kind,
                         p.knock_t > 0 ? POSE_DEAD :
@@ -30524,7 +31108,7 @@ static void draw_scene_inner() {
                         p.stagger_t > 0 ? -0.32f : 0.0f,
                         p.melee_t > 0 ? 1.0f - p.melee_t / 0.32f
                                       : -1.0f,
-                        p.melee_kind);
+                        p.melee_kind, 0, 0, 0, &na);
         }
         if (p.camp_weapon == W_SNIPER || p.camp_weapon == W_RPG ||
             p.camp_weapon == W_SHOTGUN) {
@@ -30542,8 +31126,21 @@ static void draw_scene_inner() {
             draw_label_world(p.x, pfeet + 2.6f + bob, p.z, "$", 0xFFD54F, 1);
         }
     }
+    for (int i = 0; i < 12; i++) { // v1.1.9 Death01 visual
+        const AnimCorpse &cp = g_corpses[i];
+        if (!cp.active || cp.interior) continue;
+        float ct = g_time - cp.t0;
+        if (ct > 2.7f) continue;
+        if (dist2_xz(cp.x - cam_pos.x, cp.z - cam_pos.z) >
+            g_actor_dist * g_actor_dist) continue;
+        PersonAnim da = death_anim(ct);
+        draw_person(cp.x, cp.y, cp.z, cp.yaw, cp.color, 0, false,
+                    false, false, cp.seed, cp.kind, POSE_DEAD, 0,
+                    -1.0f, 0, 0, 0, 0, &da);
+    }
     if (P.vehicle < 0 && P.heli < 0 && !sniper_scope_active()) {
         draw_shadow_blob(P.x, P.z, 0.8f);
+        PersonAnim pla = player_anim();
         draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                     P.aiming && g_melee_t <= 0, P.crouch, false,
                     1001, -1, g_bail_roll_t > 0 ? POSE_ROLL :
@@ -30551,7 +31148,8 @@ static void draw_scene_inner() {
                     POSE_NORMAL, 0,
                     g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur
                                   : -1.0f,
-                    g_melee_kind, outfit_pants(), outfit_cap());
+                    g_melee_kind, outfit_pants(), outfit_cap(), 0,
+                    &pla);
         if (!P.holstered && g_melee_t <= 0) {
             if (P.aiming) { // LT: unchanged, aligned to crosshair
                 float s = sinf(P.yaw), c = cosf(P.yaw);
@@ -30562,7 +31160,8 @@ static void draw_scene_inner() {
             } else { // v3.16 grip in the right hand, swinging
                 V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
                                            P.walk_phase, false,
-                                           P.crouch, 1001);
+                                           P.crouch, 1001,
+                                           POSE_NORMAL, &pla);
                 draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f,
                                   wr.y - 0.08f,
                                   wr.z + cosf(P.yaw) * 0.05f,
@@ -40122,7 +40721,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.1.8") == 0;
+                                    strcmp(VERSION, "V1.1.9") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -40743,7 +41342,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -40849,7 +41448,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -40947,7 +41546,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -41266,7 +41865,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -41634,7 +42233,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -41909,7 +42508,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -42066,7 +42665,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -42264,7 +42863,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -42478,8 +43077,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.1.8") &&
-                                    strcmp(VERSION, "V1.1.8") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.1.9") &&
+                                    strcmp(VERSION, "V1.1.9") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -43084,6 +43683,299 @@ int main(int, char **) {
                                                v118_ok ? "OK" : "FAIL");
                                         if (!v118_ok) return 118;
                                     }
+                                    // v1.1.9 animacoes UAL Quaternius
+                                    {
+                                        bool clips_ok =
+                                            QANIM_COUNT == 29 &&
+                                            QJ_COUNT == 18;
+                                        bool bounds_ok = true;
+                                        for (int ci = 0;
+                                             ci < QANIM_COUNT; ci++) {
+                                            const QAnimClip &qc =
+                                                QANIM_CLIPS[ci];
+                                            if (qc.frames < 2 ||
+                                                qc.dur <= 0)
+                                                clips_ok = false;
+                                            for (int ti = 0; ti <= 8;
+                                                 ti++) {
+                                                float pp[QJ_COUNT][3];
+                                                qanim_sample(
+                                                    ci,
+                                                    qc.dur * ti / 8.0f,
+                                                    pp);
+                                                for (int j = 0;
+                                                     j < QJ_COUNT; j++)
+                                                    for (int k = 0;
+                                                         k < 3; k++) {
+                                                        float v =
+                                                            pp[j][k];
+                                                        if (!(v > -1.9f &&
+                                                              v < 2.1f))
+                                                            bounds_ok =
+                                                                false;
+                                                    }
+                                            }
+                                        }
+                                        PersonAnim a_idle =
+                                            loco_anim(0, 0, 1001, false);
+                                        PersonAnim a_walk =
+                                            loco_anim(1.7f, 1.0f, 1001,
+                                                      false);
+                                        PersonAnim a_jog =
+                                            loco_anim(4.6f, 1.0f, 1001,
+                                                      false);
+                                        PersonAnim a_sprint =
+                                            loco_anim(8.6f, 1.0f, 1001,
+                                                      false);
+                                        PersonAnim a_crouch =
+                                            loco_anim(2.2f, 1.0f, 1001,
+                                                      true);
+                                        bool loco_ok =
+                                            a_idle.w2 < 0.05f &&
+                                            a_walk.clip2 ==
+                                                QANIM_WALK_I &&
+                                            a_jog.clip2 ==
+                                                QANIM_JOG_I &&
+                                            a_sprint.clip2 ==
+                                                QANIM_SPRINT_I &&
+                                            a_sprint.w2 > 0.9f &&
+                                            a_crouch.clip2 ==
+                                                QANIM_CROUCH_FWD_I &&
+                                            a_crouch.w2 > 0.9f;
+                                        // mao direita na arma mirando
+                                        PersonAnim a_aim = a_walk;
+                                        aim_upper(a_aim, 0.0f, false,
+                                                  -1.0f);
+                                        float pa2[QJ_COUNT][3];
+                                        person_anim_pose(a_aim, pa2);
+                                        bool grip_ok =
+                                            fabsf(pa2[QJ_WRIST_R][0] -
+                                                  0.34f) < 0.03f &&
+                                            fabsf(pa2[QJ_WRIST_R][2] -
+                                                  0.74f) < 0.03f &&
+                                            fabsf(pa2[QJ_WRIST_R][1] -
+                                                  1.45f) < 0.08f;
+                                        // soco estica, morte cai,
+                                        // nado horizontal
+                                        float pj[QJ_COUNT][3];
+                                        qanim_sample(
+                                            QANIM_PUNCH_JAB_I, 0.26f,
+                                            pj);
+                                        float pd2[QJ_COUNT][3];
+                                        qanim_sample(QANIM_DEATH_I,
+                                                     2.4f, pd2);
+                                        float ps2[QJ_COUNT][3];
+                                        qanim_sample(QANIM_SWIM_FWD_I,
+                                                     0.4f, ps2);
+                                        bool pose_ok =
+                                            pj[QJ_WRIST_L][2] > 0.55f &&
+                                            pd2[QJ_HEAD][1] < 0.35f &&
+                                            pd2[QJ_PELVIS][1] < 0.20f &&
+                                            ps2[QJ_HEAD][2] > 0.40f;
+                                        // selecao por estado do NPC
+                                        Ped tp;
+                                        memset(&tp, 0, sizeof(tp));
+                                        tp.kind = PED_RIVAL;
+                                        tp.anim_speed = 0;
+                                        tp.reload_t = 1.1f;
+                                        bool ped_ok =
+                                            ped_anim(tp, true, false,
+                                                     137)
+                                                .upper ==
+                                            QANIM_PISTOL_RELOAD_I;
+                                        tp.reload_t = 0;
+                                        tp.shoot_t = 0.30f;
+                                        ped_ok = ped_ok &&
+                                            ped_anim(tp, true, true,
+                                                     137)
+                                                .upper ==
+                                            QANIM_PISTOL_SHOOT_I;
+                                        tp.shoot_t = 0;
+                                        tp.melee_t = 0.16f;
+                                        ped_ok = ped_ok &&
+                                            ped_anim(tp, true, false,
+                                                     137)
+                                                .upper ==
+                                            QANIM_PUNCH_CROSS_I;
+                                        tp.melee_t = 0;
+                                        tp.stagger_t = 0.30f;
+                                        int hit_up =
+                                            ped_anim(tp, true, false,
+                                                     137)
+                                                .upper;
+                                        ped_ok = ped_ok &&
+                                            (hit_up ==
+                                                 QANIM_HIT_CHEST_I ||
+                                             hit_up ==
+                                                 QANIM_HIT_HEAD_I);
+                                        tp.stagger_t = 0;
+                                        tp.knock_t = 0.5f;
+                                        ped_ok = ped_ok &&
+                                            ped_anim(tp, true, false,
+                                                     137)
+                                                .clip ==
+                                            QANIM_DEATH_I;
+                                        // corpo visual ao matar
+                                        for (int i = 0; i < 12; i++)
+                                            g_corpses[i].active =
+                                                false;
+                                        Ped &kp = g_peds[0];
+                                        memset(&kp, 0, sizeof(kp));
+                                        kp.active = true;
+                                        kp.kind = PED_CIV;
+                                        kp.x = 4; kp.z = 6;
+                                        kp.color = 0x336699;
+                                        kill_ped(kp, false);
+                                        bool corpse_ok = !kp.active;
+                                        for (int i = 0; i < 12; i++)
+                                            if (g_corpses[i].active &&
+                                                g_corpses[i].x == 4 &&
+                                                g_corpses[i].z == 6)
+                                                corpse_ok = true;
+                                        // desenho animado gera tris
+                                        P.vehicle = -1; P.heli = -1;
+                                        P.x = 0; P.y = 0; P.z = 0;
+                                        P.yaw = 0; g_cam_yaw = 0;
+                                        g_cam_pitch = 0.30f;
+                                        update_camera(0);
+                                        g_person_tris = 0;
+                                        PersonAnim dw =
+                                            loco_anim(4.6f, 1.2f, 1001,
+                                                      false);
+                                        draw_person(0, 0, 0, 0,
+                                                    0x336699, 1.2f,
+                                                    false, false,
+                                                    false, 1001, -1,
+                                                    POSE_NORMAL, 0,
+                                                    -1.0f, 0, 0, 0, 0,
+                                                    &dw);
+                                        bool draw_ok =
+                                            g_person_tris > 100;
+                                        bool name119_ok =
+                                            strstr(CHANGELOG[0],
+                                                   "V1.1.9") &&
+                                            strcmp(VERSION,
+                                                   "V1.1.9") == 0 &&
+                                            LAN_PROTO_VERSION == 7;
+                                        bool v119_ok = clips_ok &&
+                                            bounds_ok && loco_ok &&
+                                            grip_ok && pose_ok &&
+                                            ped_ok && corpse_ok &&
+                                            draw_ok && name119_ok;
+                                        printf("HOSTCHECK v119 anim "
+                                               "clips=%d bounds=%d "
+                                               "loco=%d grip=%d "
+                                               "pose=%d ped=%d "
+                                               "corpse=%d draw=%d "
+                                               "nome=%d %s\n",
+                                               clips_ok, bounds_ok,
+                                               loco_ok, grip_ok,
+                                               pose_ok, ped_ok,
+                                               corpse_ok, draw_ok,
+                                               name119_ok,
+                                               v119_ok ? "OK"
+                                                       : "FAIL");
+                                        if (!v119_ok) return 119;
+                                        // fotos host (render no PC,
+                                        // nao e captura do Xbox)
+                                        {
+                                            clear17();
+                                            spawn_initial_world();
+                                            for (int i = 0;
+                                                 i < MAX_VEHICLES; i++)
+                                                g_vehicles[i].active =
+                                                    false;
+                                            for (int i = 0;
+                                                 i < MAX_PEDS; i++)
+                                                g_peds[i].active =
+                                                    false;
+                                            for (int i = 0; i < 12; i++)
+                                                g_corpses[i].active =
+                                                    false;
+                                            const int kinds[4] = {
+                                                PED_CIV, PED_POLICE,
+                                                PED_RIVAL, PED_ALLY};
+                                            const float spds[4] = {
+                                                1.7f, 4.6f, 8.6f, 0};
+                                            const uint32_t cols[4] = {
+                                                0xE67E22, 0x2456A6,
+                                                0xC0392B, 0x2E9E57};
+                                            for (int i = 0; i < 4; i++) {
+                                                Ped &pp = g_peds[i];
+                                                memset(&pp, 0,
+                                                       sizeof(pp));
+                                                pp.active = true;
+                                                pp.kind = kinds[i];
+                                                pp.color = cols[i];
+                                                pp.x = -4.5f + i * 3.0f;
+                                                pp.z = 48.0f;
+                                                pp.yaw = 1.5707963f;
+                                                pp.phase = 0.8f + i;
+                                                pp.anim_speed =
+                                                    spds[i];
+                                                pp.hp = 100;
+                                                if (i == 2) {
+                                                    pp.shoot_cd = 1.0f;
+                                                    pp.shoot_t = 0.30f;
+                                                }
+                                                if (i == 3)
+                                                    pp.reload_t = 1.1f;
+                                            }
+                                            P.x = 0; P.y = 0; P.z = 48;
+                                            P.yaw = 1.5707963f;
+                                            P.vehicle = -1;
+                                            P.heli = -1;
+                                            P.aiming = false;
+                                            P.holstered = true;
+                                            P.walk_phase = 1.2f;
+                                            g_player_speed_smooth =
+                                                4.6f;
+                                            g_cam_sel = 0;
+                                            g_cam_yaw = 0;
+                                            g_cam_pitch = 0.16f;
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v119-andando-"
+                                                "correndo.bmp");
+                                            // mirando/atirando
+                                            P.aiming = true;
+                                            P.holstered = false;
+                                            P.weapon = W_PISTOL;
+                                            g_shoot_anim_t = 0.20f;
+                                            g_player_speed_smooth = 0;
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v119-mirando.bmp");
+                                            // GIF: ciclo de corrida
+                                            P.aiming = false;
+                                            P.holstered = true;
+                                            g_shoot_anim_t = 0;
+                                            g_player_speed_smooth =
+                                                8.6f;
+                                            for (int k = 0; k < 12;
+                                                 k++) {
+                                                P.walk_phase =
+                                                    k * 0.5235988f;
+                                                for (int i = 0; i < 4;
+                                                     i++)
+                                                    g_peds[i].phase +=
+                                                        0.45f;
+                                                char fn[64];
+                                                snprintf(
+                                                    fn, sizeof(fn),
+                                                    "host-v119-gif-"
+                                                    "%02d.bmp", k);
+                                                update_camera(0);
+                                                draw_scene();
+                                                dump_bmp(fn);
+                                            }
+                                            P.aiming = false;
+                                            P.holstered = false;
+                                        }
+                                    }
+
                                 }
                             }
                         clear17(); spawn_initial_world();

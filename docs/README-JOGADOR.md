@@ -1,6 +1,14 @@
-# Free City — v1.1.8
+# Free City — v1.1.9
 
-> **Versão 1.1.8**: agora são **três motos detalhadas** — a
+> **Versão 1.1.9**: os personagens ganharam as **animações da
+> Universal Animation Library do Quaternius** (CC0): parado,
+> conversando, andando, correndo, agachado, pulando, caindo,
+> soco, mirando, atirando, recarregando, pilotando, nadando,
+> rolando ao pular do veículo, levando tiro e caindo morto.
+> Vale para você, civis, polícia, rivais, aliados e o outro
+> jogador online. É só visual: velocidade, dano e controles
+> continuam os mesmos. Antes, na **1.1.8**, vieram as **três
+> motos detalhadas** — a
 > **popular** (equilibrada e barata, com bagageiro), a **chopper**
 > (garfo longo, guidão alto, pesada e com torque) e a **esportiva**
 > (carenagem, bolha, rabeta alta, a mais rápida). As rodas giram, a
@@ -24,6 +32,7 @@ ou online, inclusive Xbox com celular.
 **Um jogo de 1616Arth, feito com Caju.** 🍊
 
 Carros do Realistic Car Pack e armas do Ultimate Guns Pack do Quaternius (CC0), modelos exatos.
+Animações da Universal Animation Library do Quaternius (CC0), retargetadas para os personagens do jogo.
 Fachadas e props inspirados no Downtown City MegaKit do Quaternius (CC0).
 
 ## Instalar
@@ -77,7 +86,7 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
 
-## Atualização automática (v1.1.8)
+## Atualização automática (v1.1.9)
 
 - Ao abrir, o jogo procura a versão mais nova no GitHub em segundo
   plano (sem travar a tela inicial). Se houver, aparece a tela
@@ -149,7 +158,7 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 1.1.8** do Free
+Xbox e celular jogam juntos: no celular, use o **APK 1.1.9** do Free
 City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 
