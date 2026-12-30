@@ -9,7 +9,18 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.8** (30/12/2026) — janelas firmes:
+> **Estado:** **v1.2.9** (30/12/2026) — janelas de baixo:
+> as de cima firmaram na v1.2.8, mas as do terreo ainda
+> piscavam (Arthur, video v1.2.8): a cruzeta de 4 cm caia
+> exata no plano da frente da vitrine da loja (0,20 m da
+> parede), que cobre o vidro da janela do terreo (0,16 m).
+> Agora a face com vitrine nao desenha a janela do terreo
+> por tras dela. Hostcheck v129 + v128 + v127 (faixa) OK.
+> Pacote `free-city-v1.2.9-xbox.zip` + `FreeCity-1.2.9.apk`
+> (versionCode 1209). Rollback: v1.2.8. Auto-update ainda
+> NAO provado de ponta a ponta (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.8** (30/12/2026) — janelas firmes:
 > a cruzeta/peitoril das janelas era desenhada no mesmo
 > plano do vidro (z-fighting): sumia e voltava entre
 > quadros com a camera andando (video do Arthur no APK,

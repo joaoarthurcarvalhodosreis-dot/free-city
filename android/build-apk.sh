@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Free City Android APK build (v1.2.8, arm64-v8a, NativeActivity).
+# Free City Android APK build (v1.2.9, arm64-v8a, NativeActivity).
 #
 # Reproducible-ish: downloads pinned tools into ../android-toolchain/
 # on first run (JDK 17 Temurin if no system Java 17+, Android cmdline
@@ -90,7 +90,7 @@ echo "== clang: $("$CLANG" --version | head -1)"
 
 # ------------------------------------------------------------- LAN source
 LAN_SRC="$ROOT/src/lan_net.cpp"
-APK_NAME="FreeCity-1.2.8.apk"
+APK_NAME="FreeCity-1.2.9.apk"
 if [ ! -f "$LAN_SRC" ]; then
     if [ "${ALLOW_LAN_STUB:-0}" = "1" ]; then
         echo "!! src/lan_net.cpp missing: building with /tmp stub (NOT final)"
