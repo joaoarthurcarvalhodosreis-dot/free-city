@@ -5,8 +5,8 @@
      requested, so the SSID/BSSID are not read. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.cidadelivre.game"
-    android:versionCode="1204"
-    android:versionName="1.2.4">
+    android:versionCode="1205"
+    android:versionName="1.2.5">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 

@@ -1,6 +1,6 @@
-# Free City — v1.2.4
+# Free City — v1.2.5
 
-> **Versão 1.2.4**: corrigida a faixa escura que atravessava a rua no pôr do sol — era o céu aparecendo num anel sem chão entre o perto e o longe. Antes, na **1.2.3**: auto-update corrigido — o jogo já baixava a versão nova do GitHub no Xbox, mas não conseguia trocar o arquivo; agora baixa, instala com backup e é só fechar e abrir de novo. Se falhar, a tela diz a etapa e o jogo atual fica intacto. Antes, na **1.2.2** (só APK): layout touch estilo GTA Android —
+> **Versão 1.2.5**: SALVAR JOGO no menu de pausa; carros capotam em curva/batida forte (parado, ele desvira sozinho); motos não nascem mais no meio da rua nem carro na frente da garagem; garagem e pier fora da via; motos bem menos frágeis; combustível dura muito mais. Antes, na **1.2.4**: corrigida a faixa escura que atravessava a rua no pôr do sol — era o céu aparecendo num anel sem chão entre o perto e o longe. Antes, na **1.2.3**: auto-update corrigido — o jogo já baixava a versão nova do GitHub no Xbox, mas não conseguia trocar o arquivo; agora baixa, instala com backup e é só fechar e abrir de novo. Se falhar, a tela diz a etapa e o jogo atual fica intacto. Antes, na **1.2.2** (só APK): layout touch estilo GTA Android —
 > dirigindo, acelerador e freio grandes à direita, freio de
 > mão acima do acelerador, entrar/sair à direita, analógico
 > à esquerda (dá pra trocar por setas em OPÇÕES > TOUCH

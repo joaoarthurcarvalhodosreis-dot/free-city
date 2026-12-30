@@ -9,7 +9,19 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-"> **Estado:** **v1.2.4** (30/12/2026) — faixa escura no chao
+> **Estado:** **v1.2.5** (30/12/2026) — pedidos do Arthur:
+> SALVAR JOGO no pause; fisica de capotamento (aceleracao
+> lateral alem do limite por centro de massa + impulso de
+> batida lateral; de teto, parado desvira devagar); motos
+> iniciais estacionadas fora da via e nenhum carro nasce na
+> frente da garagem; garagem recuada p/ dentro do quarteirao
+> (GARAGE_X -15) e pier comecando na areia, sem invadir a
+> rua; HP das motos ~2x; combustivel ~4x mais lento.
+> Pacote `free-city-v1.2.5-xbox.zip` + `FreeCity-1.2.5.apk`
+> (versionCode 1205). Rollback: v1.2.4. Auto-update ainda
+> NAO provado de ponta a ponta no console.
+>
+> Antes, **v1.2.4** (30/12/2026) — faixa escura no chao
 > corrigida (foto do Arthur no APK, Porto Sul 18:44): era o
 > ceu do por do sol aparecendo num anel sem chao entre a
 > laje perto (corta em 105 m no detail_tight) e o tile de
