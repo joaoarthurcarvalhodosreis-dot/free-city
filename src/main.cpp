@@ -6104,6 +6104,15 @@ static float metro_ground(float x, float z) {
     }
     return 0.0f; // leito dos trilhos, mais baixo
 }
+// v1.2.11 esgoto estilo referencia do Arthur: tunel arqueado de
+// pedra, canal de agua suja no meio, passarelas dos dois lados
+// mais altas, cano grande na parede e bicas derramando de cima.
+static const float SEWER_WALK_Y = 0.45f;  // topo das passarelas
+static const float SEWER_WALK_Z = 0.95f;  // borda do canal
+static const float SEWER_CHAN_Y = -0.35f; // fundo do canal
+static float sewer_ground(float z) {
+    return fabsf(z) >= SEWER_WALK_Z ? SEWER_WALK_Y : SEWER_CHAN_Y;
+}
 // ---- v3.19 open-sea danger ----
 static struct { bool active; float x, z, yaw, hp, bite_cd; }
     g_shark = {false, 0, 0, 0, 60, 0};
@@ -10006,7 +10015,7 @@ static void tunnel_spawn_npcs(int line) {
                                 {44, 1.7f, 0}}; // v1.2.10 na plataforma
     static const TN ESGOTO[5] = {{-8, -2.2f, 2}, {-26, 1.6f, 1},
                                  {6, -1.8f, 1}, {30, 1.5f, 1},
-                                 {46, 0.0f, 1}};
+                                 {46, 2.0f, 1}};
     const TN *tab = line == 0 ? METRO : ESGOTO;
     for (int i = 0; i < 5; i++) {
         TunnelNpc &n = g_tunnel_npcs[i];
@@ -10025,8 +10034,8 @@ static void tunnel_enter(int line, int from) {
     g_int_ret_z = TUNNEL_Z[line][from];
     g_int_ret_yaw = P.yaw;
     P.x = (from == 0 ? -1.0f : 1.0f) * (line == 0 ? 44.0f : 50.0f);
-    P.z = line == 0 ? 1.9f : 0.0f; // v1.2.10 plataforma do metro
-    P.y = line == 0 ? METRO_PLAT_Y : 0.0f; P.vy = 0;
+    P.z = line == 0 ? 1.9f : 2.0f; // plataforma / passarela
+    P.y = line == 0 ? METRO_PLAT_Y : SEWER_WALK_Y; P.vy = 0;
     P.yaw = from == 0 ? 1.5707963f : -1.5707963f;
     g_cam_yaw = P.yaw; g_cam_pitch = 0.30f;
     tunnel_spawn_npcs(line);
@@ -11195,6 +11204,7 @@ static void update_player(const Input &in, float dt) {
     // jump / gravity / v2.7 fall damage (roofs are landing ground)
     float ground = g_interior == 8 ? bank_surface(P.x, P.z, P.y)
              : g_interior == 20 ? metro_ground(P.x, P.z)
+             : g_interior == 21 ? sewer_ground(P.z)
              : g_interior ? 0.0f
                           : floor_height(P.x, P.z, P.y + 0.6f);
     if (!g_interior && !swimming) { // v1.2.1 teto/capo pisavel
@@ -11204,7 +11214,7 @@ static void update_player(const Input &in, float dt) {
     // v3.13: X jumps on foot (even next to a vehicle -- it never
     // enters it; Y tap does). B jumps too. A is run, no jump.
     if ((in.pressed(XEX_PAD_X) || in.pressed(XEX_PAD_B)) &&
-        (!g_interior || g_interior == 8 || g_interior == 20) &&
+        (!g_interior || g_interior == 8 || g_interior >= 20) &&
         !swimming &&
         P.y <= ground + 0.01f) {
         P.crouch = false;
@@ -11238,6 +11248,7 @@ static void update_player(const Input &in, float dt) {
     if (P.y > g_fall_peak) g_fall_peak = P.y;
     ground = g_interior == 8 ? bank_surface(P.x, P.z, P.y)
              : g_interior == 20 ? metro_ground(P.x, P.z)
+             : g_interior == 21 ? sewer_ground(P.z)
              : g_interior ? 0.0f
                           : floor_height(P.x, P.z, P.y + 0.6f);
     if (!g_interior && !swimming) { // v1.2.1 pousa no teto/capo
@@ -11257,7 +11268,7 @@ static void update_player(const Input &in, float dt) {
         P.vy = 0;
         if (was_air) land_player(ground);
         else { g_fall_peak = ground; g_fall_cap = 0; }
-    } else if ((bank_was_grounded || g_interior == 20) &&
+    } else if ((bank_was_grounded || g_interior >= 20) &&
                P.vy <= 0.0f &&
                P.y - ground < 0.38f) {
         // descendo escada andando/correndo: cola no degrau em vez
@@ -28350,7 +28361,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.10).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.11).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -28427,7 +28438,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.10) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.11) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -28455,6 +28466,18 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.11 - ESGOTO NOVO",
+    "  O esgoto mudou de cara:",
+    "  tunel arqueado de pedra,",
+    "  canal de agua suja no",
+    "  meio e passarela dos",
+    "  dois lados, mais alta.",
+    "  Cano grande correndo na",
+    "  parede e canos de cima",
+    "  derramando agua suja",
+    "  no canal, com respingo.",
+    "  Sem a faixa azul antiga.",
+    "",
     "V1.2.10 - METRO DE VERDADE",
     "  Agora passa um metro nos",
     "  trilhos de vez em quando,",
@@ -28819,7 +28842,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.10) jogam",
+    "  celular (APK 1.2.11) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -30292,21 +30315,219 @@ static void draw_weapon_model(float x, float y, float z, float yaw,
     }
 }
 
+
+// v1.2.11 esgoto: perfil do arco (z,y) da referencia -- parede
+// vertical embaixo, abobada de pedra em cima.
+static const float SEWER_ARCH_Z[13] = {-3.6f, -3.6f, -3.42f, -2.95f,
+    -2.15f, -1.15f, 0.0f, 1.15f, 2.15f, 2.95f, 3.42f, 3.6f, 3.6f};
+static const float SEWER_ARCH_Y[13] = {0.0f, 1.55f, 2.55f, 3.35f,
+    3.85f, 4.12f, 4.22f, 4.12f, 3.85f, 3.35f, 2.55f, 1.55f, 0.0f};
+// cano longitudinal octogonal (o cano grande da parede)
+static void sewer_pipe_run(float x0, float y, float z, float r,
+                           uint32_t col) {
+    for (int k = 0; k < 8; k++) {
+        float a0 = k * 0.785398f, a1 = (k + 1) * 0.785398f;
+        float z0 = z + cosf(a0) * r, y0 = y + sinf(a0) * r;
+        float z1 = z + cosf(a1) * r, y1 = y + sinf(a1) * r;
+        float f = 0.62f + 0.38f * (0.5f + 0.5f * sinf(a0 + 0.8f));
+        quad_world(V3(x0, y0, z0), V3(x0 + 8, y0, z0),
+                   V3(x0 + 8, y1, z1), V3(x0, y1, z1),
+                   shade(col, f));
+    }
+    // flange no comeco do trecho
+    draw_box(V3(x0 + 0.12f, y, z), 0.12f, r * 1.18f, r * 1.18f, 0,
+             shade(col, 0.8f));
+}
+static void draw_sewer_segment(float x0, int i) {
+    // abobada de pedra: faixas do arco com tom variando por
+    // trecho/faixa (pedra escura, quente, sem faixa azul)
+    static const uint32_t STONE[5] = {0x5D5348, 0x665B4D, 0x544A3F,
+                                      0x6B6052, 0x4E453B};
+    for (int k = 0; k < 12; k++) {
+        uint32_t c = STONE[(k + i) % 5];
+        if (k == 0 || k == 11) c = shade(c, 0.72f); // pe molhado
+        // subdividido em 2 m: quad grande cruzando o frustum
+        // perdia a parede direita no clip lateral
+        for (int q = 0; q < 4; q++) {
+            float xa = x0 + q * 2.0f, xb = xa + 2.0f;
+            quad_world(V3(xa, SEWER_ARCH_Y[k], SEWER_ARCH_Z[k]),
+                       V3(xb, SEWER_ARCH_Y[k], SEWER_ARCH_Z[k]),
+                       V3(xb, SEWER_ARCH_Y[k + 1],
+                          SEWER_ARCH_Z[k + 1]),
+                       V3(xa, SEWER_ARCH_Y[k + 1],
+                          SEWER_ARCH_Z[k + 1]), c);
+            quad_world(V3(xb, SEWER_ARCH_Y[k], SEWER_ARCH_Z[k]),
+                       V3(xa, SEWER_ARCH_Y[k], SEWER_ARCH_Z[k]),
+                       V3(xa, SEWER_ARCH_Y[k + 1],
+                          SEWER_ARCH_Z[k + 1]),
+                       V3(xb, SEWER_ARCH_Y[k + 1],
+                          SEWER_ARCH_Z[k + 1]), c);
+        }
+    }
+    // nervura do arco a cada trecho (anel de pedra p/ dentro)
+    for (int k = 0; k < 12; k++) {
+        if (k < 6)
+            quad_world(V3(x0 - 0.18f, SEWER_ARCH_Y[k] - 0.05f,
+                          SEWER_ARCH_Z[k] * 0.965f),
+                       V3(x0 + 0.18f, SEWER_ARCH_Y[k] - 0.05f,
+                          SEWER_ARCH_Z[k] * 0.965f),
+                       V3(x0 + 0.18f, SEWER_ARCH_Y[k + 1] - 0.05f,
+                          SEWER_ARCH_Z[k + 1] * 0.965f),
+                       V3(x0 - 0.18f, SEWER_ARCH_Y[k + 1] - 0.05f,
+                          SEWER_ARCH_Z[k + 1] * 0.965f),
+                       0x453C33);
+        else
+            quad_world(V3(x0 + 0.18f, SEWER_ARCH_Y[k] - 0.05f,
+                          SEWER_ARCH_Z[k] * 0.965f),
+                       V3(x0 - 0.18f, SEWER_ARCH_Y[k] - 0.05f,
+                          SEWER_ARCH_Z[k] * 0.965f),
+                       V3(x0 - 0.18f, SEWER_ARCH_Y[k + 1] - 0.05f,
+                          SEWER_ARCH_Z[k + 1] * 0.965f),
+                       V3(x0 + 0.18f, SEWER_ARCH_Y[k + 1] - 0.05f,
+                          SEWER_ARCH_Z[k + 1] * 0.965f),
+                       0x453C33);
+    }
+    // manchas de umidade nas paredes baixas
+    for (int sd = -1; sd <= 1; sd += 2) {
+        float mx = x0 + 1.5f + ((i * 37 + (sd > 0 ? 3 : 0)) % 5);
+        quad_world(V3(mx, 0.42f, sd * 3.57f),
+                   V3(mx + 2.6f, 0.42f, sd * 3.57f),
+                   V3(mx + 2.2f, 1.45f, sd * 3.57f),
+                   V3(mx + 0.4f, 1.45f, sd * 3.57f),
+                   0x33402C, 110);
+    }
+    // passarelas dos dois lados (topo SEWER_WALK_Y) + canal
+    for (int sd = -1; sd <= 1; sd += 2) {
+        draw_box(V3(x0 + 4, 0.05f, sd * 2.28f), 4.0f, 0.40f,
+                 1.33f, 0, 0x4A4238, (i & 1) ? 0x7A6F5E : 0x847763);
+        // junta das lajes a cada 2 m
+        for (int j = 1; j < 4; j++)
+            quad_world(V3(x0 + j * 2.0f - 0.05f, SEWER_WALK_Y + 0.012f,
+                          sd * SEWER_WALK_Z),
+                       V3(x0 + j * 2.0f + 0.05f, SEWER_WALK_Y + 0.012f,
+                          sd * SEWER_WALK_Z),
+                       V3(x0 + j * 2.0f + 0.05f, SEWER_WALK_Y + 0.012f,
+                          sd * 3.6f),
+                       V3(x0 + j * 2.0f - 0.05f, SEWER_WALK_Y + 0.012f,
+                          sd * 3.6f),
+                       0x3E372E);
+        // borda gasta junto ao canal
+        draw_box(V3(x0 + 4, SEWER_WALK_Y - 0.03f, sd * 1.0f),
+                 4.0f, 0.05f, 0.07f, 0, 0x8D8070);
+    }
+    // fundo + agua suja do canal central (correndo p/ +x)
+    quad_world(V3(x0, SEWER_CHAN_Y, -SEWER_WALK_Z),
+               V3(x0 + 8, SEWER_CHAN_Y, -SEWER_WALK_Z),
+               V3(x0 + 8, SEWER_CHAN_Y, SEWER_WALK_Z),
+               V3(x0, SEWER_CHAN_Y, SEWER_WALK_Z), 0x2B2A20);
+    quad_world(V3(x0, -0.10f, -SEWER_WALK_Z),
+               V3(x0 + 8, -0.10f, -SEWER_WALK_Z),
+               V3(x0 + 8, -0.10f, SEWER_WALK_Z),
+               V3(x0, -0.10f, SEWER_WALK_Z), 0x35402A, 218);
+    for (int j = 0; j < 3; j++) {
+        float ph = g_time * 0.55f + i * 0.37f + j * 0.31f;
+        float fx = x0 + (ph - (int)ph) * 8.0f;
+        float fz = -0.55f + j * 0.5f;
+        quad_world(V3(fx, -0.085f, fz - 0.05f),
+                   V3(fx + 1.7f, -0.085f, fz - 0.05f),
+                   V3(fx + 1.7f, -0.085f, fz + 0.05f),
+                   V3(fx, -0.085f, fz + 0.05f), 0x77854F, 150);
+    }
+    // cano grande na parede direita + cano menor na esquerda
+    sewer_pipe_run(x0, 2.42f, 3.36f, 0.25f, 0x4A3A30);
+    sewer_pipe_run(x0, 2.95f, -3.36f, 0.16f, 0x3E342C);
+    // suportes do cano grande
+    quad_world(V3(x0 + 0.35f, 1.82f, 3.58f),
+               V3(x0 + 0.55f, 1.82f, 3.58f),
+               V3(x0 + 0.55f, 2.20f, 3.36f),
+               V3(x0 + 0.35f, 2.20f, 3.36f), 0x2E2A26);
+    // luminaria de parede quente, alternando o lado
+    if ((i & 1) == 0) {
+        float sd = (i % 4 == 0) ? 1.0f : -1.0f;
+        draw_box(V3(x0 + 4, 2.62f, sd * 3.52f), 0.30f, 0.22f,
+                 0.08f, 0, 0x2E2A26);
+        g_no_tint++;
+        draw_box(V3(x0 + 4, 2.62f, sd * 3.44f), 0.20f, 0.14f,
+                 0.05f, 0, 0xFFD9A0);
+        g_no_tint--;
+    }
+    // entulho ocasional na passarela
+    if (i % 3 == 1)
+        draw_box(V3(x0 + 5.5f, SEWER_WALK_Y + 0.09f,
+                    (i & 2) ? 2.9f : -2.9f),
+                 0.34f, 0.09f, 0.26f, 0.5f, 0x5A5044);
+}
+// bicas: canos saindo da abobada derramando agua suja no canal
+static void draw_sewer_spouts() {
+    static const float SX[5] = {-40.0f, -21.0f, -2.0f, 17.0f, 36.0f};
+    for (int s = 0; s < 5; s++) {
+        float x = SX[s];
+        if (fabsf(x - cam_pos.x) > 62.0f) continue;
+        float sd = (s & 1) ? -1.0f : 1.0f;
+        // cano inclinado da parede ate a boca sobre o canal
+        for (int k = 0; k < 6; k++) {
+            float t = k / 5.0f;
+            float pz = sd * lerpf(3.35f, 1.45f, t);
+            float py = lerpf(3.25f, 2.55f, t);
+            draw_box(V3(x, py, pz), 0.17f, 0.17f, 0.24f, 0,
+                     shade(0x4A3A30, 0.85f + 0.15f * t));
+        }
+        draw_box(V3(x, 2.48f, sd * 1.38f), 0.21f, 0.14f, 0.21f, 0,
+                 0x33291F); // boca da bica
+        // cortina de agua suja caindo ate o canal
+        quad_world(V3(x - 0.17f, 2.42f, sd * 1.34f),
+                   V3(x + 0.17f, 2.42f, sd * 1.34f),
+                   V3(x + 0.24f, -0.08f, sd * 0.72f),
+                   V3(x - 0.24f, -0.08f, sd * 0.72f),
+                   0x5A6B3F, 150);
+        quad_world(V3(x - 0.07f, 2.42f, sd * 1.30f),
+                   V3(x + 0.07f, 2.42f, sd * 1.30f),
+                   V3(x + 0.10f, -0.08f, sd * 0.70f),
+                   V3(x - 0.10f, -0.08f, sd * 0.70f),
+                   0x8A9A5C, 170);
+        // filetes descendo (animados)
+        for (int k = 0; k < 4; k++) {
+            float ph = g_time * 1.5f + k * 0.27f + s * 0.41f;
+            float fy = 2.35f - (ph - (int)ph) * 2.35f;
+            float fz = sd * lerpf(0.72f, 1.32f, fy / 2.42f);
+            draw_box(V3(x + ((k & 1) ? 0.09f : -0.09f), fy, fz),
+                     0.035f, 0.16f, 0.035f, 0, 0xA8B878, 0, 190);
+        }
+        // respingo/espuma onde cai no canal
+        float pulse = 0.85f + 0.15f * sinf(g_time * 7.0f + s * 2.1f);
+        quad_world(V3(x - 0.55f * pulse, -0.055f, sd * 0.72f - 0.30f),
+                   V3(x + 0.55f * pulse, -0.055f, sd * 0.72f - 0.30f),
+                   V3(x + 0.55f * pulse, -0.055f, sd * 0.72f + 0.30f),
+                   V3(x - 0.55f * pulse, -0.055f, sd * 0.72f + 0.30f),
+                   0xB9C48E, 130);
+        for (int k = 0; k < 5; k++) {
+            float ph = g_time * 2.2f + k * 0.37f + s;
+            float fr = ph - (int)ph;
+            draw_box(V3(x + (k - 2) * 0.16f,
+                        -0.02f + fr * (1.0f - fr) * 0.9f,
+                        sd * 0.72f + ((k & 1) ? 0.14f : -0.14f)),
+                     0.04f, 0.04f, 0.04f, 0, 0xC4D29A, 0, 200);
+        }
+    }
+}
+
 // v3.0 shop interior scene (room-local coords, warm light always).
 // v3.19 subsolo: so o trecho atual e desenhado (cidade some).
 // Metro = trilhos/plataforma/luzes; esgoto = canal de agua/tubos.
 static void draw_tunnel() {
     float sr = g_amb_r, sg = g_amb_g, sb = g_amb_b;
-    g_amb_r = 0.82f; g_amb_g = 0.85f; g_amb_b = 0.92f;
-    render_clear();
     int line = g_interior - 20;
     bool metro = line == 0;
+    if (metro) { g_amb_r = 0.82f; g_amb_g = 0.85f; g_amb_b = 0.92f; }
+    else { g_amb_r = 0.80f; g_amb_g = 0.74f; g_amb_b = 0.63f; }
+    render_clear();
     uint32_t wall = metro ? 0x546E7A : 0x4E5D4A;
     uint32_t floor_c = metro ? 0x37474F : 0x3E4A3A;
     // floor segments near camera only (culling)
     for (int i = 0; i < 14; i++) {
         float x0 = -56.0f + i * 8.0f;
         if (fabsf(x0 + 4.0f - cam_pos.x) > 62.0f) continue;
+        if (!metro) { draw_sewer_segment(x0, i); continue; }
         quad_world(V3(x0, 0, -3.6f), V3(x0 + 8, 0, -3.6f),
                    V3(x0 + 8, 0, 3.6f), V3(x0, 0, 3.6f),
                    (i & 1) ? floor_c : shade(floor_c, 1.12f));
@@ -30336,14 +30557,9 @@ static void draw_tunnel() {
                      0x78909C, 0x90A4AE);
             draw_box(V3(x0 + 4, METRO_PLAT_Y + 0.02f, 0.42f), 4.0f,
                      0.02f, 0.18f, 0, 0xF9A825); // faixa amarela
-        } else { // canal de agua + tubo
-            quad_world(V3(x0, 0.05f, 1.6f), V3(x0 + 8, 0.05f, 1.6f),
-                       V3(x0 + 8, 0.05f, 3.4f), V3(x0, 0.05f, 3.4f),
-                       0x2E5D4A, 200);
-            draw_box(V3(x0 + 4, 3.1f, -3.4f), 4.0f, 0.32f, 0.32f,
-                     0, 0x607D8B);
         }
     }
+    if (!metro) draw_sewer_spouts(); // v1.2.11 bicas
     if (metro) { // v1.2.10 trem passando nos trilhos (ao lado)
         float tcx; int tdir;
         if (metro_train_at(g_time, tcx, tdir)) {
@@ -30378,6 +30594,9 @@ static void draw_tunnel() {
     for (int e = 0; e < 2; e++) {
         float ex = e == 0 ? -53.0f : 53.0f;
         draw_box(V3(ex, 1.8f, 0), 0.4f, 1.8f, 2.2f, 0, 0x263238);
+        if (!metro) // tampa o arco da ponta (sem ceu vazando)
+            draw_box(V3(ex * 1.01f, 2.1f, 0), 0.4f, 2.15f, 3.65f,
+                     0, 0x3E372E);
         if (metro) { // v1.2.10 escada da plataforma subindo p/ saida
             float dir = e == 0 ? -1.0f : 1.0f;
             for (int st = 0; st < 7; st++) {
@@ -30409,7 +30628,7 @@ static void draw_tunnel() {
         if (sp.interior != g_interior) continue;
         float bob = sinf(g_time * 3.0f + i) * 0.15f;
         g_no_tint++;
-        draw_box(V3(sp.x, sp.y + 0.7f + bob, sp.z), 0.32f,
+        draw_box(V3(sp.x, sp.y + (metro ? 0.0f : SEWER_WALK_Y) + 0.7f + bob, sp.z), 0.32f,
                  0.32f, 0.32f, g_time * 1.5f + i, 0xAB47BC);
         g_no_tint--;
     }
@@ -30417,30 +30636,30 @@ static void draw_tunnel() {
         const HiddenSpot &sp = g_excl_spots[i];
         if (sp.interior != g_interior || P.owned[sp.weapon] ||
             g_excl_cd[i] > 0) continue;
-        draw_box(V3(sp.x, sp.y + 0.35f, sp.z), 0.8f, 0.35f,
+        draw_box(V3(sp.x, sp.y + (metro ? 0.0f : SEWER_WALK_Y) + 0.35f, sp.z), 0.8f, 0.35f,
                  0.8f, 0.3f, 0x37474F, 0xFFD54F);
-        draw_weapon_model(sp.x, sp.y + 1.0f, sp.z,
+        draw_weapon_model(sp.x, sp.y + (metro ? 0.0f : SEWER_WALK_Y) + 1.0f, sp.z,
                           g_time * 1.2f, sp.weapon, 1.6f, 0);
-        draw_label_world(sp.x, sp.y + 2.0f, sp.z,
+        draw_label_world(sp.x, sp.y + (metro ? 0.0f : SEWER_WALK_Y) + 2.0f, sp.z,
                          WEAPON_NAMES[sp.weapon], 0xFFD54F, 1);
     }
     // loot crates
     static const float LOOT_X[3] = {-34.0f, 2.0f, 34.0f};
     for (int i = 0; i < 3; i++) {
         if (g_tunnel_loot_t[i] > 0) continue;
-        float ly = metro ? METRO_PLAT_Y : 0.0f;
+        float ly = metro ? METRO_PLAT_Y : SEWER_WALK_Y;
         draw_box(V3(LOOT_X[i], ly + 0.45f, 2.4f), 0.55f, 0.45f,
                  0.55f, 0.3f, 0x8D6E63, 0xA1887F);
         draw_label_world(LOOT_X[i], ly + 1.5f, 2.4f, "$",
                          0xFFD54F, 1);
     }
     // vendor stall (v1.2.10: na plataforma do metro)
-    float vy0 = metro ? METRO_PLAT_Y : 0.0f;
+    float vy0 = metro ? METRO_PLAT_Y : SEWER_WALK_Y;
     float vz0 = metro ? 3.05f : -3.0f;
     draw_box(V3(-8.0f, vy0 + 0.55f, vz0), 1.6f, 0.55f, 0.5f, 0,
              0x6D4C41, 0x8D6E63);
     draw_box(V3(-8.0f, vy0 + 2.3f, vz0), 1.8f, 0.08f, 0.8f, 0,
-             metro ? 0xF9A825 : 0x66BB6A);
+             metro ? 0xF9A825 : 0x4E5D3A);
     draw_label_world(-8.0f, vy0 + 2.9f, metro ? 2.6f : -2.6f,
                      "VENDEDOR RB", 0xFFE082, 1);
     // NPCs + player
@@ -30448,12 +30667,12 @@ static void draw_tunnel() {
         const TunnelNpc &n = g_tunnel_npcs[i];
         if (!n.active) continue;
         draw_shadow_blob(n.x, n.z, 0.7f, 90,
-                         metro ? METRO_PLAT_Y + 0.14f : 0.14f);
+                         (metro ? METRO_PLAT_Y : sewer_ground(n.z)) + 0.14f);
         PersonAnim na = loco_anim(n.kind == 1 ? 3.4f : 1.7f,
                                   n.phase, 700 + i * 31, false);
         if (n.kind == 1) aim_upper(na, 0.05f, false, -1.0f);
         else if (n.kind == 2) na = idle_anim(700 + i * 31, true);
-        draw_person(n.x, metro ? METRO_PLAT_Y : 0.0f, n.z, n.yaw,
+        draw_person(n.x, metro ? METRO_PLAT_Y : sewer_ground(n.z), n.z, n.yaw,
                     n.kind == 1 ? 0xC0392B :
                     n.kind == 2 ? 0xF9A825 : 0x1ABC9C,
                     n.phase, n.kind == 1, false, n.kind == 1,
@@ -30471,7 +30690,7 @@ static void draw_tunnel() {
                     -1.0f, 0, 0, 0, 0, &da);
     }
     draw_shadow_blob(P.x, P.z, 0.8f, 90,
-                     (metro ? metro_ground(P.x, P.z) : 0.0f) + 0.14f);
+                     (metro ? metro_ground(P.x, P.z) : sewer_ground(P.z)) + 0.14f);
     PersonAnim pla = player_anim();
     draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                 P.aiming && g_melee_t <= 0, P.crouch, false, 1001, -1,
@@ -33996,7 +34215,7 @@ static void update_camera(float dt) {
     if (g_interior >= 20) { // v3.19 camera dentro do tunel
         pos.x = clampf(pos.x, -55.0f, 55.0f);
         pos.y = clampf(pos.y, 0.5f, 3.6f);
-        pos.z = clampf(pos.z, -3.4f, 3.4f);
+        pos.z = clampf(pos.z, -2.6f, 2.6f); // v1.2.11 arco do esgoto
     } else if (g_interior == 8) { // banco: 3 andares
         // v0.4.1: o clamp antigo de loja (y<=4.0) prendia a
         // camera no terreo enquanto o jogador subia as escadas.
@@ -40052,6 +40271,16 @@ int main(int, char **) {
                             double ms_tunnel = measure("subsolo");
                             draw_hud(false, 0);
                             dump_bmp("host-v319-subsolo.bmp");
+                            // v1.2.11 foto do esgoto novo
+                            tunnel_enter(1, 0);
+                            P.x = -5; P.z = -2.0f;
+                            P.y = SEWER_WALK_Y;
+                            P.yaw = 1.5707963f; g_cam_yaw = P.yaw;
+                            g_cam_pitch = 0.22f;
+                            update_camera(0);
+                            draw_scene();
+                            draw_hud(false, 0);
+                            dump_bmp("host-v1211-esgoto.bmp");
                             g_interior = 0;
                             // ilha da vila
                             clear17();
@@ -41567,7 +41796,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.10") == 0;
+                                    strcmp(VERSION, "V1.2.11") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -42188,7 +42417,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -42294,7 +42523,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -42392,7 +42621,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -42711,7 +42940,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -43079,7 +43308,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -43354,7 +43583,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -43511,7 +43740,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -43709,7 +43938,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43923,8 +44152,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.10") &&
-                                    strcmp(VERSION, "V1.2.10") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.11") &&
+                                    strcmp(VERSION, "V1.2.11") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -44698,8 +44927,8 @@ int main(int, char **) {
                                         bool draw_ok =
                                             g_person_tris > 100;
                                         bool name119_ok =
-                                            strstr(CHANGELOG[0], "V1.2.10") &&
-                                            strcmp(VERSION, "V1.2.10") == 0 &&
+                                            strstr(CHANGELOG[0], "V1.2.11") &&
+                                            strcmp(VERSION, "V1.2.11") == 0 &&
                                             LAN_PROTO_VERSION == 7;
                                         bool v119_ok = clips_ok &&
                                             bounds_ok && loco_ok &&
@@ -45068,7 +45297,7 @@ int main(int, char **) {
                                             bool v121_ok = side_ok &&
                                                 front_ok && top_ok &&
                                                 obb_ok && prop_ok &&
-                                                strcmp(VERSION, "V1.2.10") == 0;
+                                                strcmp(VERSION, "V1.2.11") == 0;
                                             printf("HOSTCHECK v121 "
                                                    "colisao lado=%d "
                                                    "frente=%d teto=%d "
@@ -45212,9 +45441,9 @@ int main(int, char **) {
                                             bool v123_ok = zip_ok &&
                                                 inst_ok && bak_ok &&
                                                 fail_ok &&
-                                                strcmp(VERSION, "V1.2.10") == 0 &&
+                                                strcmp(VERSION, "V1.2.11") == 0 &&
                                                 strcmp(UPD_CURRENT,
-                                                       "1.2.10") == 0;
+                                                       "1.2.11") == 0;
                                             // foto costas/lado sem a
                                             // placa (gola levantada)
                                             clear17();
@@ -45376,10 +45605,10 @@ int main(int, char **) {
                                                             r124, "1.2.6");
                                                     bool unica =
                                                         strcmp(VERSION,
-                                                               "V1.2.10") ==
+                                                               "V1.2.11") ==
                                                             0 &&
                                                         strcmp(UPD_CURRENT,
-                                                               "1.2.10") ==
+                                                               "1.2.11") ==
                                                             0 &&
                                                         upd_is_newer_than(
                                                             r126, "1.2.6") ==
@@ -45559,6 +45788,49 @@ int main(int, char **) {
                                                                : "FAIL");
                                                     if (!v1210_ok)
                                                         return 1210;
+                                                }
+                                                // v1.2.11 esgoto:
+                                                // passarela alta,
+                                                // canal baixo no
+                                                // meio, arco sobe
+                                                // p/ o centro
+                                                {
+                                                    bool geo_ok =
+                                                        sewer_ground(
+                                                            2.0f) >
+                                                            sewer_ground(
+                                                                0.0f) &&
+                                                        sewer_ground(
+                                                            -2.0f) ==
+                                                            sewer_ground(
+                                                                2.0f) &&
+                                                        SEWER_ARCH_Y[6] >
+                                                            SEWER_ARCH_Y[1] &&
+                                                        SEWER_ARCH_Z[0] ==
+                                                            -SEWER_ARCH_Z[12];
+                                                    UpdRelease r1211{};
+                                                    upd_parse_version(
+                                                        "v1.2.11",
+                                                        r1211.version);
+                                                    bool v1211_ok =
+                                                        geo_ok &&
+                                                        upd_is_newer_than(
+                                                            r1211,
+                                                            "1.2.10") &&
+                                                        !upd_is_newer_than(
+                                                            r1211,
+                                                            "1.2.11");
+                                                    printf("HOSTCHECK "
+                                                           "v1211 esgoto=%d "
+                                                           "canal=%d %s\n",
+                                                           geo_ok,
+                                                           sewer_ground(0.0f) <
+                                                               sewer_ground(2.0f),
+                                                           v1211_ok
+                                                               ? "OK"
+                                                               : "FAIL");
+                                                    if (!v1211_ok)
+                                                        return 1211;
                                                 }
                                             }
                                         }

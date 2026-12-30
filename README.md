@@ -9,7 +9,21 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.10** (30/12/2026) — metro de verdade:
+> **Estado:** **v1.2.11** (30/12/2026) — esgoto novo, no
+> estilo da foto de referencia do Arthur: tunel arqueado de
+> pedra escura, canal de agua suja no meio (correndo, com
+> filetes), passarelas dos dois lados mais altas, cano grande
+> correndo na parede direita (com suportes e flanges), cano
+> menor na esquerda e bicas saindo da abobada derramando agua
+> suja de cima no canal, com cortina, filetes animados,
+> respingo e espuma. Sem a faixa azul do tubo antigo.
+> Jogador/NPCs/vendor/loot pisam na passarela; da p/ descer
+> no canal e pular de volta. Pacote
+> `free-city-v1.2.11-xbox.zip` + `FreeCity-1.2.11.apk`
+> (versionCode 1211). Rollback: v1.2.10. Auto-update ainda
+> NAO provado de ponta a ponta (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.10** (30/12/2026) — metro de verdade:
 > trem de 4 vagoes passando nos trilhos a cada ~42 s, ao
 > lado da plataforma; plataforma alta (pedestres) e trilhos
 > mais baixos; escada das pontas virada, subindo da
