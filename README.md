@@ -9,7 +9,19 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-"> **Estado:** **v1.2.2** (30/12/2026) — layout touch do APK
+"> **Estado:** **v1.2.3** (30/12/2026) — auto-update corrigido
+> (Arthur testou no Xbox: baixou a v1.2.2 do GitHub, 75%
+> 5.2/7.0 MB, mas "NAO DEU P/ INSTALAR"). Causa: rename() do
+> runtime xexkit era stub ENOSYS, a troca do default.xex sempre
+> falhava. Agora rename real (NtSetInformationFile), instalacao
+> com conferencia do arquivo novo, backup, fallbacks e tela
+> dizendo a etapa da falha; UPD_CURRENT estava preso em 1.1.5.
+> Hostcheck v123 instala o zip real da release v1.2.2.
+> Pacote `free-city-v1.2.3-xbox.zip` + `FreeCity-1.2.3.apk`
+> (versionCode 1203). Rollback: v1.2.2. Auto-update ainda NAO
+> provado de ponta a ponta no console.
+>
+> Antes, **v1.2.2** (30/12/2026) — layout touch do APK
 > estilo GTA Android (pedido do Arthur, so APK; Xbox sem
 > mudanca de gameplay): dirigindo, ACELERAR/FREIO grandes a
 > direita, FREIO MAO (DERRA na moto) acima do acelerador,

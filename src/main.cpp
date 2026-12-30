@@ -119,6 +119,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #ifdef HOST_TEST
@@ -5749,7 +5750,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.2";
+static const char *VERSION = "V1.2.3";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -21497,7 +21498,7 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
     if (detail) {
         // v1.1.5 jaqueta aberta sobre camiseta (foto): duas
         // lapelas da cor da camisa + faixa central clara da
-        // camiseta + gola levantada atras do pescoco. Policia/
+        // camiseta. Policia/
         // rival/aliado mantem o colete/distintivo de cima.
         uint32_t tee = kind == PED_POLICE || kind == PED_CORRUPT
                            ? 0xECEFF1
@@ -21512,10 +21513,8 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                   P3d(sd * cw * 0.88f, y1 + 0.02f, 0.100f),
                   P3d(sd * 0.065f, y1 + 0.02f, 0.116f),
                   shade(shirt, 0.82f));
-        facet(P3d(-0.11f, y3 + 0.10f, -0.085f), // gola levantada
-              P3d(0.11f, y3 + 0.10f, -0.085f),
-              P3d(0.13f, y3 - 0.04f, -0.115f),
-              P3d(-0.13f, y3 - 0.04f, -0.115f), shade(shirt, 0.78f));
+        // v1.2.3: gola levantada removida (Arthur: placa atras
+        // da cabeca do player)
         // bolsos do jeans (frente)
         for (int sd = -1; sd <= 1; sd += 2)
             facet(P3d(sd * 0.05f, y0 + 0.10f, 0.112f),
@@ -27591,48 +27590,106 @@ static bool upd_start_worker() {
     g_upd_thread_started = true;
     return true;
 }
-// Instalacao na thread principal: backup + troca atomica o bastante.
-// Qualquer falha deixa o default.xex atual intacto.
-static bool upd_install_xex() {
-    const char *xex = "game:/default.xex";
-    const char *bak = "game:/default.xex.bak";
-    const char *tmp = "game:/default.xex.novo";
-    FILE *f = fopen(tmp, "wb");
+// Instalacao na thread principal: backup + troca. Qualquer falha
+// deixa o default.xex atual intacto e diz a etapa na tela (v1.2.3:
+// no console o download funcionou e a instalacao falhou generica;
+// a causa era rename() stub ENOSYS no runtime, agora corrigido;
+// mesmo assim ficam fallbacks e o motivo especifico).
+static char g_upd_install_err[160] = "";
+static void upd_install_fail(const char *stage) {
+    snprintf(g_upd_install_err, sizeof(g_upd_install_err),
+             "%s (erro %d)", stage, errno);
+}
+static bool upd_write_file(const char *path, const uint8_t *data,
+                           int len) {
+    FILE *f = fopen(path, "wb");
     if (!f) return false;
-    bool ok = fwrite(g_upd_xex, 1, (size_t)g_upd_xex_len, f) ==
-              (size_t)g_upd_xex_len;
+    bool ok = fwrite(data, 1, (size_t)len, f) == (size_t)len;
     if (fclose(f) != 0) ok = false;
-    if (!ok) { remove(tmp); return false; }
-    // backup do atual (copia; se falhar, nao troca)
-    FILE *in = fopen(xex, "rb");
-    FILE *out = in ? fopen(bak, "wb") : nullptr;
+    return ok;
+}
+// Confere tamanho e conteudo do arquivo gravado contra a memoria.
+static bool upd_verify_file(const char *path, const uint8_t *data,
+                            int len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    static uint8_t chunk[32768];
+    int off = 0; size_t n; bool ok = true;
+    while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) {
+        if (off + (int)n > len ||
+            memcmp(chunk, data + off, n) != 0) { ok = false; break; }
+        off += (int)n;
+    }
+    fclose(f);
+    return ok && off == len;
+}
+static bool upd_copy_file(const char *from, const char *to) {
+    FILE *in = fopen(from, "rb");
+    FILE *out = in ? fopen(to, "wb") : nullptr;
     if (!in || !out) {
         if (in) fclose(in);
         if (out) fclose(out);
-        remove(tmp);
         return false;
     }
     static uint8_t chunk[32768];
-    size_t n;
-    ok = true;
+    size_t n; bool ok = true;
     while ((n = fread(chunk, 1, sizeof(chunk), in)) > 0)
         if (fwrite(chunk, 1, n, out) != n) { ok = false; break; }
     fclose(in);
     if (fclose(out) != 0) ok = false;
-    if (!ok) { remove(tmp); return false; }
-    if (rename(tmp, xex) == 0) return true;
-    // alguns FS nao renomeiam por cima: move atual p/ .velho, novo
-    // p/ lugar, e so entao apaga o velho; se falhar, restaura.
-    const char *old = "game:/default.xex.velho";
-    remove(old);
-    if (rename(xex, old) != 0) { remove(tmp); return false; }
-    if (rename(tmp, xex) != 0) {
-        rename(old, xex);
-        remove(tmp);
-        return false;
+    return ok;
+}
+static bool upd_install_xex_at(const char *xex, const char *bak,
+                               const char *tmp, const char *old) {
+    g_upd_install_err[0] = 0;
+    if (!upd_write_file(tmp, g_upd_xex, g_upd_xex_len)) {
+        upd_install_fail("GRAVAR NOVO"); remove(tmp); return false;
     }
+    if (!upd_verify_file(tmp, g_upd_xex, g_upd_xex_len)) {
+        upd_install_fail("CONFERIR NOVO"); remove(tmp); return false;
+    }
+    // backup do atual (copia; se falhar, nao troca)
+    if (!upd_copy_file(xex, bak)) {
+        upd_install_fail("BACKUP ATUAL"); remove(tmp); return false;
+    }
+    // troca principal: rename por cima (ReplaceIfExists)
+    if (rename(tmp, xex) == 0 &&
+        upd_verify_file(xex, g_upd_xex, g_upd_xex_len))
+        return true;
+    int rename_errno = errno;
+    // fallback 1: move atual p/ .velho, novo p/ lugar, restaura se
+    // o segundo rename falhar
     remove(old);
-    return true;
+    if (rename(xex, old) == 0) {
+        if (rename(tmp, xex) == 0 &&
+            upd_verify_file(xex, g_upd_xex, g_upd_xex_len)) {
+            remove(old);
+            return true;
+        }
+        rename(old, xex);
+    }
+    // fallback 2: copia por cima do atual (imagem ja esta na
+    // memoria); se falhar no meio, restaura do backup conferido
+    if (upd_write_file(xex, g_upd_xex, g_upd_xex_len) &&
+        upd_verify_file(xex, g_upd_xex, g_upd_xex_len)) {
+        remove(tmp);
+        return true;
+    }
+    if (upd_copy_file(bak, xex)) {
+        snprintf(g_upd_install_err, sizeof(g_upd_install_err),
+                 "TROCAR XEX (rename erro %d)", rename_errno);
+    } else {
+        snprintf(g_upd_install_err, sizeof(g_upd_install_err),
+                 "TROCAR E RESTAURAR (rename erro %d)", rename_errno);
+    }
+    remove(tmp);
+    return false;
+}
+static bool upd_install_xex() {
+    return upd_install_xex_at("game:/default.xex",
+                              "game:/default.xex.bak",
+                              "game:/default.xex.novo",
+                              "game:/default.xex.velho");
 }
 #endif // !ANDROID
 
@@ -27788,6 +27845,10 @@ static bool upd_frame(const Input &in, float dt) {
         snprintf(g_upd_msg, sizeof(g_upd_msg), "%s",
                  ok ? "ATUALIZADO! FECHE E ABRA O JOGO DE NOVO"
                     : "NAO DEU P/ INSTALAR: JOGO ATUAL INTACTO");
+        if (!ok && g_upd_install_err[0])
+            snprintf(g_upd_msg, sizeof(g_upd_msg),
+                     "NAO INSTALOU: %s. JOGO ATUAL INTACTO",
+                     g_upd_install_err);
     }
 #endif
     if (!g_upd_auto_done && g_lan_mode == LUI_MENU &&
@@ -28084,7 +28145,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.2).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.3).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -28161,7 +28222,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.2) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.3) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -28189,6 +28250,21 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.3 - AUTO-UPDATE",
+    "  O jogo ja baixava a",
+    "  versao nova do GitHub,",
+    "  mas nao conseguia trocar",
+    "  o arquivo no Xbox.",
+    "  Corrigido: agora baixa,",
+    "  instala com backup e e",
+    "  so fechar e abrir de",
+    "  novo. Se algo falhar, a",
+    "  tela diz a etapa exata e",
+    "  o jogo atual fica",
+    "  intacto. E a placa",
+    "  atras da cabeca do",
+    "  personagem saiu.",
+    "",
     "V1.2.2 - LAYOUT APK",
     "  So no celular: layout",
     "  estilo GTA Android.",
@@ -28458,7 +28534,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.2) jogam",
+    "  celular (APK 1.2.3) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -29505,7 +29581,7 @@ static void draw_pause_menu() {
         if (i == g_pause_sel)
             rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
                    title_h + 4, 0x37474F, 255);
-        char buf[48];
+        char buf[96];
         snprintf(buf, sizeof(buf), "%s %.70s", i == g_pause_sel ? ">" : " ",
                  PAUSE_OPTS[i]);
         draw_text_shadow_f(bx + pad_x, cy, buf,
@@ -34291,7 +34367,7 @@ int main(int, char **) {
             g_heat = 3.0f; P.hp = 72; P.armor = 40; P.money = 1234;
             P.weapon = W_SMG; P.ammo[W_SMG] = 87; P.vehicle = -1; P.aiming = false;
             set_msg("VOCE FOI PRESO! PERDEU ARMAS E METADE DO DINHEIRO.");
-            for (int t = 0; t < TIER_N; t++) {
+            for (int t = 0; t < TIER_1920; t++) { // 1080p so APK
                 set_tier(t);
                 update_camera(0);
                 draw_scene();
@@ -41145,7 +41221,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.1") == 0;
+                                    strcmp(VERSION, "V1.2.3") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -41541,7 +41617,7 @@ int main(int, char **) {
                                         g_peds[i].active = false;
                                     P.x = ix + 2.6f; P.z = iz; P.y = ih;
                                     P.vy = 0; P.hp = 100;
-                                    g_cam_yaw = -1.5707963f;
+                                    g_cam_yaw = 1.5707963f;
                                     g_cover_on = false;
                                     g_lb_hold_t = 0;
                                     g_lb_wheel_done = false;
@@ -41766,7 +41842,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -41872,7 +41948,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -41970,7 +42046,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -42289,7 +42365,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -42657,7 +42733,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -42932,7 +43008,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -43089,7 +43165,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -43287,7 +43363,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43501,8 +43577,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.1") &&
-                                    strcmp(VERSION, "V1.2.1") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.3") &&
+                                    strcmp(VERSION, "V1.2.3") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -44277,9 +44353,9 @@ int main(int, char **) {
                                             g_person_tris > 100;
                                         bool name119_ok =
                                             strstr(CHANGELOG[0],
-                                                   "V1.2.1") &&
+                                                   "V1.2.3") &&
                                             strcmp(VERSION,
-                                                   "V1.2.1") == 0 &&
+                                                   "V1.2.3") == 0 &&
                                             LAN_PROTO_VERSION == 7;
                                         bool v119_ok = clips_ok &&
                                             bounds_ok && loco_ok &&
@@ -44649,7 +44725,7 @@ int main(int, char **) {
                                                 front_ok && top_ok &&
                                                 obb_ok && prop_ok &&
                                                 strcmp(VERSION,
-                                                       "V1.2.1") == 0;
+                                                       "V1.2.3") == 0;
                                             printf("HOSTCHECK v121 "
                                                    "colisao lado=%d "
                                                    "frente=%d teto=%d "
@@ -44695,6 +44771,145 @@ int main(int, char **) {
                                             draw_scene();
                                             dump_bmp(
                                                 "host-v121-colisao.bmp");
+                                        }
+                                        // v1.2.3 auto-update: zip
+                                        // real da release -> extrai
+                                        // -> instala (troca + backup)
+                                        // -> reabre (XEX2/tamanho);
+                                        // falha mantem atual intacto
+                                        {
+                                            const char *zpath =
+                                                getenv("CL_UPD_ZIP");
+                                            bool zip_ok = false,
+                                                 inst_ok = false,
+                                                 bak_ok = false,
+                                                 fail_ok = false;
+                                            int xlen = 0;
+                                            if (zpath) {
+                                                FILE *zf = fopen(zpath,
+                                                                 "rb");
+                                                if (zf) {
+                                                    int zn = (int)fread(
+                                                        g_upd_zip, 1,
+                                                        UPD_ZIP_CAP, zf);
+                                                    fclose(zf);
+                                                    xlen =
+                                                        upd_extract_xex(
+                                                            g_upd_zip,
+                                                            zn);
+                                                    zip_ok = xlen >
+                                                        1024 &&
+                                                        memcmp(g_upd_xex,
+                                                               "XEX2",
+                                                               4) == 0;
+                                                }
+                                            }
+                                            if (zip_ok) {
+                                                g_upd_xex_len = xlen;
+                                                const char *dir =
+                                                    "/tmp/cl-upd-test";
+                                                char cmd[256];
+                                                snprintf(cmd,
+                                                    sizeof(cmd),
+                                                    "rm -rf %s && "
+                                                    "mkdir -p %s",
+                                                    dir, dir);
+                                                int sysrc =
+                                                    system(cmd);
+                                                (void)sysrc;
+                                                char xp[300], bp[300],
+                                                     tp[300], op[300];
+                                                snprintf(xp, sizeof(xp),
+                                                    "%s/default.xex",
+                                                    dir);
+                                                snprintf(bp, sizeof(bp),
+                                                    "%s/default.xex.bak",
+                                                    dir);
+                                                snprintf(tp, sizeof(tp),
+                                                    "%s/default.xex.novo",
+                                                    dir);
+                                                snprintf(op, sizeof(op),
+                                                    "%s/default.xex.velho",
+                                                    dir);
+                                                static const uint8_t
+                                                    oldx[] =
+                                                    "XEX2-ANTIGO-123456";
+                                                upd_write_file(
+                                                    xp, oldx,
+                                                    (int)sizeof(oldx) -
+                                                        1);
+                                                inst_ok =
+                                                    upd_install_xex_at(
+                                                        xp, bp, tp, op) &&
+                                                    upd_verify_file(
+                                                        xp, g_upd_xex,
+                                                        xlen);
+                                                bak_ok = upd_verify_file(
+                                                    bp, oldx,
+                                                    (int)sizeof(oldx) -
+                                                        1);
+                                                // falha: pasta que nao
+                                                // existe -> etapa dita
+                                                // e atual intacto
+                                                bool bad =
+                                                    upd_install_xex_at(
+                                                        xp,
+                                                        "/tmp/cl-upd-"
+                                                        "nada/bak",
+                                                        "/tmp/cl-upd-"
+                                                        "nada/novo",
+                                                        "/tmp/cl-upd-"
+                                                        "nada/velho");
+                                                fail_ok = !bad &&
+                                                    g_upd_install_err[0] &&
+                                                    upd_verify_file(
+                                                        xp, g_upd_xex,
+                                                        xlen);
+                                            }
+                                            bool v123_ok = zip_ok &&
+                                                inst_ok && bak_ok &&
+                                                fail_ok &&
+                                                strcmp(VERSION,
+                                                       "V1.2.3") == 0 &&
+                                                strcmp(UPD_CURRENT,
+                                                       "1.2.3") == 0;
+                                            // foto costas/lado sem a
+                                            // placa (gola levantada)
+                                            clear17();
+                                            spawn_initial_world();
+                                            P.x = 0; P.y = 0; P.z = 48;
+                                            P.yaw = 1.5707963f;
+                                            P.vehicle = -1;
+                                            P.heli = -1;
+                                            P.aiming = false;
+                                            P.holstered = true;
+                                            g_cam_sel = 0;
+                                            g_cam_yaw = 1.5707963f;
+                                            g_cam_pitch = 0.14f;
+                                            g_clock_h = 10.0f;
+                                            daynight_apply();
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v123-costas.bmp");
+                                            g_cam_yaw = 0;
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v123-lado.bmp");
+                                            printf("HOSTCHECK v123 "
+                                                   "update zip=%d "
+                                                   "xex=%d instala=%d "
+                                                   "backup=%d "
+                                                   "falha_intacto=%d "
+                                                   "etapa=%s %s\n",
+                                                   zip_ok, xlen,
+                                                   inst_ok, bak_ok,
+                                                   fail_ok,
+                                                   g_upd_install_err,
+                                                   v123_ok ? "OK"
+                                                           : "FAIL");
+                                            if (!v123_ok) return 123;
                                         }
                                     }
 

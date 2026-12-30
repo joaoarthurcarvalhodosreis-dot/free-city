@@ -29,7 +29,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -DHOST_TEST -Ihost/stubs \
     host/lan-menu-test.cpp src/lan_net.cpp src/upd_xbox.cpp \
     /tmp/cidade-livre-cobj/*.o host/stubs.cpp \
     -o /tmp/cidade-livre-lan-menu -lm -lpthread
-cd /tmp && rm -f host-save.txt host-config.txt && /tmp/cidade-livre-host
+cd /tmp && rm -f host-save.txt host-config.txt && CL_UPD_ZIP="${CL_UPD_ZIP:-$HOME/workspace/your_files/cidade-livre-xbox360/free-city-v1.2.2-xbox.zip}" /tmp/cidade-livre-host
 /tmp/cidade-livre-blit
 /tmp/cidade-livre-lan-test
 /tmp/cidade-livre-lan-menu
