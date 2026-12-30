@@ -14,7 +14,7 @@
 #define UPD_REPO_API \
     "https://api.github.com/repos/joaoarthurcarvalhodosreis-dot/" \
     "free-city/releases/latest"
-#define UPD_CURRENT "1.2.5"
+#define UPD_CURRENT "1.2.6"
 
 struct UpdVersion { int major, minor, patch; };
 
@@ -196,11 +196,17 @@ static inline const UpdAsset *upd_pick_asset(const UpdRelease &rel,
     return fallback;
 }
 
-// true se a release e mais nova que a versao atual embutida.
-static inline bool upd_is_newer(const UpdRelease &rel) {
+// true se a release e mais nova que a versao instalada dada.
+// v1.2.6: comparacao explicita instalada x release, testavel no
+// host (1.1.9 -> 1.2.5 oferece; igual/menor nao oferece).
+static inline bool upd_is_newer_than(const UpdRelease &rel,
+                                     const char *installed) {
     UpdVersion cur;
-    if (!upd_parse_version(UPD_CURRENT, cur)) return false;
+    if (!upd_parse_version(installed, cur)) return false;
     return upd_version_cmp(rel.version, cur) > 0;
+}
+static inline bool upd_is_newer(const UpdRelease &rel) {
+    return upd_is_newer_than(rel, UPD_CURRENT);
 }
 
 #endif // UPDATE_H

@@ -9,7 +9,19 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.5** (30/12/2026) — pedidos do Arthur:
+> **Estado:** **v1.2.6** (30/12/2026) — versao unica:
+> o numero no canto estava fixo em v1.1.9 desde aquela
+> versao e confundia com a tela de atualizacao (foto do
+> Arthur: canto v1.1.9, atualizador dizendo v1.2.5, que
+> era a instalada de verdade). Agora canto, VERSION e
+> UPD_CURRENT saem da mesma fonte, e a comparacao
+> instalada x release e testada no host
+> (1.1.9 -> 1.2.5 oferece; igual/menor nao).
+> Pacote `free-city-v1.2.6-xbox.zip` + `FreeCity-1.2.6.apk`
+> (versionCode 1206). Rollback: v1.2.5. Auto-update ainda
+> NAO provado de ponta a ponta (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.5** (30/12/2026) — pedidos do Arthur:
 > SALVAR JOGO no pause; fisica de capotamento (aceleracao
 > lateral alem do limite por centro de massa + impulso de
 > batida lateral; de teto, parado desvira devagar); motos
