@@ -20,18 +20,13 @@
 // On destroy, BACK+START is synthesized so the engine's own exit path
 // (hold Back+Start) ends main() cleanly.
 //
-// Touch layout (landscape, u = min(width,height)):
-//   bottom-left : dynamic-origin virtual joystick -> lx/ly
-//   right drag  : camera -> rx/ry (velocity, decays)
-//   bottom-right: ATIRAR/ACELERAR (RT), MIRAR/FREIO (LT),
-//                 PULAR/NITRO/FOGUETE (B), ENTRAR/SAIR (Y),
-//                 CORRER/FREIO/DERRA (A), ARMAS roda (LB segurar +
-//                 arrastar p/ escolher), ABAIXAR/BUZINA (clique esq),
-//                 GUARDAR/SACAR (v3.4 holster, queued tap channel)
-//   top-right   : PAUSA (Start), MAPA (Back tap=map, hold=FPS)
-//   top-left    : menu cluster ^ (D-pad up), v (down), OK (A), VOLTAR (B)
-//   IP entry    : numeric keypad (engine sets cl_touch_keypad) replaces
-//                 the action cluster; keys queue for cl_touch_key_pop()
+// Touch layout v1.2.2 (estilo GTA Android, so APK):
+//   esquerda : analogico virtual (ou setas, opcao no menu)
+//   dirigindo: ACELERAR/FREIO grandes a direita, FREIO MAO acima
+//              do acelerador, ENTRAR/SAIR a direita, buzina/nitro
+//   a pe     : ATIRAR/MIRAR/PULAR/CORRER/ENTRAR/ARMAS contextuais
+//   minimapa : botao CEL (celular) logo abaixo, discreto
+//   camera   : arrastar a direita (a pe tambem analogico direito)
 // A physical gamepad/keyboard is merged into port 0 as a bonus.
 
 #include <android/native_activity.h>
@@ -102,19 +97,29 @@ struct Btn {
     int cr, cg, cb;  // v1.0 Xbox colours (ABXY)
     float wide;      // ellipse x-radius factor (triggers/shoulders)
 };
-static const int MAX_BTNS = 22;
+static const int MAX_BTNS = 26;
 static Btn g_btns[MAX_BTNS];
 static int g_nbtns = 0;
 static int g_layout_w = 0, g_layout_h = 0;
 static float g_rstick_cx = 0, g_rstick_cy = 0, g_rstick_r = 0; // v1.0
+extern "C" int cl_touch_mode;    // engine: 0 pe 1 veiculo 2 heli 3 moto
+extern "C" int cl_touch_buttons; // engine: 0 analogico 1 setas
+static int g_layout_mode = -1, g_layout_btns = -1;
 
 // Recompute button geometry for a surface size. Caller holds g_input_m.
+// v1.2.2: layout estilo GTA Android, muda com o estado (a pe /
+// dirigindo) e com a opcao analogico x setas das OPCOES.
 static void layout_locked(int w, int h) {
     if (w <= 0 || h <= 0) return;
-    if (w == g_layout_w && h == g_layout_h && g_nbtns > 0) return;
+    if (w == g_layout_w && h == g_layout_h && g_nbtns > 0 &&
+        g_layout_mode == cl_touch_mode &&
+        g_layout_btns == cl_touch_buttons) return;
     g_layout_w = w; g_layout_h = h;
+    g_layout_mode = cl_touch_mode;
+    g_layout_btns = cl_touch_buttons;
     float u = (float)(w < h ? w : h);
     float W = (float)w, H = (float)h;
+    bool driving = cl_touch_mode != 0;
     int n = 0;
     auto add = [&](const char *label, float cx, float cy, float r,
                    uint16_t bits, int trigger, int action = 0,
@@ -124,40 +129,78 @@ static void layout_locked(int w, int h) {
             g_btns[n++] = Btn{label, cx, cy, r, bits, trigger, action,
                               cr, cg, cb, wide};
     };
-    // v1.0: layout estilo controle Xbox 360. Mesmos bits do controle
-    // fisico, entao o jogo nao distingue touch de gamepad:
-    // A correr/freio-mao, B pular/nitro, X pular/planador,
-    // Y entrar/sair, LB cobertura + segurar roda de armas
-    // (LB+RT/LT = assistencia, igual ao Xbox), RB usar/objetivo,
-    // LT mirar/freio, RT atirar/acelerar, D-pad celular/cancelar,
-    // Back mapa, Start pausa, L3 abaixar/buzina.
-    // gatilhos e ombros
-    add("LT", 0.135f * u, 0.075f * u, 0.052f * u, 0, 1, 0, 30, 30, 40, 1.9f);
-    add("LB", 0.135f * u, 0.195f * u, 0.052f * u, XEX_PAD_LB, 0, 0, 30, 30, 40, 1.9f);
-    add("RT", W - 0.135f * u, 0.075f * u, 0.052f * u, 0, 2, 0, 30, 30, 40, 1.9f);
-    add("RB", W - 0.135f * u, 0.195f * u, 0.052f * u, XEX_PAD_RB, 0, 0, 30, 30, 40, 1.9f);
-    // Back / Start pequenos no topo central
-    add("BACK",  W * 0.5f - 0.115f * u, 0.070f * u, 0.040f * u, XEX_PAD_BACK, 0, 0, 30, 30, 40, 1.5f);
-    add("START", W * 0.5f + 0.115f * u, 0.070f * u, 0.040f * u, XEX_PAD_START, 0, 0, 30, 30, 40, 1.5f);
-    // ABXY em losango, cores do Xbox
-    float ax = W - 0.205f * u, ay = H - 0.430f * u, ao = 0.108f * u;
-    add("Y", ax, ay - ao, 0.058f * u, XEX_PAD_Y, 0, 0, 240, 190, 20);
-    add("B", ax + ao, ay, 0.058f * u, XEX_PAD_B, 0, 0, 215, 45, 45);
-    add("A", ax, ay + ao, 0.058f * u, XEX_PAD_A, 0, 0, 55, 175, 60);
-    add("X", ax - ao, ay, 0.058f * u, XEX_PAD_X, 0, 0, 45, 110, 220);
-    // D-pad a esquerda, abaixo do analogico esquerdo
-    float dx = 0.435f * u, dy = H - 0.165f * u, doff = 0.078f * u;
-    add("^", dx, dy - doff, 0.044f * u, XEX_PAD_UP, 0);
-    add("v", dx, dy + doff, 0.044f * u, XEX_PAD_DOWN, 0);
-    add("<", dx - doff, dy, 0.044f * u, XEX_PAD_LEFT, 0);
-    add(">", dx + doff, dy, 0.044f * u, XEX_PAD_RIGHT, 0);
-    // clique do analogico esquerdo + guardar/sacar arma, discretos
-    add("L3", 0.170f * u, H - 0.470f * u, 0.042f * u, XEX_PAD_LTHUMB, 0);
-    add("GUARDAR", W * 0.5f, H - 0.075f * u, 0.042f * u, 0, 0, 1, 30, 30, 40, 1.9f);
-    // analogico direito virtual (camera/mira e escolha nas rodas)
-    g_rstick_cx = W - 0.420f * u;
-    g_rstick_cy = H - 0.205f * u;
-    g_rstick_r = 0.115f * u;
+    // topo: pausa/mapa discretos + D-pad pequeno p/ menus
+    add("II", W * 0.5f + 0.30f * u, 0.065f * u, 0.038f * u,
+        XEX_PAD_START, 0, 0, 30, 30, 40, 1.3f);
+    add("MAPA", W * 0.5f + 0.13f * u, 0.065f * u, 0.038f * u,
+        XEX_PAD_BACK, 0, 0, 30, 30, 40, 1.5f);
+    float mx = 0.075f * u, my = 0.075f * u, mo = 0.062f * u;
+    add("^", mx + mo, my, 0.034f * u, XEX_PAD_UP, 0);
+    add("v", mx + mo, my + 2 * mo, 0.034f * u, XEX_PAD_DOWN, 0);
+    add("<", mx, my + mo, 0.034f * u, XEX_PAD_LEFT, 0);
+    add(">", mx + 2 * mo, my + mo, 0.034f * u, XEX_PAD_RIGHT, 0);
+    // botao miniatura do celular logo abaixo do minimapa
+    // (minimapa ocupa o canto superior direito, ~0.26u de lado)
+    add("CEL", W - 0.335f * u, 0.300f * u, 0.040f * u,
+        XEX_PAD_UP, 0, 2, 25, 60, 45, 0.78f);
+    // esquerda: setas (opcao) em vez do analogico
+    if (cl_touch_buttons) {
+        if (driving) {
+            add("<", 0.115f * u, H - 0.170f * u, 0.085f * u, 0, 0, 10);
+            add(">", 0.325f * u, H - 0.170f * u, 0.085f * u, 0, 0, 11);
+        } else {
+            float ax = 0.205f * u, ay = H - 0.205f * u, ao = 0.105f * u;
+            add("^", ax, ay - ao, 0.058f * u, 0, 0, 12);
+            add("v", ax, ay + ao, 0.058f * u, 0, 0, 13);
+            add("<", ax - ao, ay, 0.058f * u, 0, 0, 10);
+            add(">", ax + ao, ay, 0.058f * u, 0, 0, 11);
+        }
+    }
+    if (driving) {
+        // GTA Android: pedais grandes a direita
+        add("ACELERAR", W - 0.115f * u, H - 0.150f * u, 0.095f * u,
+            0, 2, 0, 35, 120, 55, 0.82f);
+        add("FREIO", W - 0.330f * u, H - 0.135f * u, 0.082f * u,
+            0, 1, 0, 150, 45, 45, 0.82f);
+        // freio de mao acima do acelerador (A; na moto derrapa)
+        add(cl_touch_mode == 3 ? "DERRA" : "FREIO MAO",
+            W - 0.115f * u, H - 0.365f * u, 0.062f * u,
+            XEX_PAD_A, 0, 0, 55, 175, 60, 1.15f);
+        // entrar/sair a direita, acima do freio
+        add("SAIR", W - 0.330f * u, H - 0.330f * u, 0.058f * u,
+            XEX_PAD_Y, 0, 0, 240, 190, 20, 1.15f);
+        add("NITRO", W - 0.520f * u, H - 0.130f * u, 0.052f * u,
+            XEX_PAD_B, 0);
+        add("BUZINA", W - 0.520f * u, H - 0.275f * u, 0.052f * u,
+            XEX_PAD_LTHUMB, 0, 0, 30, 30, 40, 1.25f);
+        add("USAR", W - 0.520f * u, H - 0.410f * u, 0.048f * u,
+            XEX_PAD_RB, 0);
+        g_rstick_r = 0; // camera por arrasto dirigindo
+    } else {
+        // a pe: acoes a direita, contextuais
+        add("ATIRAR", W - 0.115f * u, H - 0.150f * u, 0.088f * u,
+            0, 2, 0, 170, 60, 45, 0.9f);
+        add("MIRAR", W - 0.325f * u, H - 0.135f * u, 0.074f * u,
+            0, 1, 0, 45, 90, 150, 0.9f);
+        add("PULAR", W - 0.115f * u, H - 0.360f * u, 0.060f * u,
+            XEX_PAD_X, 0, 0, 45, 110, 220, 1.1f);
+        add("CORRER", W - 0.325f * u, H - 0.325f * u, 0.060f * u,
+            XEX_PAD_A, 0, 0, 55, 175, 60, 1.1f);
+        add("ENTRAR", W - 0.520f * u, H - 0.150f * u, 0.056f * u,
+            XEX_PAD_Y, 0, 0, 240, 190, 20, 1.15f);
+        add("ARMAS", W - 0.520f * u, H - 0.300f * u, 0.052f * u,
+            XEX_PAD_LB, 0, 0, 30, 30, 40, 1.2f);
+        add("USAR", W - 0.520f * u, H - 0.430f * u, 0.048f * u,
+            XEX_PAD_RB, 0);
+        add("ABAIXAR", 0.420f * u, H - 0.085f * u, 0.044f * u,
+            XEX_PAD_LTHUMB, 0, 0, 30, 30, 40, 1.35f);
+        add("GUARDAR", W * 0.5f, H - 0.075f * u, 0.042f * u,
+            0, 0, 1, 30, 30, 40, 1.9f);
+        // analogico direito pequeno (camera/mira e rodas)
+        g_rstick_cx = W - 0.700f * u;
+        g_rstick_cy = H - 0.190f * u;
+        g_rstick_r = 0.095f * u;
+    }
     g_nbtns = n;
 }
 
@@ -199,6 +242,7 @@ extern "C" int cl_touch_holstered = 0;
 // v3.16: engine reports foot/vehicle/heli/moto so labels flip
 // (PULAR<->NITRO<->FOGUETE, CORRER<->FREIO<->DERRA...).
 extern "C" int cl_touch_mode = 0;
+extern "C" int cl_touch_buttons = 0;
 // v0.9.1: botao ASSIST segurado (roda de assistencia do touch)
 extern "C" int cl_touch_assist_held = 0;
 static int g_holster_queue = 0;
@@ -428,7 +472,7 @@ static void draw_overlay(uint32_t *px, int w, int h) {
         fill_circle(px, w, h, kx, ky, 0.048f * u, 255, 255, 255, A(105));
         joy_drawn = true;
     }
-    if (!joy_drawn) {
+    if (!joy_drawn && !cl_touch_buttons) {
         float cx = 0.17f * u, cy = (float)h - 0.20f * u, R = 0.14f * u;
         ring_circle(px, w, h, cx, cy, R, 2.0f, 255, 255, 255, A(48));
         fill_circle(px, w, h, cx, cy, 0.048f * u, 255, 255, 255, A(48));
@@ -490,6 +534,19 @@ static void draw_overlay(uint32_t *px, int w, int h) {
             label = cl_touch_holstered ? "SACAR" : "GUARDAR";
         draw_label(px, w, h, label, b.cx, b.cy, b.r * b.wide * 1.7f,
                    held ? 255 : A(185));
+        if (b.action == 2) { // miniatura de celular
+            float pw = b.r * 0.42f, ph = b.r * 0.78f;
+            for (int yy = (int)(b.cy - ph); yy <= (int)(b.cy + ph); yy++)
+                for (int xx = (int)(b.cx - pw); xx <= (int)(b.cx + pw); xx++) {
+                    bool edge = xx <= (int)(b.cx - pw) + 1 ||
+                                xx >= (int)(b.cx + pw) - 1 ||
+                                yy <= (int)(b.cy - ph) + 1 ||
+                                yy >= (int)(b.cy + ph) - 1;
+                    if (edge && xx >= 0 && xx < w && yy >= 0 && yy < h)
+                        blend_px(&px[(size_t)yy * (size_t)w + xx],
+                                 255, 255, 255, held ? 255 : A(200));
+                }
+        }
     }
 }
 
@@ -526,7 +583,7 @@ static void touch_down_locked(int32_t id, float x, float y) {
             return;
         }
     }
-    if (w > 0 && x < w * 0.42f && y > h * 0.35f && !joy_active_locked()) {
+    if (!cl_touch_buttons && w > 0 && x < w * 0.42f && y > h * 0.35f && !joy_active_locked()) {
         t->role = ROLE_JOY; return;
     }
     if (w > 0 && x >= w * 0.42f) { t->role = ROLE_CAM; return; }
@@ -595,6 +652,10 @@ extern "C" int xex_input_get(int port, xex_pad *pad) {
             if (g_btns[t.btn].action == 9) cl_touch_assist_held = 1;
             if (g_btns[t.btn].trigger == 1) pad->left_trigger = 255;
             if (g_btns[t.btn].trigger == 2) pad->right_trigger = 255;
+            if (g_btns[t.btn].action == 10) pad->lx = -32767;
+            if (g_btns[t.btn].action == 11) pad->lx = 32767;
+            if (g_btns[t.btn].action == 12) pad->ly = 32767;
+            if (g_btns[t.btn].action == 13) pad->ly = -32767;
         } else if (t.role == ROLE_JOY) {
             float u = (float)(g_layout_w < g_layout_h ? g_layout_w : g_layout_h);
             float R = 0.14f * u;

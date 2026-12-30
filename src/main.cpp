@@ -170,6 +170,7 @@ extern "C" int cl_touch_holster_pop(); // queued GUARDAR/SACAR taps
 extern "C" int cl_touch_holstered;     // engine -> button label
 extern "C" int cl_touch_mode;          // 0 foot, 1 vehicle, 2 heli, 3 moto
 extern "C" int cl_touch_assist_held;   // v0.9.1 botao ASSIST segurado
+extern "C" int cl_touch_buttons;       // v1.2.2 0 analogico 1 setas
 #endif
 static void upd_start_check(bool manual); // v1.1.0 definido abaixo
 
@@ -424,7 +425,11 @@ static uint32_t tint_ambient(uint32_t c) {
 // jogador escolhe e a escolhida fica FIXA (quem cede sob carga
 // sao os efeitos, nunca a resolucao). Buffers pre-alocados p/
 // o maximo 1280x720 (fb+zb+dst ~= 11 MB dos 512 MB).
+#if defined(ANDROID)
+static const int MAXRW = 1920, MAXRH = 1080; // v1.2.2 opcao 1080p
+#else
 static const int MAXRW = 1280, MAXRH = 720;
+#endif
 static const int FB_STRIDE = MAXRW;
 // v0.6.2: dois framebuffers. No modo normal so o [0] e usado;
 // com a COPIA 2O NUCLEO ligada a thread de present copia um
@@ -435,16 +440,26 @@ alignas(128) static uint32_t g_fb_store[2][MAXRW * MAXRH]; // v0.6.4 VMX/dcbz
 static uint32_t *g_fb = g_fb_store[0];
 static int g_fb_idx = 0; // buffer que o render esta desenhando
 alignas(128) static float g_zb[MAXRW * MAXRH]; // 1/z, maior = perto
-static const int TIER_N = 13;
+static const int TIER_N = 14;
 static const int TIER_W[TIER_N] = {1280, 1152, 1024, 960, 928, 854,
-                                   800, 720, 640, 512, 426, 320, 256};
+                                   800, 720, 640, 512, 426, 320, 256, 1920};
 static const int TIER_H[TIER_N] = {720, 648, 576, 540, 520, 480,
-                                   450, 405, 360, 288, 240, 180, 144};
+                                   450, 405, 360, 288, 240, 180, 144, 1080};
 enum { TIER_1280 = 0, TIER_1152 = 1, TIER_1024 = 2, TIER_960 = 3,
        TIER_928 = 4, TIER_854 = 5, TIER_800 = 6, TIER_720 = 7,
        TIER_640 = 8, TIER_512 = 9, TIER_426 = 10, TIER_320 = 11,
-       TIER_256 = 12 };
+       TIER_256 = 12, TIER_1920 = 13 }; // v1.2.2 so APK
 // opcoes do menu (indice salvo no config como resolucao_idx=)
+#if defined(ANDROID)
+// v1.2.2: opcoes valem no APK, ate 1080p (padrao 854x480)
+static const int RES_OPT_N = 7;
+static const int RES_OPT_TIER[RES_OPT_N] = {TIER_854, TIER_928,
+    TIER_960, TIER_1024, TIER_1152, TIER_1280, TIER_1920};
+static const char *RES_OPT_NAME[RES_OPT_N] = {
+    "854X480 (RECOMENDADA)", "928X520", "960X540",
+    "1024X576", "1152X648", "1280X720",
+    "1920X1080 (1080P)"};
+#else
 static const int RES_OPT_N = 5;
 static const int RES_OPT_TIER[RES_OPT_N] = {TIER_928, TIER_960,
     TIER_1024, TIER_1152, TIER_1280};
@@ -452,6 +467,7 @@ static const char *RES_OPT_NAME[RES_OPT_N] = {
     "928X520 (RECOMENDADA)", "960X540",
     "1024X576", "1152X648",
     "1280X720 (MAIS NITIDA)"};
+#endif
 static int g_res_sel = 0; // v0.7.2 padrao 928x520; 720p no menu, salvo
 // v0.4 saida de TV (config saida_idx): 0=KERNEL 640x480,
 // 1=NATIVA no tamanho da TV, 2=720P FORCADO (v0.4.2, pedido
@@ -464,7 +480,7 @@ static int g_res_sel = 0; // v0.7.2 padrao 928x520; 720p no menu, salvo
 static int g_output_sel = 2;
 static bool g_cfg_output_v042 = false;
 #if defined(ANDROID)
-static const int TIER_TOP = TIER_854; // Android: 854x480 fixo
+static const int TIER_TOP = TIER_1920; // Android: ate 1080p
 #else
 static const int TIER_TOP = TIER_1280;
 #endif
@@ -475,7 +491,8 @@ static int g_rw = TIER_W[TIER_854], g_rh = TIER_H[TIER_854];
 static const int TIER_FLOOR = TIER_928; // v0.4.9: 520p minimo
 static int res_chosen_tier() {
 #if defined(ANDROID)
-    return TIER_854;
+    return RES_OPT_TIER[g_res_sel < 0 || g_res_sel >= RES_OPT_N
+                            ? 0 : g_res_sel];
 #else
     // v0.4.9: saida escolhida segue a resolucao do menu
     // (520p minimo .. 720p), superficie = render
@@ -543,11 +560,11 @@ static void apply_detail() {
     // LOD por degrau: 854/960 trocam detalhe distante por pixels
     // (o gargalo vira fill, nao geometria; fog fecha em 185 m).
     // resolucao maior = fill mais caro: LOD distante menor
-    static const float WIN_D[TIER_N] = {72.0f, 78.0f, 84.0f, 92.0f, 98.0f, 100.0f, 104.0f, 112.0f, 122.0f, 112.0f, 96.0f, 72.0f, 56.0f}; // v0.4.12 pop-in
-    static const float TREE_D[TIER_N] = {78.0f, 84.0f, 92.0f, 100.0f, 106.0f, 110.0f, 112.0f, 118.0f, 124.0f, 128.0f, 110.0f, 85.0f, 65.0f};
-    static const float DASH_D[TIER_N] = {54.0f, 58.0f, 62.0f, 68.0f, 72.0f, 75.0f, 78.0f, 84.0f, 90.0f, 82.0f, 68.0f, 52.0f, 40.0f};
-    static const float BLD_D[TIER_N] = {168.0f, 176.0f, 184.0f, 192.0f, 195.0f, 198.0f, 200.0f, 206.0f, 212.0f, 235.0f, 210.0f, 180.0f, 150.0f};
-    static const int PART_N[TIER_N] = {90, 100, 115, 130, 145, 150, 160, 180, 200, 180, 130, 80, 45};
+    static const float WIN_D[TIER_N] = {72.0f, 78.0f, 84.0f, 92.0f, 98.0f, 100.0f, 104.0f, 112.0f, 122.0f, 112.0f, 96.0f, 72.0f, 56.0f, 64.0f}; // v0.4.12 pop-in
+    static const float TREE_D[TIER_N] = {78.0f, 84.0f, 92.0f, 100.0f, 106.0f, 110.0f, 112.0f, 118.0f, 124.0f, 128.0f, 110.0f, 85.0f, 65.0f, 70.0f};
+    static const float DASH_D[TIER_N] = {54.0f, 58.0f, 62.0f, 68.0f, 72.0f, 75.0f, 78.0f, 84.0f, 90.0f, 82.0f, 68.0f, 52.0f, 40.0f, 48.0f};
+    static const float BLD_D[TIER_N] = {168.0f, 176.0f, 184.0f, 192.0f, 195.0f, 198.0f, 200.0f, 206.0f, 212.0f, 235.0f, 210.0f, 180.0f, 150.0f, 160.0f};
+    static const int PART_N[TIER_N] = {90, 100, 115, 130, 145, 150, 160, 180, 200, 180, 130, 80, 45, 80};
     static const float FX_D[4] = {1.0f, 0.88f, 0.75f, 0.62f};
     static const float FX_B[4] = {1.0f, 0.97f, 0.92f, 0.86f};
     static const float FX_P[4] = {1.0f, 0.7f, 0.45f, 0.3f};
@@ -2380,7 +2397,7 @@ static void downsample_box(int dw, int dh, const uint32_t *src_fb,
     }
     // mapa de colunas precomputado (divisao por pixel e cara
     // no Xenon; geometria muda raramente)
-    static int16_t sx_map[1280], sx1_map[1280];
+    static int16_t sx_map[MAXRW], sx1_map[MAXRW];
     static int sx_dw = 0, sx_rw = 0;
     if (dw != sx_dw || rw != sx_rw) {
         sx_dw = dw; sx_rw = rw;
@@ -5692,6 +5709,7 @@ static float g_fps_ema = 60.0f;   // smoothed frame rate for the HUD counter
 // de carro); contador de FPS so nas OPCOES; distancia de
 // renderizacao maior por padrao, ajustavel nas OPCOES.
 static int g_cam_sel = 1;    // 0 perto, 1 media (padrao), 2 longe
+static int g_touch_btns = 0; // v1.2.2 APK: 0 analogico, 1 setas
 static bool g_show_fps = false; // OPCOES, salvo no config
 // g_view_sel: 0 normal, 1 longe (padrao), 2 muito longe
 static float view_mul() {
@@ -5731,7 +5749,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.1";
+static const char *VERSION = "V1.2.2";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -6209,6 +6227,8 @@ static void load_config() {
             g_view_sel = clampi(v, 0, 2);
         if (sscanf(line, "camera_dist=%d", &v) == 1)
             g_cam_sel = clampi(v, 0, 2);
+        if (sscanf(line, "touch_botoes=%d", &v) == 1)
+            g_touch_btns = clampi(v, 0, 1);
         if (sscanf(line, "padrao_v072=%d", &v) == 1 && v == 1)
             cfg_v072 = true;
     }
@@ -6264,6 +6284,7 @@ static bool save_config() {
     fprintf(f, "contador_fps=%d\n", g_show_fps ? 1 : 0);
     fprintf(f, "distancia_render=%d\n", g_view_sel);
     fprintf(f, "camera_dist=%d\n", g_cam_sel);
+    fprintf(f, "touch_botoes=%d\n", g_touch_btns);
     fprintf(f, "padrao_v072=1\n");
     if (g_cfg_dicas_done) fprintf(f, "dicas=1\n");
     { char ipbuf[16];
@@ -10514,6 +10535,7 @@ static void update_player(const Input &in, float dt) {
 #ifdef ANDROID
     while (cl_touch_holster_pop()) toggle_holster();
     cl_touch_holstered = P.holstered ? 1 : 0;
+    cl_touch_buttons = g_touch_btns;
     cl_touch_mode = P.heli >= 0 ? 2
                     : P.vehicle >= 0
                           ? (is_moto(g_vehicles[P.vehicle].type) ? 3 : 1)
@@ -28062,7 +28084,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.1).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.2).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -28139,7 +28161,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.1) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.2) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -28167,6 +28189,25 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.2 - LAYOUT APK",
+    "  So no celular: layout",
+    "  estilo GTA Android.",
+    "  Dirigindo: acelerador e",
+    "  freio grandes a direita,",
+    "  freio de mao acima do",
+    "  acelerador, entrar/sair",
+    "  a direita e analogico a",
+    "  esquerda. Nas OPCOES da",
+    "  p/ trocar o analogico",
+    "  por setas de direcao.",
+    "  Botao de celular embaixo",
+    "  do minimapa. A pe os",
+    "  botoes ficam contextuais.",
+    "  Resolucao do APK vai ate",
+    "  1080p nas OPCOES. Xbox",
+    "  nao muda.",
+    
+    "",
     "V1.2.1 - COLISOES",
     "  Personagem e NPC nao",
     "  atravessam mais carro",
@@ -28417,7 +28458,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.1) jogam",
+    "  celular (APK 1.2.2) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -28867,7 +28908,7 @@ static int g_options_sel = 0; // 0 res,1 saida,2 copia,3 desenho,
 // 4 vetor,5 perto-longe,6 dcbz (v0.6.4), 7 gravar,8 cena,
 // 9 span,10 copia direta,11 detalhe,12 longe (v0.6.5).
 // Menu com rolagem: janela de 8 linhas segue a selecao.
-static const int OPTIONS_N = 17;
+static const int OPTIONS_N = 18;
 static void options_frame(const Input &in) {
     if (in.pressed(XEX_PAD_B) || in.pressed(XEX_PAD_BACK)) {
         g_overlay = OV_PAUSE;
@@ -29031,6 +29072,12 @@ static void options_frame(const Input &in) {
                 g_cam_sel == 1 ? "CAMERA MEDIA" : "CAMERA LONGE");
         save_config();
         break;
+    case 17: // v1.2.2 APK: analogico esquerdo ou setas
+        g_touch_btns = g_touch_btns ? 0 : 1;
+        set_msg(g_touch_btns ? "TOUCH: SETAS DE DIRECAO"
+                             : "TOUCH: ANALOGICO ESQUERDO");
+        save_config();
+        break;
     default: // v0.7.3 resolucao dinamica na chuva, padrao ligado
 #ifdef ANDROID
         set_msg("CHUVA FLUIDA: SEM EFEITO NO CELULAR");
@@ -29103,8 +29150,14 @@ static void draw_options_menu() {
     snprintf(rows[16], 96, "CAMERA (BACK): %s",
              g_cam_sel == 0 ? "PERTO" :
              g_cam_sel == 1 ? "MEDIA" : "LONGE");
+    snprintf(rows[17], 96, "TOUCH ESQUERDO (APK): %s",
+             g_touch_btns ? "SETAS" : "ANALOGICO");
     static const char *HINT[OPTIONS_N] = {
+        #if defined(ANDROID)
+        "854X480 FLUIDO. 1080P E O MAIS NITIDO.",
+#else
         "520P E O PADRAO FLUIDO. 720P E MAIS NITIDO.",
+#endif
         "AUTOMATICA E A RECOMENDADA. VALE AO REABRIR.",
         "ENVIA A IMAGEM P/ TV EM PARALELO.",
         "DOIS NUCLEOS DESENHAM A TELA JUNTOS.",
@@ -29120,7 +29173,8 @@ static void draw_options_menu() {
         "NA CHUVA, SUAVIZA A IMAGEM P/ NAO TRAVAR.",
         "MOSTRA OS FPS NO CANTO DA TELA.",
         "LONGE VE MAIS CIDADE. PODE PESAR NO FPS.",
-        "TOQUE NO BACK TAMBEM MUDA A CAMERA."};
+        "TOQUE NO BACK TAMBEM MUDA A CAMERA.",
+        "SO APK: ANALOGICO OU SETAS A ESQUERDA."};
     // janela de 8 linhas seguindo a selecao (v0.6.5: 13 opcoes)
     int first = g_options_sel - 3;
     if (first > OPTIONS_N - 8) first = OPTIONS_N - 8;

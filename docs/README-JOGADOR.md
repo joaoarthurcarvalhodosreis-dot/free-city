@@ -1,6 +1,11 @@
-# Free City — v1.2.1
+# Free City — v1.2.2
 
-> **Versão 1.2.1**: colisões corrigidas — você e os NPCs
+> **Versão 1.2.2** (só APK): layout touch estilo GTA Android —
+> dirigindo, acelerador e freio grandes à direita, freio de
+> mão acima do acelerador, entrar/sair à direita, analógico
+> à esquerda (dá pra trocar por setas em OPÇÕES > TOUCH
+> ESQUERDO) e botão de celular embaixo do minimapa. Xbox
+> não muda. Antes, na **1.2.1**: colisões corrigidas — você e os NPCs
 > não atravessam mais carro nem moto (dá pra pular e ficar
 > em pé no capô/teto), carro não entra mais no outro nem na
 > parede com o focinho, banco e plantador barram o corpo e
@@ -99,7 +104,7 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
 
-## Atualização automática (v1.2.1)
+## Atualização automática (v1.2.2)
 
 - Ao abrir, o jogo procura a versão mais nova no GitHub em segundo
   plano (sem travar a tela inicial). Se houver, aparece a tela
@@ -171,7 +176,7 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 1.2.1** do Free
+Xbox e celular jogam juntos: no celular, use o **APK 1.2.2** do Free
 City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 

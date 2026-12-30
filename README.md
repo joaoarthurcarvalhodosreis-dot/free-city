@@ -9,7 +9,19 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-"> **Estado:** **v1.2.1** (30/12/2026) — colisoes corrigidas
+"> **Estado:** **v1.2.2** (30/12/2026) — layout touch do APK
+> estilo GTA Android (pedido do Arthur, so APK; Xbox sem
+> mudanca de gameplay): dirigindo, ACELERAR/FREIO grandes a
+> direita, FREIO MAO (DERRA na moto) acima do acelerador,
+> SAIR/ENTRAR a direita, analogico esquerdo ou setas
+> (OPCOES > TOUCH ESQUERDO, salvo em touch_botoes), botao
+> CEL miniatura abaixo do minimapa (D-pad cima/celular), a
+> pe botoes contextuais ATIRAR/MIRAR/PULAR/CORRER/ARMAS.
+> Multitouch e gamepad Bluetooth escondendo touch mantidos.
+> Pacote `free-city-v1.2.2-xbox.zip` + `FreeCity-1.2.2.apk`
+> (versionCode 1202). Rollback: v1.2.1.
+>
+> Antes, **v1.2.1** (30/12/2026) — colisoes corrigidas
 > (Arthur, fotos do APK v1.1.9: personagem dentro do capo,
 > motos atravessando objetos): jogador/NPC agora colidem com
 > a caixa orientada real de carro/moto (antes so predio/prop
