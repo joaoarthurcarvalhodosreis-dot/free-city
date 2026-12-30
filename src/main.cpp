@@ -3960,7 +3960,11 @@ static int block_index(float v) {
 }
 static bool prop_collides(const Prop &p) {
     if (p.kind == 6 && p.taken) return false; // v3.5: bay is empty
-    return p.kind == 2 || p.kind == 3 || p.kind == 6 || p.kind == 7 ||
+    // v1.2.1: banco (5) e plantador (4) tambem barram o corpo
+    // (antes dava p/ atravessar); pulando por cima (feet_y >=
+    // topo) continua passando, como nos outros props baixos.
+    return p.kind == 2 || p.kind == 3 || p.kind == 4 ||
+           p.kind == 5 || p.kind == 6 || p.kind == 7 ||
            p.kind == 8 || p.kind == 9;
 }
 // v3.16: last static-collision contact (for dents/damage kind)
@@ -4107,7 +4111,10 @@ static bool collide_buildings(float &x, float &z, float r, float feet_y) {
             int blk = i * GRID + j;
             for (int k = 0; k < g_block_nbld[blk]; k++) {
                 const Building &b = g_buildings[g_block_bld[blk][k]];
-                if (b.h <= 0 || feet_y >= b.h) continue;
+                // v1.2.1: abaixo da rua (trincheira do metro)
+                // nao colide com a superficie
+                if (b.h <= 0 || feet_y >= b.h || feet_y < -0.2f)
+                    continue;
                 float dx = x - b.x, dz = z - b.z;
                 if (fabsf(dx) > b.hx + r || fabsf(dz) > b.hz + r) continue;
                 float px = b.hx + r - fabsf(dx);
@@ -4120,7 +4127,8 @@ static bool collide_buildings(float &x, float &z, float r, float feet_y) {
             }
             for (int k = 0; k < g_block_nprop[blk]; k++) {
                 const Prop &p = g_props[g_block_prop[blk][k]];
-                if (!prop_collides(p) || feet_y >= p.y + p.h) continue;
+                if (!prop_collides(p) || feet_y >= p.y + p.h ||
+                    feet_y < p.y - 0.2f) continue;
                 float dx = x - p.x, dz = z - p.z;
                 if (fabsf(dx) > p.hx + r || fabsf(dz) > p.hz + r) continue;
                 float px = p.hx + r - fabsf(dx);
@@ -4680,6 +4688,160 @@ struct Ped {
 };
 static const int MAX_PEDS = 48; // v3.14: 36 sync + 12 locais
 static Ped g_peds[MAX_PEDS];
+
+// ---- v1.2.1 colisoes orientadas (Arthur: personagem dentro do
+// capo, motos atravessando objetos) ----
+// Antes: jogador/NPC so colidiam com predio/prop (nunca com
+// veiculo) e veiculo x veiculo era circulo de raio fixo, menor
+// que o comprimento do carro (focinho/traseira penetravam) e
+// maior que a largura. Agora tudo usa a caixa orientada real
+// (half_w x half_l do VehicleDef).
+static void veh_to_local(const Vehicle &v, float x, float z,
+                         float &lat, float &lon) {
+    float fx = sinf(v.yaw), fz = cosf(v.yaw); // frente
+    float rx = -fz, rz = fx;                  // direita
+    float dx = x - v.x, dz = z - v.z;
+    lat = dx * rx + dz * rz;
+    lon = dx * fx + dz * fz;
+}
+// Penetracao de um circulo (x,z,r) na caixa do veiculo: >0 =
+// profundidade, (nx,nz) = normal mundial apontando p/ fora.
+static float veh_circle_pen(const Vehicle &v, float x, float z,
+                            float r, float &nx, float &nz) {
+    const VehicleDef &def = veh_def(v.type);
+    float lat, lon;
+    veh_to_local(v, x, z, lat, lon);
+    float fx = sinf(v.yaw), fz = cosf(v.yaw);
+    float rx = -fz, rz = fx;
+    float clat = clampf(lat, -def.half_w, def.half_w);
+    float clon = clampf(lon, -def.half_l, def.half_l);
+    float dlat = lat - clat, dlon = lon - clon;
+    float d2 = dlat * dlat + dlon * dlon;
+    if (d2 > 0.000001f) { // centro fora da caixa
+        float d = sqrtf(d2);
+        if (d >= r) return 0;
+        nx = rx * (dlat / d) + fx * (dlon / d);
+        nz = rz * (dlat / d) + fz * (dlon / d);
+        return r - d;
+    }
+    // centro dentro: sai pelo lado mais perto
+    float px = def.half_w - fabsf(lat);
+    float pz = def.half_l - fabsf(lon);
+    if (px < pz) {
+        float sg = lat >= 0 ? 1.0f : -1.0f;
+        nx = rx * sg; nz = rz * sg;
+        return px + r;
+    }
+    float sg = lon >= 0 ? 1.0f : -1.0f;
+    nx = fx * sg; nz = fz * sg;
+    return pz + r;
+}
+// Empurra o circulo p/ fora de todos os veiculos ativos.
+// Quem esta no teto/capo (feet_y perto do topo) nao e empurrado
+// de lado: pisa no veiculo (vehicle_top_at vira o chao).
+static bool collide_vehicles_circle(float &x, float &z, float r,
+                                    float feet_y, int skip) {
+    bool hit = false;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < MAX_VEHICLES; i++) {
+            if (i == skip) continue;
+            const Vehicle &v = g_vehicles[i];
+            if (!v.active) continue;
+            float top = v.y + veh_height(v.type);
+            if (feet_y >= top - 0.30f) continue; // em cima
+            if (v.y > feet_y + 1.7f) continue;   // voando por cima
+            if (dist2_xz(x - v.x, z - v.z) > 64.0f) continue;
+            float nx, nz;
+            float pen = veh_circle_pen(v, x, z, r, nx, nz);
+            if (pen > 0) {
+                x += nx * pen;
+                z += nz * pen;
+                hit = true;
+            }
+        }
+    }
+    return hit;
+}
+// Corredor da escada de incendio/metro: veiculo encostado na
+// fachada nao pode travar a subida (a estrutura fica acima do
+// carro; na entrada o jogador passa p/ a escada).
+static bool in_stair_corridor(float x, float z, float feet_y) {
+    for (int i = 0; i < g_roof_stair_n; i++) {
+        const RoofStair &st = g_roof_stairs[i];
+        float cx = roof_stair_cx(st);
+        float L = fire_half_len(st);
+        if (fabsf(x - cx) > 1.05f ||
+            z < st.bz - L - 1.2f || z > st.bz + L + 1.2f)
+            continue;
+        if (fire_surface_at(st, x, z, feet_y) >= 0.0f ||
+            (feet_y < 0.65f && z > st.bz + L - 1.6f))
+            return true;
+    }
+    for (int idx = 0; idx < 2; idx++) {
+        float u, w;
+        metro_local(idx, x, z, u, w);
+        if (u >= -1.0f && u <= METRO_LEN + 1.0f &&
+            fabsf(w) <= METRO_HALF_W + 0.6f)
+            return true;
+    }
+    return false;
+}
+// Topo pisavel de veiculo sob (x,z): so conta se o pe ja esta
+// perto/acima dele (subindo no pulo ou andando no teto); do
+// chao, o carro barra de lado em vez de virar degrau.
+static float vehicle_top_at(float x, float z, float feet_y) {
+    float best = -1.0f;
+    for (int i = 0; i < MAX_VEHICLES; i++) {
+        const Vehicle &v = g_vehicles[i];
+        if (!v.active || is_moto(v.type)) continue;
+        float top = v.y + veh_height(v.type);
+        if (top > feet_y + 0.55f || top <= best) continue;
+        float lat, lon;
+        veh_to_local(v, x, z, lat, lon);
+        const VehicleDef &def = veh_def(v.type);
+        if (fabsf(lat) <= def.half_w + 0.10f &&
+            fabsf(lon) <= def.half_l + 0.10f)
+            best = top;
+    }
+    return best;
+}
+// Caixa orientada x caixa orientada (SAT nos 4 eixos): >0 =
+// penetracao, normal aponta de v p/ o.
+static float veh_obb_pen(const Vehicle &v, const Vehicle &o,
+                         float &nx, float &nz) {
+    const VehicleDef &dv = veh_def(v.type);
+    const VehicleDef &dof = veh_def(o.type);
+    float axes[4][2];
+    float fvx = sinf(v.yaw), fvz = cosf(v.yaw);
+    float fox = sinf(o.yaw), foz = cosf(o.yaw);
+    axes[0][0] = -fvz; axes[0][1] = fvx; // direita de v
+    axes[1][0] = fvx;  axes[1][1] = fvz; // frente de v
+    axes[2][0] = -foz; axes[2][1] = fox;
+    axes[3][0] = fox;  axes[3][1] = foz;
+    float dx = o.x - v.x, dz = o.z - v.z;
+    float best = 1e9f;
+    nx = 1; nz = 0;
+    for (int a = 0; a < 4; a++) {
+        float ax = axes[a][0], az = axes[a][1];
+        float rv = dv.half_w * fabsf(ax * axes[0][0] +
+                                     az * axes[0][1]) +
+                   dv.half_l * fabsf(ax * axes[1][0] +
+                                     az * axes[1][1]);
+        float ro = dof.half_w * fabsf(ax * axes[2][0] +
+                                      az * axes[2][1]) +
+                   dof.half_l * fabsf(ax * axes[3][0] +
+                                      az * axes[3][1]);
+        float dist = dx * ax + dz * az;
+        float pen = rv + ro - fabsf(dist);
+        if (pen <= 0) return 0;
+        if (pen < best) {
+            best = pen;
+            float sg = dist >= 0 ? 1.0f : -1.0f;
+            nx = ax * sg; nz = az * sg;
+        }
+    }
+    return best;
+}
 
 struct Particle { float x, y, z, vx, vy, vz, t, dur; uint32_t color; float size; bool active; };
 static Particle g_particles[320];
@@ -5569,7 +5731,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.0";
+static const char *VERSION = "V1.2.1";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -10934,6 +11096,10 @@ static void update_player(const Input &in, float dt) {
     float ground = g_interior == 8 ? bank_surface(P.x, P.z, P.y)
              : g_interior ? 0.0f
                           : floor_height(P.x, P.z, P.y + 0.6f);
+    if (!g_interior && !swimming) { // v1.2.1 teto/capo pisavel
+        float vt = vehicle_top_at(P.x, P.z, P.y);
+        if (vt > 0.0f && vt > ground) ground = vt;
+    }
     // v3.13: X jumps on foot (even next to a vehicle -- it never
     // enters it; Y tap does). B jumps too. A is run, no jump.
     if ((in.pressed(XEX_PAD_X) || in.pressed(XEX_PAD_B)) &&
@@ -10971,6 +11137,10 @@ static void update_player(const Input &in, float dt) {
     ground = g_interior == 8 ? bank_surface(P.x, P.z, P.y)
              : g_interior ? 0.0f
                           : floor_height(P.x, P.z, P.y + 0.6f);
+    if (!g_interior && !swimming) { // v1.2.1 pousa no teto/capo
+        float vt = vehicle_top_at(P.x, P.z, P.y);
+        if (vt > 0.0f && vt > ground) ground = vt;
+    }
     if (swimming) { // agua amortece a queda: nada, nao machuca
         ground = -0.6f;
         if (P.y < 0.2f) {
@@ -11043,6 +11213,15 @@ static void update_player(const Input &in, float dt) {
         collide_buildings(P.x, P.z, 0.45f, P.y);
         g_metro_pass = false;
         g_fire_pass = false;
+        // v1.2.1: carro/moto barra o corpo (antes atravessava a
+        // carroceria e ficava dentro do capo); em cima do teto
+        // nao empurra. Segunda passada de predio p/ o empurrao
+        // do veiculo nao jogar o jogador p/ dentro da parede.
+        if (!swimming && !in_stair_corridor(P.x, P.z, P.y)) {
+            collide_vehicles_circle(P.x, P.z, 0.45f, P.y, -1);
+            collide_buildings(P.x, P.z, 0.45f, P.y);
+            collide_vehicles_circle(P.x, P.z, 0.45f, P.y, -1);
+        }
         // v3.20: reached the stair foot -> underground, same point
         // returns on exit (tunnel_exit spawns at the foot)
         for (int idx = 0; idx < 2; idx++) {
@@ -12371,8 +12550,35 @@ static void update_vehicles(const Input &in, float dt) {
             v.x = clampf(v.x, -CITY_HALF - 12, CITY_HALF + 12);
             v.z = clampf(v.z, -CITY_HALF - 12, CITY_HALF + 12);
         }
-        if (v.type != VT_BOAT &&
-            collide_buildings(v.x, v.z, radius, v.y)) {
+        // v1.2.1: veiculo x predio/prop/arvore/poste como
+        // capsula (circulos ao longo do eixo, raio = meia-
+        // largura): o focinho/traseira nao penetra mais a
+        // parede (circulo unico de raio fixo era curto) e a
+        // moto nao atravessa objeto na faixa.
+        bool static_hit = false;
+        if (v.type != VT_BOAT) {
+            const VehicleDef &sdef = veh_def(v.type);
+            float fx2 = sinf(v.yaw), fz2 = cosf(v.yaw);
+            float span = fmaxf(0.0f, sdef.half_l - sdef.half_w);
+            int nc = 1 + (int)ceilf(span * 2.0f /
+                                    fmaxf(0.3f, sdef.half_w * 1.1f));
+            if (nc > 9) nc = 9;
+            for (int pass = 0; pass < 2; pass++)
+                for (int c = 0; c < nc; c++) {
+                    float lon = nc == 1 ? 0.0f
+                        : -span + 2.0f * span * c / (nc - 1);
+                    float cx2 = v.x + fx2 * lon;
+                    float cz2 = v.z + fz2 * lon;
+                    float ox2 = cx2, oz2 = cz2;
+                    if (collide_buildings(cx2, cz2,
+                                          sdef.half_w, v.y)) {
+                        v.x += cx2 - ox2;
+                        v.z += cz2 - oz2;
+                        static_hit = true;
+                    }
+                }
+        }
+        if (static_hit) {
             float impact = len2_xz(v.vx, v.vz);
             // v3.16: contact point = obstacle if tree/post, else
             // the nose/side facing the velocity (building/prop)
@@ -12414,13 +12620,13 @@ static void update_vehicles(const Input &in, float dt) {
             Vehicle &o = g_vehicles[j];
             if (!o.active) continue;
             if (fabsf(v.y - o.y) > 2.0f) continue; // v3.16 flying over
-            float dx = o.x - v.x, dz = o.z - v.z;
-            float min_d = radius + veh_def(o.type).radius;
-            float d2 = dist2_xz(dx, dz);
-            if (d2 > 0.0001f && d2 < min_d * min_d) {
-                float d = sqrtf(d2);
-                float push = (min_d - d) * 0.5f;
-                float nx = dx / d, nz = dz / d;
+            // v1.2.1: caixa orientada x caixa orientada (SAT);
+            // circulo deixava focinho/traseira penetrar e
+            // empurrava de lado longe demais.
+            float nx, nz;
+            float pen = veh_obb_pen(v, o, nx, nz);
+            if (pen > 0) {
+                float push = pen * 0.5f;
                 float mv = veh_def(v.type).mass, mo = veh_def(o.type).mass;
                 v.x -= nx * push * 2.0f * mo / (mv + mo);
                 v.z -= nz * push * 2.0f * mo / (mv + mo);
@@ -12477,13 +12683,28 @@ static void update_vehicles(const Input &in, float dt) {
                 if (j == P.vehicle) o.speed = o.vx * fwd_x(o.yaw) + o.vz * fwd_z(o.yaw);
             }
         }
-        // run over peds / player
+        // run over peds / player (v1.2.1: contato pela caixa
+        // orientada; devagar empurra p/ fora sem dano, rapido
+        // atropela como antes)
         float spd = len2_xz(v.vx, v.vz);
-        if (spd > 4.0f && v.y < 1.25f) {
+        if (v.y < 1.25f) {
             for (int j = 0; j < MAX_PEDS; j++) {
                 Ped &p = g_peds[j];
-                if (!p.active || p.kind == PED_ALLY) continue;
-                if (len2_xz(p.x - v.x, p.z - v.z) < radius + 0.5f) {
+                if (!p.active || p.riding) continue;
+                float pnx, pnz;
+                float ppen = veh_circle_pen(v, p.x, p.z, 0.45f,
+                                            pnx, pnz);
+                if (ppen <= 0) continue;
+                if (spd <= 4.0f) { // empurrao lento, sem dano
+                    if (!(sync_is_guest() &&
+                          g_sync_ped_replica[j])) {
+                        p.x += pnx * ppen;
+                        p.z += pnz * ppen;
+                    }
+                    continue;
+                }
+                if (p.kind == PED_ALLY) continue;
+                {
                     if (sync_is_guest() && g_sync_ped_replica[j]) {
                         if (driven && v.col_cd <= 0) {
                             v.col_cd = 0.5f;
@@ -12502,17 +12723,27 @@ static void update_vehicles(const Input &in, float dt) {
                     if (driven) { add_heat(0.4f); note_provocation(); }
                 }
             }
-            if (!driven && P.vehicle < 0 && P.y < 2.0f &&
-                len2_xz(P.x - v.x, P.z - v.z) < radius + 0.5f) {
-                set_hurt_cause("ATROPELADO");
-                note_damage_source(v.x, v.z); // v0.4.12
-                damage_player(spd * 1.6f);
-                P.x += v.vx * 0.4f; P.z += v.vz * 0.4f;
+            if (!driven && P.vehicle < 0 && P.heli < 0 &&
+                !g_interior && P.y < v.y + veh_height(v.type) - 0.3f) {
+                float pnx, pnz;
+                float ppen = veh_circle_pen(v, P.x, P.z, 0.45f,
+                                            pnx, pnz);
+                if (ppen > 0 && spd > 4.0f) {
+                    set_hurt_cause("ATROPELADO");
+                    note_damage_source(v.x, v.z); // v0.4.12
+                    damage_player(spd * 1.6f);
+                    P.x += v.vx * 0.4f; P.z += v.vz * 0.4f;
+                } else if (ppen > 0) { // transito encostando
+                    P.x += pnx * ppen;
+                    P.z += pnz * ppen;
+                }
             }
+            float gnx, gnz;
             if (sync_is_host() && !driven && g_guest_active &&
                 g_guest_mode == 0 && g_guest_y < 2.0f && !g_guest_dead &&
-                v.col_cd <= 0 &&
-                len2_xz(g_guest_x - v.x, g_guest_z - v.z) < radius + 0.5f) {
+                v.col_cd <= 0 && spd > 4.0f &&
+                veh_circle_pen(v, g_guest_x, g_guest_z, 0.45f,
+                               gnx, gnz) > 0) {
                 v.col_cd = 0.8f;
                 sync_on_guest_damage(spd * 1.6f, v.x, v.z);
             }
@@ -12524,15 +12755,12 @@ static void update_vehicles(const Input &in, float dt) {
         for (int j = 0; j < SYNC_VEH_SLOTS; j++) {
             if (!g_sync_veh_replica[j] || !g_vehicles[j].active) continue;
             Vehicle &o = g_vehicles[j];
-            float rr = veh_def(o.type).radius;
             if (P.vehicle >= 0 && P.vehicle != j) {
                 Vehicle &v = g_vehicles[P.vehicle];
-                float dx = v.x - o.x, dz = v.z - o.z;
-                float min_d = veh_def(v.type).radius + rr;
-                float d = len2_xz(dx, dz);
-                if (d > 0.01f && d < min_d) {
-                    float push = min_d - d;
-                    v.x += dx / d * push; v.z += dz / d * push;
+                float onx, onz; // normal de o p/ v
+                float push = veh_obb_pen(o, v, onx, onz);
+                if (push > 0) {
+                    v.x += onx * push; v.z += onz * push;
                     float rel = len2_xz(v.vx - o.vx, v.vz - o.vz);
                     if (rel > 5.0f && v.col_cd <= 0) {
                         v.col_cd = 0.8f;
@@ -12546,17 +12774,19 @@ static void update_vehicles(const Input &in, float dt) {
                     }
                     v.speed *= 0.7f; v.vx *= 0.7f; v.vz *= 0.7f;
                 }
-            } else if (P.vehicle < 0 && P.y < 2.0f) {
-                float dx = P.x - o.x, dz = P.z - o.z;
-                float d = len2_xz(dx, dz);
+            } else if (P.vehicle < 0 &&
+                       P.y < o.y + veh_height(o.type) - 0.3f) {
                 float ospd = len2_xz(o.vx, o.vz);
-                if (d > 0.01f && d < rr + 0.5f) {
+                float onx, onz;
+                float open_ = veh_circle_pen(o, P.x, P.z, 0.45f,
+                                             onx, onz);
+                if (open_ > 0) {
                     if (ospd > 4.0f) { // run over by synced traffic
                         damage_player(ospd * 1.6f);
                         P.x += o.vx * 0.4f; P.z += o.vz * 0.4f;
                     } else { // basic body collision: push out
-                        P.x = o.x + dx / d * (rr + 0.5f);
-                        P.z = o.z + dz / d * (rr + 0.5f);
+                        P.x += onx * open_;
+                        P.z += onz * open_;
                     }
                 }
             }
@@ -14126,6 +14356,14 @@ static void update_peds(float dt) {
                 p.x = ped_sx + ddx / dd * lim;
                 p.z = ped_sz + ddz / dd * lim;
             }
+        }
+        // v1.2.1: NPC nao atravessa veiculo (antes so predio
+        // barrava); aliado pegando carona (riding) fica dentro
+        // do carro do jogador e nao e empurrado. camp_y>0 =
+        // NPC em telhado/ilha, fora do plano dos veiculos.
+        if (!p.riding && p.camp_y <= 0.0f) {
+            collide_vehicles_circle(p.x, p.z, 0.45f, 0, -1);
+            collide_buildings(p.x, p.z, 0.45f, 0);
         }
         // fire patches hurt everyone except allies
         if (p.kind == PED_ALLY) continue;
@@ -27824,7 +28062,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.0).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.1).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -27901,7 +28139,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.0) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.1) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -27929,6 +28167,23 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.1 - COLISOES",
+    "  Personagem e NPC nao",
+    "  atravessam mais carro",
+    "  nem moto: a carroceria",
+    "  barra o corpo, e da p/",
+    "  pular e ficar em pe no",
+    "  capo/teto. Carro x carro",
+    "  e moto x objeto usam a",
+    "  caixa real do veiculo,",
+    "  sem focinho entrando na",
+    "  parede nem no outro",
+    "  carro. Banco e plantador",
+    "  tambem barram. Transito",
+    "  devagar empurra sem dano.",
+    "  Icone do APK e a capa",
+    "  do jogo.",
+    "",
     "V1.2.0 - ARVORES NOVAS",
     "  Arvores da cidade, das",
     "  pracas e das ilhas sao",
@@ -28162,7 +28417,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.0) jogam",
+    "  celular (APK 1.2.1) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -40836,7 +41091,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.0") == 0;
+                                    strcmp(VERSION, "V1.2.1") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -41457,7 +41712,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -41563,7 +41818,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -41661,7 +41916,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -41980,7 +42235,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -42348,7 +42603,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -42623,7 +42878,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -42780,7 +43035,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -42978,7 +43233,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43192,8 +43447,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.0") &&
-                                    strcmp(VERSION, "V1.2.0") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.1") &&
+                                    strcmp(VERSION, "V1.2.1") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -43968,9 +44223,9 @@ int main(int, char **) {
                                             g_person_tris > 100;
                                         bool name119_ok =
                                             strstr(CHANGELOG[0],
-                                                   "V1.2.0") &&
+                                                   "V1.2.1") &&
                                             strcmp(VERSION,
-                                                   "V1.2.0") == 0 &&
+                                                   "V1.2.1") == 0 &&
                                             LAN_PROTO_VERSION == 7;
                                         bool v119_ok = clips_ok &&
                                             bounds_ok && loco_ok &&
@@ -44232,6 +44487,160 @@ int main(int, char **) {
                                             dump_bmp(
                                                 "host-v120-postura-"
                                                 "frente.bmp");
+                                        }
+                                        // v1.2.1 colisoes orientadas
+                                        {
+                                            clear17();
+                                            spawn_initial_world();
+                                            for (int i = 0;
+                                                 i < MAX_VEHICLES; i++)
+                                                g_vehicles[i].active =
+                                                    false;
+                                            for (int i = 0;
+                                                 i < MAX_PEDS; i++)
+                                                g_peds[i].active =
+                                                    false;
+                                            Vehicle &car =
+                                                g_vehicles[0];
+                                            memset(&car, 0,
+                                                   sizeof(car));
+                                            car.active = true;
+                                            car.type = VT_HATCH;
+                                            car.x = 0; car.z = 48;
+                                            car.yaw = 0; car.hp = 100;
+                                            car.color = 0xC0C8D0;
+                                            // jogador andando contra
+                                            // a lateral e a frente:
+                                            // penetracao final ~0
+                                            float maxpen = 0;
+                                            float px = -3.0f, pz = 48;
+                                            for (int k = 0; k < 240;
+                                                 k++) {
+                                                px += 8.6f / 60.0f;
+                                                collide_vehicles_circle(
+                                                    px, pz, 0.45f, 0,
+                                                    -1);
+                                                float nx, nz;
+                                                float pen =
+                                                    veh_circle_pen(
+                                                        car, px, pz,
+                                                        0.45f, nx, nz);
+                                                if (pen > maxpen)
+                                                    maxpen = pen;
+                                            }
+                                            bool side_ok =
+                                                maxpen < 0.001f &&
+                                                px < -1.35f;
+                                            float qx = 0, qz = 43.0f;
+                                            maxpen = 0;
+                                            for (int k = 0; k < 240;
+                                                 k++) {
+                                                qz += 8.6f / 60.0f;
+                                                collide_vehicles_circle(
+                                                    qx, qz, 0.45f, 0,
+                                                    -1);
+                                                float nx, nz;
+                                                float pen =
+                                                    veh_circle_pen(
+                                                        car, qx, qz,
+                                                        0.45f, nx, nz);
+                                                if (pen > maxpen)
+                                                    maxpen = pen;
+                                            }
+                                            bool front_ok =
+                                                maxpen < 0.001f &&
+                                                qz < 45.45f;
+                                            // teto pisavel so de
+                                            // cima, nao do chao
+                                            bool top_ok =
+                                                vehicle_top_at(
+                                                    0, 48, 0) < 0 &&
+                                                vehicle_top_at(
+                                                    0, 48, 1.0f) >
+                                                    1.3f;
+                                            // carro x carro: focinho
+                                            // na traseira penetra e
+                                            // separa; lado a lado
+                                            // com folga nao colide
+                                            Vehicle &car2 =
+                                                g_vehicles[1];
+                                            car2 = car;
+                                            car2.z = 48 + 3.6f;
+                                            float onx, onz;
+                                            float open0 = veh_obb_pen(
+                                                car, car2, onx, onz);
+                                            car.z -= open0 * 0.5f;
+                                            car2.z += open0 * 0.5f;
+                                            float open1 = veh_obb_pen(
+                                                car, car2, onx, onz);
+                                            car2.x = 2.05f;
+                                            car2.z = 48;
+                                            float oside = veh_obb_pen(
+                                                car, car2, onx, onz);
+                                            bool obb_ok = open0 > 0.5f &&
+                                                open1 < 0.001f &&
+                                                oside == 0;
+                                            car.x = 0; car.z = 48;
+                                            car2.active = false;
+                                            // banco/plantador solidos
+                                            Prop bp;
+                                            memset(&bp, 0, sizeof(bp));
+                                            bp.kind = 5;
+                                            bool prop_ok =
+                                                prop_collides(bp);
+                                            bp.kind = 4;
+                                            prop_ok = prop_ok &&
+                                                prop_collides(bp);
+                                            bool v121_ok = side_ok &&
+                                                front_ok && top_ok &&
+                                                obb_ok && prop_ok &&
+                                                strcmp(VERSION,
+                                                       "V1.2.1") == 0;
+                                            printf("HOSTCHECK v121 "
+                                                   "colisao lado=%d "
+                                                   "frente=%d teto=%d "
+                                                   "obb=%.2f/%.3f/%.2f "
+                                                   "prop=%d %s\n",
+                                                   side_ok, front_ok,
+                                                   top_ok, open0,
+                                                   open1, oside,
+                                                   prop_ok,
+                                                   v121_ok ? "OK"
+                                                           : "FAIL");
+                                            if (!v121_ok) return 121;
+                                            // foto: jogador encostado
+                                            // na lateral sem entrar
+                                            P.x = -1.4f; P.y = 0;
+                                            P.z = 48;
+                                            collide_vehicles_circle(
+                                                P.x, P.z, 0.45f, 0,
+                                                -1);
+                                            P.yaw = 1.5707963f;
+                                            P.vehicle = -1;
+                                            P.heli = -1;
+                                            P.aiming = false;
+                                            P.holstered = true;
+                                            g_player_speed_smooth = 0;
+                                            Ped &np = g_peds[0];
+                                            memset(&np, 0, sizeof(np));
+                                            np.active = true;
+                                            np.kind = PED_CIV;
+                                            np.color = 0xE67E22;
+                                            np.x = 1.4f; np.z = 48;
+                                            collide_vehicles_circle(
+                                                np.x, np.z, 0.45f, 0,
+                                                -1);
+                                            np.yaw = -1.5707963f;
+                                            np.hp = 100;
+                                            g_cam_sel = 1;
+                                            g_cam_yaw = -0.7f;
+                                            g_cam_pitch = 0.28f;
+                                            g_clock_h = 10.0f;
+                                            daynight_apply();
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v121-colisao.bmp");
                                         }
                                     }
 

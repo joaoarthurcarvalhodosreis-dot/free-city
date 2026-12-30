@@ -9,7 +9,22 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.0** (30/12/2026) — arvores exatas do
+"> **Estado:** **v1.2.1** (30/12/2026) — colisoes corrigidas
+> (Arthur, fotos do APK v1.1.9: personagem dentro do capo,
+> motos atravessando objetos): jogador/NPC agora colidem com
+> a caixa orientada real de carro/moto (antes so predio/prop
+> barravam), teto/capo pisavel pulando, veiculo x veiculo por
+> SAT caixa x caixa (circulo deixava focinho/traseira penetrar),
+> veiculo x predio/prop/arvore/poste como capsula ao longo do
+> eixo, banco/plantador solidos, transito devagar empurra sem
+> dano (rapido atropela como antes). Icone do APK = capa do
+> jogo (`art/capa.png`, recorte quadrado) em todas as
+> densidades, mesmo pacote/assinatura. Hostcheck v121 mede
+> penetracao final ~0 andando contra lateral/frente do carro.
+> Pacote `free-city-v1.2.1-xbox.zip` + `FreeCity-1.2.1.apk`
+> (versionCode 1201). Rollback: v1.2.0.
+>
+> Antes, **v1.2.0** (30/12/2026) — arvores exatas do
 > **Stylized Tree Pack do Quaternius** (CC0; link enviado pelo
 > Arthur; Drive do pacote com cota estourada, baixado o mesmo
 > pacote de 45 modelos pelo itch.io Textured LowPoly Trees):
