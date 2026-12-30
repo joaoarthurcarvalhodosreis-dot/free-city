@@ -3,7 +3,7 @@
 Pacotes gerados durante o desenvolvimento (antes com o nome Cidade Livre).
 Os binários ficam nas releases deste repositório (o envio de código pelo conector aceita só texto). Esta lista guarda nome, data, tamanho e SHA-256 de cada pacote. Nenhum pacote autodestrutivo foi publicado.
 
-**Atual:** `free-city-v1.1.4-xbox.zip` + `FreeCity-1.1.4.apk` (modelos melhorados: personagens/fachadas/props/veiculos com detalhe de perto, cor solida sem textura; fachadas inspiradas no Downtown City MegaKit do Quaternius, CC0). **Rollback:** `free-city-v1.1.3-xbox.zip` + `FreeCity-1.1.3.apk`.
+**Atual:** `free-city-v1.1.5-xbox.zip` + `FreeCity-1.1.5.apk` (Back alterna 3 distancias de camera a pe/de carro, segurar Back abre o mapa; contador de FPS e distancia de renderizacao nas OPCOES; personagens mais naturais com jaqueta/camiseta/jeans/bota; ECDSA i15/m15 corrige o SIG71/codigo 27 no Xbox). **Rollback:** `free-city-v1.1.4-xbox.zip` + `FreeCity-1.1.4.apk`.
 
 ## Pacotes Xbox (.zip)
 
@@ -99,6 +99,9 @@ Os binários ficam nas releases deste repositório (o envio de código pelo cone
 | `free-city-v1.1.0-xbox.zip` | 2026-12-28 | 6806959 | `a0e82549619882ba30b573cab19cac9e5a4bb45afe6d70a6700db0abc299b727` |
 | `free-city-v1.1.1-xbox.zip` | 2026-12-28 | 6783779 | `3dd2a4f6f0609559e359d4e45ab323318f0c3b1511fe7949a132ce74081bc0a5` |
 | `free-city-v1.1.2-xbox.zip` | 2026-12-28 | 6784025 | `220bc2184c85420d0fb20586055d543fc142b6b741efd2f1f5ac260495a7b6dd` |
+| `free-city-v1.1.3-xbox.zip` | 2026-12-29 | 6774269 | `734569161d1521ce35477788c0c3177c27457ae27c05c453aa6a69a3a99542c9` |
+| `free-city-v1.1.4-xbox.zip` | 2026-12-29 | 6787970 | `293c63e5c1c09e92aef4a544d4cf3bef0a126ac7621ff49379170b264cb075f8` |
+| `free-city-v1.1.5-xbox.zip` | 2026-12-29 | 6791741 | `83523a630885b02761ef1d6e05031f13b573781fb894e5cfeae04d3490dc7316` |
 
 ## APKs Android (.apk)
 
@@ -135,6 +138,9 @@ Os binários ficam nas releases deste repositório (o envio de código pelo cone
 | `FreeCity-1.1.0.apk` | 2026-12-28 | 1328031 | `2efd572e8bdeaf9f15a4c690b1b9a5696f5c8ad4d1e877f4166b84067c7fe8f9` |
 | `FreeCity-1.1.1.apk` | 2026-12-28 | 1328031 | `b5c1d8e5cbd8b1be6f6fafdff89cac91bd5fa845ff2452bb66272350388f3f68` |
 | `FreeCity-1.1.2.apk` | 2026-12-28 | 1328031 | `1bed7ad6ca36d18a11d7bfaf4b70af184a36d8b5a2249a9c02c0f5db1b66c049` |
+| `FreeCity-1.1.3.apk` | 2026-12-29 | 1328031 | `0d4dea104fdf97d968a9753bd4eebc8baf70c8edb35c760cef5c000e52d487a8` |
+| `FreeCity-1.1.4.apk` | 2026-12-29 | 1348511 | `ee76c74e020bb73508993e837d7041aa91cd0a0ffbb5f7bba3d2090aad4e8b0c` |
+| `FreeCity-1.1.5.apk` | 2026-12-29 | 1356703 | `2d0de78196eb2888b8852aaa162e6239f9a3215156d3a35a8e4e9a3ad3ecee7a` |
 | `CidadeLivre-1.0-primeira-versao.apk` | 2026-12-28 | 516942 | `41ec6e29897106699f996f29b8c602b9820871b3f80439cb74677a49352561a6` |
 
 O `CidadeLivre-1.0-primeira-versao.apk` é um APK novo da primeira versão (v1, que só existia no Xbox), reconstruído a partir da especificação dela com os controles touch estilo Xbox da 1.0; fica anexado na release de arquivo v1/v2/v4 e instala ao lado do Free City atual (package separado). Código em `android-v1/`.

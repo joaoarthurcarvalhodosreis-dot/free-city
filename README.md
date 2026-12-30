@@ -9,21 +9,26 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.1.4** (29/12/2026) — modelos melhorados:
-> personagens com cabelo/barba/distintivo por tipo de perto,
-> fachadas com moldura/cruzeta/peitoril nas janelas, vitrine com
-> montantes e porta, casa com venezianas/varanda, props com
-> ripas/borda/rodinhas, arvore com galhos/frutas, poste com
-> escora, barco com guarda-corpo/bancos/volante, helicoptero
-> com porta/faixa/pontas amarelas nas pas, tanque com rodas da
-> lagarta/antena/freio de boca e carros com lampada dupla/seta
-> lateral. Tudo cor solida, sem textura, detalhe so de perto
-> (LOD existente). Fachadas/props inspirados no Downtown City
-> MegaKit do Quaternius (CC0 1.0, quaternius.itch.io) — nenhum
-> mesh importado, so referencia de proporcao/detalhe.
-> Pacote `free-city-v1.1.4-xbox.zip` + `FreeCity-1.1.4.apk`
-> (versionCode 1104). Rollback: v1.1.3.
+> **Estado:** **v1.1.5** (29/12/2026) — camera e visao: toque no
+> Back alterna 3 distancias de camera (perto/media/longe, a pe e
+> de carro, proporcional ao veiculo), segurar Back abre o mapa
+> grande (toque fecha). Contador de FPS de volta, ligado so nas
+> OPCOES e salvo no config. Distancia de renderizacao maior por
+> padrao (OPCOES: NORMAL/LONGE/MUITO LONGE; fog/LOD/atores
+> acompanham). Personagens mais naturais (ref. foto do Arthur):
+> proporcoes ajustadas, jaqueta aberta sobre camiseta com lapelas
+> e gola levantada, jeans reto com bolsos, bota de cano escuro,
+> olhos de perto — cor solida, sem textura, detalhe por LOD.
+> Atualizador: ECDSA/EC trocados p/ implementacao i15/m15 do
+> BearSSL (no Xbox real a v1.1.4 falhou o SIG71 do autoteste e o
+> handshake com o GitHub caiu no codigo 27 com assinatura de 71
+> bytes; i15 evita os produtos de 64 bits do i31/m31). Autoteste
+> ganhou SIG71B (r32/s33) e SIG69 (r31/s32). B cancela a procura
+> e volta da tela de atualizacao sem travar.
+> Pacote `free-city-v1.1.5-xbox.zip` + `FreeCity-1.1.5.apk`
+> (versionCode 1105). Rollback: v1.1.4.
 >
+> Antes, **v1.1.4** — modelos melhorados (ver historico).
 > Antes, **v1.1.3** (28/12/2026) — atualizador: handshake
 > restrito a secp256r1+SHA-256 (a v1.1.1 validou o certificado no
 > Xbox real mas falhou a assinatura do ServerKeyExchange, código

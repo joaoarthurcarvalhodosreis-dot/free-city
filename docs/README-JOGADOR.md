@@ -1,8 +1,10 @@
-# Free City — v1.1.2
+# Free City — v1.1.5
 
-> **Versão 1.1.2**: a procura de atualização no Xbox passou a usar
-> só o caminho provado no console e ganhou AUTOTESTE TLS no menu
-> inicial. Instale esta
+> **Versão 1.1.5**: toque no **Back** muda a distância da câmera
+> (perto/média/longe, a pé e de carro); **segure Back** para o mapa
+> grande. Contador de FPS e distância de renderização nas
+> **OPÇÕES**. Personagens mais naturais. Correção da assinatura
+> TLS do atualizador no Xbox. Instale esta
 > na mão uma vez; as próximas o jogo oferece sozinho. Desde a
 > 1.1.0 o jogo procura atualização sozinho
 > no GitHub e oferece baixar, sem precisar de PC. A base é a
@@ -17,6 +19,8 @@ ilhas, helicóptero e multiplayer para até 8 jogadores — no mesmo Wi-Fi
 ou online, inclusive Xbox com celular.
 
 **Um jogo de 1616Arth, feito com Caju.** 🍊
+
+Fachadas e props inspirados no Downtown City MegaKit do Quaternius (CC0).
 
 ## Instalar
 
@@ -36,7 +40,7 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 
 - **Analógico esquerdo** anda, **segure A** para correr, **direito** é a câmera.
 - Encoste num carro e aperte **Y** para entrar. **RT** acelera, **LT** freia.
-- **Back** abre o mapa grande. No mapa, aperte **X perto do objetivo**
+- **Toque no Back** muda a câmera (perto/média/longe). **Segure Back** abre o mapa grande; toque no Back fecha. No mapa, aperte **X perto do objetivo**
   para ligar a seta que aponta para ele; **X** em outro lugar coloca seu
   marcador pessoal.
 - Perto do objetivo, **RB** inicia a missão. A mensagem do objetivo só
@@ -58,7 +62,8 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 | Mirar / atirar | Segurar LT / RT mirando |
 | Cobertura / roda de armas | Toque LB / segure LB |
 | Roda de assistência (kit médico) | Segure LB e aperte RT ou LT |
-| Mapa grande | Back |
+| Câmera perto/média/longe | Toque no Back |
+| Mapa grande | Segurar Back |
 | Celular | D-pad cima (longe de pedestres) |
 | Cancelar missão/trabalho | Segurar D-pad baixo |
 | Pausa e ajuda | Start |
@@ -66,7 +71,7 @@ trocar o `default.xex` dentro dela — o save continua o mesmo.
 A lista completa, incluindo veículo, moto, barco e helicóptero, está
 dentro do jogo em **Start → AJUDA E CONTROLES**.
 
-## Atualização automática (v1.1.2)
+## Atualização automática (v1.1.5)
 
 - Ao abrir, o jogo procura a versão mais nova no GitHub em segundo
   plano (sem travar a tela inicial). Se houver, aparece a tela
@@ -138,7 +143,7 @@ Na tela inicial:
   sozinho) e passa IP + código. Se o roteador não colaborar, abra a porta
   **UDP 27960** para o IP do Xbox no roteador.
 
-Xbox e celular jogam juntos: no celular, use o **APK 1.1.2** do Free
+Xbox e celular jogam juntos: no celular, use o **APK 1.1.5** do Free
 City (instala por cima do antigo e mantém o progresso do celular). Todos precisam estar em versões compatíveis; se aparecer
 "versão diferente", atualize os dois jogos.
 

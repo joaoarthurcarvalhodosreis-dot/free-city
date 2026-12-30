@@ -311,6 +311,7 @@ static void weather_reset() {
 // rebuilds when they move enough. Declared here: daynight_apply
 // (next) recomputes them from the cloud cover.
 static float g_fog_near = 65.0f, g_fog_far = 185.0f;
+static int g_view_sel; // v1.1.5 definido junto do HUD (abaixo)
 static float g_sea_fog = 0; // v3.19 storm at sea pulls fog in
 static bool g_fog_lut_ready = false;
 static float g_clock_h = 8.0f;              // game hour 0..24
@@ -371,7 +372,10 @@ static void daynight_apply() {
         g_amb_g = clampf(g_amb_g + fl * 0.88f, 0, 1.25f);
         g_amb_b = clampf(g_amb_b + fl * 0.95f, 0, 1.3f);
     }
-    float want_near = 65.0f - 32.0f * cl, want_far = 185.0f - 78.0f * cl;
+    float vm115 = g_view_sel == 2 ? 1.55f :
+                  g_view_sel == 1 ? 1.30f : 1.0f;
+    float want_near = (65.0f - 32.0f * cl) * vm115;
+    float want_far = (185.0f - 78.0f * cl) * vm115;
     want_near *= 1.0f - 0.35f * g_sea_fog; // v3.19 mar em tempestade
     want_far *= 1.0f - 0.45f * g_sea_fog;
     if (fabsf(want_near - g_fog_near) > 1.5f ||
@@ -553,6 +557,15 @@ static void apply_detail() {
     g_shadow_dist = fx >= 2 ? 30.0f : fx == 1 ? 42.0f : 55.0f;
     g_rain_cap = fx >= 3 ? 0.30f : fx == 2 ? 0.40f : fx == 1 ? 0.55f : 0.8f; // v3.23 chuva leve
     g_actor_dist = fx >= 3 ? 120.0f : fx == 2 ? 150.0f : 195.0f;
+    {   // v1.1.5 distancia de renderizacao (OPCOES)
+        float vm = g_view_sel == 2 ? 1.55f :
+                   g_view_sel == 1 ? 1.30f : 1.0f;
+        g_detail_windows *= vm;
+        g_detail_trees *= vm;
+        g_detail_dashes *= vm;
+        g_detail_buildings *= vm;
+        g_actor_dist *= vm;
+    }
     if (detail_tight()) { // v0.4.12: cortes 720p eram o pop-in
         // (janelas sumiam a ~20 m); detalhe barato fica longe,
         // quem cede e particula/sombra/fog.
@@ -563,10 +576,18 @@ static void apply_detail() {
         g_detail_particles = g_detail_particles / 2;
         g_fog_block = 48;
         g_shadow_dist = g_shadow_dist > 24.0f ? 24.0f : g_shadow_dist;
-        g_actor_dist = g_actor_dist > 135.0f ? 135.0f : g_actor_dist;
+        float actor_cap = 135.0f * (g_view_sel == 2 ? 1.55f :
+                                    g_view_sel == 1 ? 1.30f : 1.0f);
+        g_actor_dist = g_actor_dist > actor_cap ? actor_cap
+                                                : g_actor_dist;
         FOG_NEAR = 50.0f; FOG_FAR = 150.0f;
     } else {
         FOG_NEAR = 65.0f; FOG_FAR = 185.0f;
+    }
+    {   // v1.1.5 fog acompanha a distancia escolhida
+        float vm = g_view_sel == 2 ? 1.55f :
+                   g_view_sel == 1 ? 1.30f : 1.0f;
+        FOG_NEAR *= vm; FOG_FAR *= vm;
     }
 }
 // v3.22 politica: piso 854x480 INTOCAVEL. Sobe p/ 960x540 so
@@ -5417,6 +5438,15 @@ static float g_spawn_budget_t = 0;   // >=0.6 s between director spawns
 static float g_cam_yaw = 0, g_cam_pitch = 0.32f;
 static float g_time = 0;
 static float g_fps_ema = 60.0f;   // smoothed frame rate for the HUD counter
+// v1.1.5 (Arthur): Back alterna 3 distancias de camera (a pe e
+// de carro); contador de FPS so nas OPCOES; distancia de
+// renderizacao maior por padrao, ajustavel nas OPCOES.
+static int g_cam_sel = 1;    // 0 perto, 1 media (padrao), 2 longe
+static bool g_show_fps = false; // OPCOES, salvo no config
+// g_view_sel: 0 normal, 1 longe (padrao), 2 muito longe
+static float view_mul() {
+    return g_view_sel == 2 ? 1.55f : g_view_sel == 1 ? 1.30f : 1.0f;
+}
 static float g_work_ms_ema = 0;    // smoothed CPU work/frame (console)
 static float g_render_ms_ema = 0;  // update+draw share of the work
 static float g_blit_ms_ema = 0;    // blit+present share (native diag)
@@ -5451,7 +5481,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.1.4";
+static const char *VERSION = "V1.1.5";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -5865,6 +5895,9 @@ static void load_config() {
     g_detalhe_want = true;
     g_longe_want = true;
     g_dynres_want = true; // v0.7.3 resol. dinamica chuva
+    g_show_fps = false;   // v1.1.5 contador so se ligar nas OPCOES
+    g_view_sel = 1;       // v1.1.5 renderizacao longe por padrao
+    g_cam_sel = 1;        // v1.1.5 camera media por padrao
     FILE *f = fopen(config_path(), "r");
     if (!f) {
 #ifdef CL_TESTE_TUDO_LIGADO
@@ -5920,6 +5953,12 @@ static void load_config() {
             g_longe_want = v != 0;
         if (sscanf(line, "resol_dinamica_chuva=%d", &v) == 1)
             g_dynres_want = v != 0;
+        if (sscanf(line, "contador_fps=%d", &v) == 1)
+            g_show_fps = v != 0;
+        if (sscanf(line, "distancia_render=%d", &v) == 1)
+            g_view_sel = clampi(v, 0, 2);
+        if (sscanf(line, "camera_dist=%d", &v) == 1)
+            g_cam_sel = clampi(v, 0, 2);
         if (sscanf(line, "padrao_v072=%d", &v) == 1 && v == 1)
             cfg_v072 = true;
     }
@@ -5972,6 +6011,9 @@ static bool save_config() {
     fprintf(f, "detalhe_res=%d\n", g_detalhe_want ? 1 : 0);
     fprintf(f, "longe_barato=%d\n", g_longe_want ? 1 : 0);
     fprintf(f, "resol_dinamica_chuva=%d\n", g_dynres_want ? 1 : 0);
+    fprintf(f, "contador_fps=%d\n", g_show_fps ? 1 : 0);
+    fprintf(f, "distancia_render=%d\n", g_view_sel);
+    fprintf(f, "camera_dist=%d\n", g_cam_sel);
     fprintf(f, "padrao_v072=1\n");
     if (g_cfg_dicas_done) fprintf(f, "dicas=1\n");
     { char ipbuf[16];
@@ -18845,10 +18887,11 @@ static void cam_faces(const Building &b, F fn) {
 // v2.7 streetlights at road intersections: pole + arm always, warm
 // glow sprite + light pool on the asphalt at night. Near camera only.
 static void draw_streetlights() {
-    int i0 = clampi(block_index(cam_pos.x - 122.0f), 0, GRID);
-    int i1 = clampi(block_index(cam_pos.x + 122.0f) + 1, 0, GRID);
-    int j0 = clampi(block_index(cam_pos.z - 122.0f), 0, GRID);
-    int j1 = clampi(block_index(cam_pos.z + 122.0f) + 1, 0, GRID);
+    float grid_r = 122.0f * view_mul(); // v1.1.5
+    int i0 = clampi(block_index(cam_pos.x - grid_r), 0, GRID);
+    int i1 = clampi(block_index(cam_pos.x + grid_r) + 1, 0, GRID);
+    int j0 = clampi(block_index(cam_pos.z - grid_r), 0, GRID);
+    int j1 = clampi(block_index(cam_pos.z + grid_r) + 1, 0, GRID);
     for (int i = i0; i <= i1; i++) {
         for (int j = j0; j <= j1; j++) {
             float x = road_line(i) + 6.5f, z = road_line(j) + 6.5f;
@@ -18947,7 +18990,10 @@ static void draw_ground() {
             else if (side == 2) { x0 = -EXT; x1 = -S; z0 = a0; z1 = a1; }
             else { x0 = S; x1 = EXT; z0 = a0; z1 = a1; }
             float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
-            if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) > (detail_tight() ? 190.0f : 320.0f) * (detail_tight() ? 190.0f : 320.0f))
+            float prop_cut = (detail_tight() ? 190.0f : 320.0f) *
+                             view_mul();
+            if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) >
+                prop_cut * prop_cut)
                 continue;
             if (!sphere_visible(cx, 0, cz, 130.0f)) continue;
             uint32_t c = ((i + side) & 1) ? 0x3578B5 : 0x2E6DA8;
@@ -18991,7 +19037,7 @@ static void draw_ground() {
         for (int seg = 0; seg < 9; seg++) {
             float a0 = -CITY_HALF + seg * 96.0f, a1 = a0 + 96.0f;
             float mid = (a0 + a1) * 0.5f;
-            float road_r = detail_tight() ? 115.0f : 215.0f;
+            float road_r = (detail_tight() ? 115.0f : 215.0f) * view_mul();
             if (dist2_xz(line - cam_pos.x, mid - cam_pos.z) > road_r * road_r &&
                 dist2_xz(mid - cam_pos.x, line - cam_pos.z) > road_r * road_r)
                 continue;
@@ -20236,7 +20282,8 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                         uint32_t cap_col = 0) { // v0.7.0 roupa
     float dx = x - cam_pos.x, dz = z - cam_pos.z;
     float dist2 = dx * dx + dz * dz;
-    if (dist2 > 210.0f * 210.0f) return;
+    float actor_cut = 210.0f * view_mul();
+    if (dist2 > actor_cut * actor_cut) return;
     if (!sphere_visible(x, y + 1.0f, z, 2.6f)) return;
     int sides = dist2 < 30.0f * 30.0f ? 8 : dist2 < 70.0f * 70.0f ? 6 : 4;
     bool detail = sides == 8;
@@ -20378,8 +20425,14 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             kx = hx; ky = 0.62f; kz = 0.30f * sw2;
             ax = hx; ay = 0.25f + 0.75f * sw2; az = 0.95f * sw2;
         }
+        // v1.1.5 jeans reto: coxa/canela mais cheias e uniformes
         limb(hx, hip_y + base, 0, kx, ky, kz, ax, ay, az,
-             female ? 0.105f : 0.115f, 0.078f, 0.055f, pants, shin71);
+             female ? 0.108f : 0.118f, 0.082f, 0.062f, pants, shin71);
+        if (sides >= 6 && shin71 == pants &&
+            pose != POSE_SWIM) // bota: cano escuro sobre o tornozelo
+            segment(lerpf(kx, ax, 0.55f), lerpf(ky, ay, 0.55f),
+                    lerpf(kz, az, 0.55f), 0.068f, 0.064f,
+                    ax, ay + 0.02f, az, 0.064f, 0.060f, 0x1B1B1B);
         // foot: wedge forward from ankle
         facet(P3(ax - 0.05f, ay - 0.03f, az - 0.05f),
               P3(ax + 0.05f, ay - 0.03f, az - 0.05f),
@@ -20397,8 +20450,10 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                   0xECEFF1);
     }
     // ---- torso rings: pelvis -> waist -> chest -> shoulders
-    float pw = female ? 0.185f : 0.175f, ww = female ? 0.135f : 0.155f;
-    float cw = female ? 0.185f : 0.205f, sw = female ? 0.205f : 0.235f;
+    // v1.1.5 proporcoes mais naturais (ref. foto do Arthur):
+    // ombro um pouco mais estreito, cintura marcada, quadril ok
+    float pw = female ? 0.185f : 0.175f, ww = female ? 0.130f : 0.148f;
+    float cw = female ? 0.180f : 0.198f, sw = female ? 0.198f : 0.226f;
     float y0 = hip_y - 0.06f + base, y1 = hip_y + 0.24f + base;
     float y2 = hip_y + 0.48f + base, y3 = hip_y + 0.62f + base;
     // v0.4.12 balanco lateral do quadril/ombros na passada
@@ -20430,6 +20485,36 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                   P3(cw * 0.66f, y1 + 0.06f, 0.115f),
                   P3(-cw * 0.66f, y1 + 0.06f, 0.115f),
                   kind == PED_POLICE ? 0x16365E : 0x263238);
+    }
+    if (detail) {
+        // v1.1.5 jaqueta aberta sobre camiseta (foto): duas
+        // lapelas da cor da camisa + faixa central clara da
+        // camiseta + gola levantada atras do pescoco. Policia/
+        // rival/aliado mantem o colete/distintivo de cima.
+        uint32_t tee = kind == PED_POLICE || kind == PED_CORRUPT
+                           ? 0xECEFF1
+                           : shade(shirt, 1.55f);
+        facet(P3(-0.075f, y2 + 0.20f, 0.118f),
+              P3(0.075f, y2 + 0.20f, 0.118f),
+              P3(0.065f, y1 + 0.02f, 0.112f),
+              P3(-0.065f, y1 + 0.02f, 0.112f), tee);
+        for (int sd = -1; sd <= 1; sd += 2) // lapelas
+            facet(P3(sd * 0.075f, y2 + 0.20f, 0.122f),
+                  P3(sd * cw * 0.92f, y2 + 0.14f, 0.105f),
+                  P3(sd * cw * 0.88f, y1 + 0.02f, 0.100f),
+                  P3(sd * 0.065f, y1 + 0.02f, 0.116f),
+                  shade(shirt, 0.82f));
+        facet(P3(-0.11f, y3 + 0.10f, -0.085f), // gola levantada
+              P3(0.11f, y3 + 0.10f, -0.085f),
+              P3(0.13f, y3 - 0.04f, -0.115f),
+              P3(-0.13f, y3 - 0.04f, -0.115f), shade(shirt, 0.78f));
+        // bolsos do jeans (frente)
+        for (int sd = -1; sd <= 1; sd += 2)
+            facet(P3(sd * 0.05f, y0 + 0.10f, 0.112f),
+                  P3(sd * 0.15f, y0 + 0.10f, 0.098f),
+                  P3(sd * 0.14f, y0 - 0.02f, 0.100f),
+                  P3(sd * 0.06f, y0 - 0.02f, 0.114f),
+                  shade(pants, 0.78f));
     }
     if (detail && civ71) {
         // v0.7.1 faixa da camisa + mochila (so de perto)
@@ -20476,6 +20561,13 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
     if (detail) { // nose wedge + eyes shade
         facet(P3(-0.025f, hy + 0.10f, 0.125f), P3(0.025f, hy + 0.10f, 0.125f),
               P3(0, hy + 0.055f, 0.165f), P3(0, hy + 0.055f, 0.165f), skin);
+        // v1.1.5 olhos simples (rosto mais natural de perto)
+        for (int sd = -1; sd <= 1; sd += 2)
+            facet(P3(hx2 + sd * 0.028f, hy + 0.135f, 0.112f),
+                  P3(hx2 + sd * 0.062f, hy + 0.135f, 0.104f),
+                  P3(hx2 + sd * 0.062f, hy + 0.112f, 0.108f),
+                  P3(hx2 + sd * 0.028f, hy + 0.112f, 0.116f),
+                  0x1B1410);
         // v0.7.1 oculos escuros em parte dos civis
         if (civ71 && h % 5 == 0)
             facet(P3(-0.085f, hy + 0.145f, 0.118f),
@@ -20695,7 +20787,8 @@ static void draw_ramps() {
 }
 static void draw_vehicle(const Vehicle &v, bool is_player) {
     float d2 = dist2_xz(v.x - cam_pos.x, v.z - cam_pos.z);
-    if (d2 > 215.0f * 215.0f) return;
+    float veh_cut = 215.0f * view_mul();
+    if (d2 > veh_cut * veh_cut) return;
     bool far = d2 > 95.0f * 95.0f && !is_player;
     bool near = is_player || d2 < 62.0f * 62.0f; // v0.4.12 LOD mais longe
     const VehicleDef &def = veh_def(v.type);
@@ -25460,7 +25553,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.1.4", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.1.5", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -25943,8 +26036,9 @@ static bool upd_frame(const Input &in, float dt) {
             g_upd_sel ^= 1;
             sfx(700, 700, 0.05f, 0.1f, 2);
         }
-        if (in.pressed(XEX_PAD_B)) {
+        if (in.pressed(XEX_PAD_B)) { // v1.1.5 volta sem travar
             g_upd_state = UPDUI_IDLE;
+            g_upd_manual = false;
             return true;
         }
         if (in.pressed(XEX_PAD_A)) {
@@ -25959,6 +26053,13 @@ static bool upd_frame(const Input &in, float dt) {
 #ifdef ANDROID
             cl_upd_android_download_cancel();
 #endif
+            return true;
+        }
+    } else if (g_upd_state == UPDUI_CHECKING) {
+        if (in.pressed(XEX_PAD_B)) { // v1.1.5 B cancela a procura
+            g_upd_cancel = 1;
+            g_upd_manual = false;
+            g_upd_state = UPDUI_IDLE;
             return true;
         }
     } else if (g_upd_state == UPDUI_MSG || g_upd_state == UPDUI_DONE) {
@@ -26213,7 +26314,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.1.4).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.1.5).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -26290,7 +26391,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.1.4) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.1.5) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -26318,6 +26419,20 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.1.5 - CAMERA E VISAO",
+    "  Back muda a camera:",
+    "  perto, media ou longe,",
+    "  a pe e de carro.",
+    "  Segure Back p/ o mapa.",
+    "  Contador de FPS nas",
+    "  OPCOES, distancia de",
+    "  renderizacao maior e",
+    "  personagens mais",
+    "  naturais: jaqueta,",
+    "  camiseta, jeans e bota.",
+    "  Atualizador: correcao",
+    "  da assinatura TLS.",
+    "",
     "V1.1.4 - MODELOS NOVOS",
     "  Carros, pessoas, predios",
     "  e props mais bem-acabados,",
@@ -26454,7 +26569,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.1.4) jogam",
+    "  celular (APK 1.1.5) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -26901,7 +27016,7 @@ static int g_options_sel = 0; // 0 res,1 saida,2 copia,3 desenho,
 // 4 vetor,5 perto-longe,6 dcbz (v0.6.4), 7 gravar,8 cena,
 // 9 span,10 copia direta,11 detalhe,12 longe (v0.6.5).
 // Menu com rolagem: janela de 8 linhas segue a selecao.
-static const int OPTIONS_N = 14;
+static const int OPTIONS_N = 17;
 static void options_frame(const Input &in) {
     if (in.pressed(XEX_PAD_B) || in.pressed(XEX_PAD_BACK)) {
         g_overlay = OV_PAUSE;
@@ -27045,6 +27160,26 @@ static void options_frame(const Input &in) {
         save_config();
 #endif
         break;
+    case 14: // v1.1.5 contador de FPS (so aqui, Back nao mexe)
+        g_show_fps = !g_show_fps;
+        set_msg(g_show_fps ? "CONTADOR DE FPS LIGADO"
+                           : "CONTADOR DE FPS DESLIGADO");
+        save_config();
+        break;
+    case 15: // v1.1.5 distancia de renderizacao
+        g_view_sel = (g_view_sel + (d > 0 ? 1 : 2)) % 3;
+        apply_detail();
+        set_msg(g_view_sel == 0 ? "RENDERIZACAO NORMAL" :
+                g_view_sel == 1 ? "RENDERIZACAO LONGE" :
+                                  "RENDERIZACAO MUITO LONGE");
+        save_config();
+        break;
+    case 16: // v1.1.5 distancia da camera (Back tambem alterna)
+        g_cam_sel = (g_cam_sel + (d > 0 ? 1 : 2)) % 3;
+        set_msg(g_cam_sel == 0 ? "CAMERA PERTO" :
+                g_cam_sel == 1 ? "CAMERA MEDIA" : "CAMERA LONGE");
+        save_config();
+        break;
     default: // v0.7.3 resolucao dinamica na chuva, padrao ligado
 #ifdef ANDROID
         set_msg("CHUVA FLUIDA: SEM EFEITO NO CELULAR");
@@ -27109,6 +27244,14 @@ static void draw_options_menu() {
              g_longe_on ? "LIGADO" : "DESLIGADO");
     snprintf(rows[13], 96, "CHUVA FLUIDA: %s",
              g_dynres_on ? "LIGADA" : "DESLIGADA");
+    snprintf(rows[14], 96, "CONTADOR DE FPS: %s",
+             g_show_fps ? "LIGADO" : "DESLIGADO");
+    snprintf(rows[15], 96, "DISTANCIA DE RENDERIZACAO: %s",
+             g_view_sel == 0 ? "NORMAL" :
+             g_view_sel == 1 ? "LONGE" : "MUITO LONGE");
+    snprintf(rows[16], 96, "CAMERA (BACK): %s",
+             g_cam_sel == 0 ? "PERTO" :
+             g_cam_sel == 1 ? "MEDIA" : "LONGE");
     static const char *HINT[OPTIONS_N] = {
         "520P E O PADRAO FLUIDO. 720P E MAIS NITIDO.",
         "AUTOMATICA E A RECOMENDADA. VALE AO REABRIR.",
@@ -27123,7 +27266,10 @@ static void draw_options_menu() {
         "ENVIA A IMAGEM DIRETO P/ TV.",
         "AJUSTA O DETALHE DISTANTE A RESOLUCAO.",
         "ECONOMIZA NO QUE ESTA LONGE DE VOCE.",
-        "NA CHUVA, SUAVIZA A IMAGEM P/ NAO TRAVAR."};
+        "NA CHUVA, SUAVIZA A IMAGEM P/ NAO TRAVAR.",
+        "MOSTRA OS FPS NO CANTO DA TELA.",
+        "LONGE VE MAIS CIDADE. PODE PESAR NO FPS.",
+        "TOQUE NO BACK TAMBEM MUDA A CAMERA."};
     // janela de 8 linhas seguindo a selecao (v0.6.5: 13 opcoes)
     int first = g_options_sel - 3;
     if (first > OPTIONS_N - 8) first = OPTIONS_N - 8;
@@ -30115,6 +30261,12 @@ static void draw_defeat() {
          0x90A4AE);
 }
 static void draw_hud(bool paused, float show_controls_t) {
+    if (g_show_fps && !paused) { // v1.1.5 so pelas OPCOES
+        char fps_buf[24];
+        snprintf(fps_buf, sizeof(fps_buf), "%d FPS",
+                 (int)lroundf(g_fps_ema));
+        draw_text_shadow_f(6, 6, fps_buf, 0xB9F6CA, 1.0f);
+    }
     char buf[128];
     const float u = (float)g_rw / 512.0f;
     auto S = [&](float v) { return (int)lroundf(v * u); };
@@ -31143,7 +31295,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             "DICA: ANALOGICO ESQUERDO ANDA - SEGURE A CORRE",
             "DICA: ANALOGICO DIREITO CAMERA - X/B PULA",
             "DICA: ENCOSTE NUM CARRO E APERTE Y P/ ENTRAR",
-            "DICA: BACK MAPA - X NO OBJETIVO LIGA A SETA",
+            "DICA: SEGURE BACK P/ MAPA - X NO OBJETIVO LIGA A SETA",
             "DICA: PERTO DO OBJETIVO, RB INICIA A MISSAO",
             "DICA: D-PAD CIMA ABRE O CELULAR (LONGE DE GENTE)",
             "DICA: SEGURE LT P/ MIRAR - RT ATIRA MIRANDO",
@@ -31302,7 +31454,8 @@ static void draw_hud(bool paused, float show_controls_t) {
             "  A FREIO  RB METRALHADORA  B FOGUETE",
             "  TOQUE Y SAIR POUSADO",
             "GERAL",
-            "  BACK MAPA: D-PAD FILTRO, ANALOG ZOOM/PAN",
+            "  BACK CAMERA (3 DISTANCIAS) - SEGURE BACK: MAPA",
+            "  MAPA: D-PAD FILTRO, ANALOG ZOOM/PAN, TOQUE BACK FECHA",
             "  MAPA: X NO OBJETIVO LIGA A SETA",
             "  MAPA: X LONGE DELE COLOCA SEU MARCADOR",
             "  CAMPANHA: RB INICIA OBJETIVO NO MARCADOR",
@@ -31335,7 +31488,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             " RB ATIRA (UMA MAO)  LB ARMAS",
             "HELI: RT SOBE LT DESCE",
             " A FREIO RB TIRO B FOGUETE Y SAI",
-            "BACK MAPA (X SETA/MARCADOR) START PAUSA",
+            "BACK CAMERA - SEGURE BACK MAPA - START PAUSA",
             "OBJETIVO PERTO: RB INICIA - SEGURE BAIXO CANCELA",
             "D-PAD CIMA ALIADO/CELULAR/CORRIDA",
             "POSTO RB ABASTECE - CHUVA ESCORREGA",
@@ -31407,14 +31560,19 @@ static void update_camera(float dt) {
     float ty = P.y + (P.heli >= 0 ? 2.4f : P.aiming ? 1.9f :
                       g_cover_on ? 1.15f : 1.55f) -
                g_land_dip * 0.45f;
-    float dist = P.heli >= 0 ? 17.5f :
+    // v1.1.5 Back: 3 distancias (perto/media/longe) a pe e de
+    // carro, proporcionais ao veiculo. Mirando/interior/cobertura
+    // mantem a distancia propria (jogabilidade nao muda).
+    static const float CAM_MUL[3] = {0.68f, 1.0f, 1.45f};
+    float cam_mul = CAM_MUL[clampi(g_cam_sel, 0, 2)];
+    float dist = P.heli >= 0 ? 17.5f * cam_mul :
                  P.vehicle >= 0
                      ? (g_vehicles[P.vehicle].type == VT_BUS ? 15.5f :
                         g_vehicles[P.vehicle].type == VT_BOAT
-                            ? 14.5f : 11.5f) :
+                            ? 14.5f : 11.5f) * cam_mul :
                  g_interior ? (P.aiming ? 3.2f : 6.2f) :
                  g_cover_on && !P.aiming ? 5.6f :
-                 lerpf(7.8f, 4.4f, g_aim_cam_t);
+                 lerpf(7.8f * cam_mul, 4.4f, g_aim_cam_t);
     float cp = cosf(g_cam_pitch), sp = sinf(g_cam_pitch);
     V3 fwd(fwd_x(g_cam_yaw) * cp, -sp, fwd_z(g_cam_yaw) * cp);
     // screen-right on the ground (facing +Z, right is -X)
@@ -31770,34 +31928,49 @@ int main(int, char **) {
         // below so physics stays stable and game speed correct at low fps
         float dt = clampf(dt_raw, 0.001f, 0.1f);
 
-        // Back: toque abre/fecha o mapa grande. Segurar nao faz
-        // nada na versao de jogador (sem contador). Back+Start
-        // segurado sai do jogo, nunca com o Guide aberto. No
-        // menu inicial, Back volta uma tela.
+        // v1.1.5 Back (Arthur): toque alterna a distancia da
+        // camera (perto/media/longe); segurar abre/fecha o mapa
+        // grande. Com o mapa aberto, toque fecha. Back+Start
+        // segurado sai do jogo. No menu inicial, Back volta.
         {
             static float back_hold_t = 0;
+            static bool back_map_done = false;
             bool back_held = (in.pad.buttons & XEX_PAD_BACK) &&
                              !(in.pad.buttons & XEX_PAD_START) &&
                              !lan_menu_active() && g_overlay == OV_NONE;
             if (back_held) {
                 back_hold_t += dt_raw;
+                if (back_hold_t >= 0.45f && !back_map_done) {
+                    back_map_done = true;
+                    g_bigmap = !g_bigmap;
+                    if (g_bigmap) {
+                        g_map_cur_x = P.x; g_map_cur_z = P.z;
+                        g_map_cx = 0; g_map_cz = 120.0f;
+                        g_map_zoom = 1.0f;
+                        if (g_tut_step == 3) {
+                            g_tut_step = 4; g_tut_t = 0;
+                        }
+                    }
+                }
             } else {
                 if ((in.prev.buttons & XEX_PAD_BACK) &&
                     !(in.pad.buttons & XEX_PAD_BACK) &&
                     !(in.prev.buttons & XEX_PAD_START) &&
                     !lan_menu_active() && g_overlay == OV_NONE &&
                     back_hold_t > 0.0f && back_hold_t < 0.45f) {
-                    g_bigmap = !g_bigmap;
-                    if (g_bigmap) { // v3.21 cursor em voce
-                        g_map_cur_x = P.x; g_map_cur_z = P.z;
-                        g_map_cx = 0; g_map_cz = 120.0f;
-                        g_map_zoom = 1.0f;
-                    }
-                    if (g_bigmap && g_tut_step == 3) {
-                        g_tut_step = 4; g_tut_t = 0;
+                    if (g_bigmap) {
+                        g_bigmap = false;
+                    } else {
+                        g_cam_sel = (g_cam_sel + 1) % 3;
+                        save_config();
+                        set_msg(g_cam_sel == 0 ? "CAMERA PERTO" :
+                                g_cam_sel == 1 ? "CAMERA MEDIA" :
+                                                 "CAMERA LONGE");
+                        sfx(700, 700, 0.05f, 0.1f, 2);
                     }
                 }
                 back_hold_t = 0;
+                back_map_done = false;
             }
         }
         if ((in.pad.buttons & XEX_PAD_BACK) && (in.pad.buttons & XEX_PAD_START) &&
@@ -38991,7 +39164,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.1.4") == 0;
+                                    strcmp(VERSION, "V1.1.5") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -39612,7 +39785,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -39718,7 +39891,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -39816,7 +39989,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -40135,7 +40308,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -40503,7 +40676,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -40778,7 +40951,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -40935,7 +41108,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -41030,12 +41203,12 @@ int main(int, char **) {
                                            "NOVIDADES") == 0 &&
                                     strcmp(PAUSE_OPTS[5],
                                            "AJUDA E CONTROLES") == 0;
+                                // v1.1.5: contador de FPS voltou a
+                                // pedido do Arthur (so nas OPCOES);
+                                // changelog pode falar dele.
                                 bool log_clean = true;
                                 for (int i = 0; i < CHANGELOG_N; i++)
-                                    if (strstr(CHANGELOG[i],
-                                               "CONTADOR") ||
-                                        strstr(CHANGELOG[i], "FPS") ||
-                                        strstr(CHANGELOG[i], "EXP)"))
+                                    if (strstr(CHANGELOG[i], "EXP)"))
                                         log_clean = false;
                                 // save/config da v0.7.3 carregam
                                 { FILE *cf = fopen(config_path(),
@@ -41133,7 +41306,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -41347,8 +41520,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.1.4") &&
-                                    strcmp(VERSION, "V1.1.4") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.1.5") &&
+                                    strcmp(VERSION, "V1.1.5") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -41417,7 +41590,7 @@ int main(int, char **) {
                                         !upd_parse_release(json_pre, rel3);
                                     UpdVersion va, vb;
                                     bool cmp_ok =
-                                        upd_parse_version("v1.1.4", va) &&
+                                        upd_parse_version("v1.1.5", va) &&
                                         upd_parse_version("1.0.9", vb) &&
                                         upd_version_cmp(va, vb) > 0 &&
                                         !upd_parse_version("v1.2-beta", va);
@@ -41448,6 +41621,126 @@ int main(int, char **) {
                                            pre_ok, cmp_ok, sha_ok,
                                            v110_ok ? "OK" : "FAIL");
                                     if (!v110_ok) return 110;
+                                }
+                                // ---- v1.1.5 camera/FPS/distancia/TLS ----
+                                {
+                                    char st_out[256] = "";
+                                    bool tls_ok = upd_selftest(
+                                        st_out, sizeof(st_out)) &&
+                                        strstr(st_out, "SIG71 OK") &&
+                                        strstr(st_out, "SIG71B OK") &&
+                                        strstr(st_out, "SIG69 OK");
+                                    printf("HOSTCHECK v115 autoteste: %s\n",
+                                           st_out);
+                                    // camera: 3 distancias a pe/carro
+                                    clear17(); spawn_initial_world();
+                                    g_overlay = OV_NONE;
+                                    g_bigmap = false; g_interior = 0;
+                                    P.vehicle = -1; P.heli = -1;
+                                    P.aiming = false; g_cover_on = false;
+                                    g_aim_cam_t = 0;
+                                    P.x = 0.0f; P.z = 0.0f; P.y = 0;
+                                    g_cam_yaw = 0; g_cam_pitch = 0.30f;
+                                    float foot_d[3], car_d[3];
+                                    for (int i = 0; i < 3; i++) {
+                                        g_cam_sel = i;
+                                        update_camera(0);
+                                        foot_d[i] = sqrtf(
+                                            dist2_xz(cam_pos.x - P.x,
+                                                     cam_pos.z - P.z));
+                                    }
+                                    int vi = -1;
+                                    for (int i = 0; i < MAX_VEHICLES; i++)
+                                        if (g_vehicles[i].active &&
+                                            g_vehicles[i].type != VT_MOTO &&
+                                            g_vehicles[i].type != VT_BUS &&
+                                            g_vehicles[i].type != VT_BOAT) {
+                                            vi = i; break;
+                                        }
+                                    P.vehicle = vi;
+                                    for (int i = 0; i < 3; i++) {
+                                        g_cam_sel = i;
+                                        update_camera(0);
+                                        car_d[i] = sqrtf(
+                                            dist2_xz(cam_pos.x - P.x,
+                                                     cam_pos.z - P.z));
+                                    }
+                                    P.vehicle = -1;
+                                    bool cam_ok = foot_d[0] < foot_d[1] &&
+                                        foot_d[1] < foot_d[2] &&
+                                        car_d[0] < car_d[1] &&
+                                        car_d[1] < car_d[2];
+                                    // opcoes: FPS/distancia/camera
+                                    g_overlay = OV_OPTIONS;
+                                    g_show_fps = false;
+                                    g_options_sel = 14;
+                                    options_frame(mk_input(
+                                        XEX_PAD_RIGHT, 0, 0, 0, 0));
+                                    bool fps_ok = g_show_fps;
+                                    g_view_sel = 0; apply_detail();
+                                    float bld0 = g_detail_buildings;
+                                    float fog0 = FOG_FAR;
+                                    g_options_sel = 15;
+                                    options_frame(mk_input(
+                                        XEX_PAD_RIGHT, 0, 0, 0, 0));
+                                    bool view_ok = g_view_sel == 1 &&
+                                        g_detail_buildings > bld0 * 1.2f &&
+                                        FOG_FAR > fog0 * 1.2f;
+                                    g_cam_sel = 1;
+                                    g_options_sel = 16;
+                                    options_frame(mk_input(
+                                        XEX_PAD_RIGHT, 0, 0, 0, 0));
+                                    cam_ok = cam_ok && g_cam_sel == 2;
+                                    draw_scene(); draw_hud(false, 0);
+                                    draw_options_menu();
+                                    dump_bmp("host-v115-opcoes.bmp");
+                                    g_overlay = OV_NONE;
+                                    // config roundtrip das 3 chaves
+                                    save_config();
+                                    g_show_fps = false;
+                                    g_view_sel = 0; g_cam_sel = 0;
+                                    load_config();
+                                    bool cfg115_ok = g_show_fps &&
+                                        g_view_sel == 1 &&
+                                        g_cam_sel == 2;
+                                    // B cancela procura / volta do
+                                    // disponivel sem travar
+                                    g_lan_mode = LUI_MENU;
+                                    g_upd_state = UPDUI_CHECKING;
+                                    g_upd_manual = true;
+                                    bool b1 = upd_frame(mk_input(
+                                        XEX_PAD_B, 0, 0, 0, 0), 0.016f) &&
+                                        g_upd_state == UPDUI_IDLE;
+                                    g_upd_state = UPDUI_AVAILABLE;
+                                    bool b2 = upd_frame(mk_input(
+                                        XEX_PAD_B, 0, 0, 0, 0), 0.016f) &&
+                                        g_upd_state == UPDUI_IDLE &&
+                                        !g_upd_manual;
+                                    // foto do personagem novo de perto
+                                    clear17(); spawn_initial_world();
+                                    P.vehicle = -1; P.heli = -1;
+                                    P.x = 3.5f; P.z = -30.0f; P.y = 0;
+                                    P.yaw = 3.14159f; g_cam_yaw = 0;
+                                    g_cam_pitch = 0.18f; g_cam_sel = 0;
+                                    g_clock_h = 10.0f;
+                                    daynight_apply();
+                                    update_camera(0); draw_scene();
+                                    draw_hud(false, 0);
+                                    dump_bmp("host-v115-personagem.bmp");
+                                    bool v115_ok = tls_ok && cam_ok &&
+                                        fps_ok && view_ok &&
+                                        cfg115_ok && b1 && b2;
+                                    printf("HOSTCHECK v115 tls=%d cam=%d "
+                                           "fps=%d dist=%d cfg=%d b=%d/%d "
+                                           "pe=%.1f/%.1f/%.1f "
+                                           "carro=%.1f/%.1f/%.1f %s\n",
+                                           tls_ok, cam_ok, fps_ok,
+                                           view_ok, cfg115_ok, b1, b2,
+                                           foot_d[0], foot_d[1],
+                                           foot_d[2], car_d[0],
+                                           car_d[1], car_d[2],
+                                           v115_ok ? "OK" : "FAIL");
+                                    if (!v115_ok) return 115;
                                 }
                             }
                         clear17(); spawn_initial_world();
