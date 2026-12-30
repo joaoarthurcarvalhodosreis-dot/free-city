@@ -136,6 +136,7 @@
 #include "cars_quaternius.h" // v1.1.6 carros Quaternius CC0
 #include "guns_quaternius.h" // v1.1.6 armas Quaternius CC0
 #include "animations_quaternius.h" // v1.1.9 animacoes UAL CC0
+#include "trees_quaternius.h" // v1.2.0 arvores Quaternius CC0
 static void upd_start_selftest(); // v1.1.2, definido junto do atualizador
 #ifndef ANDROID
 #include "upd_transport.h" // HTTPS BearSSL (Xbox/host)
@@ -5568,7 +5569,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.1.9";
+static const char *VERSION = "V1.2.0";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -20326,6 +20327,79 @@ static void draw_prop(const Prop &p) {
     }
 }
 
+
+// v1.2.0 arvores exatas do Stylized Tree Pack (Quaternius
+// CC0): mesh inteiro sem simplificar de perto (<62 m), cores
+// amostradas das texturas originais. Longe cai no desenho
+// leve procedural (LOD), palmeira do porto/ilhas segue
+// procedural (o pacote nao tem palmeira).
+static int qtree_pick(int dist, uint32_t h) {
+    // indices em QTREES: 0-3 comum, 4-6 birch, 7-11 pinheiro,
+    // 12-15 morta. Cada bairro com a sua cara.
+    int r = (int)(h % 100);
+    if (dist == DIST_NORTE) {          // pinheiro + birch
+        if (r < 55) return 7 + (h >> 3) % 5;
+        if (r < 90) return 4 + (h >> 3) % 3;
+        return 12 + (h >> 3) % 4;
+    }
+    if (dist == DIST_OESTE) {          // birch + morta esparsa
+        if (r < 55) return 4 + (h >> 3) % 3;
+        if (r < 85) return (h >> 3) % 4;
+        return 12 + (h >> 3) % 4;
+    }
+    if (dist == DIST_LESTE) {          // comum + birch
+        if (r < 65) return (h >> 3) % 4;
+        return 4 + (h >> 3) % 3;
+    }
+    if (dist == DIST_PORTO || dist == DIST_ILHAS) {
+        if (r < 60) return (h >> 3) % 4;
+        return 7 + (h >> 3) % 5;
+    }
+    // centro: comum, birch de praca
+    if (r < 75) return (h >> 3) % 4;
+    return 4 + (h >> 3) % 3;
+}
+static void draw_qtree(const Tree &t, int dist, uint32_t h) {
+    const QTree &q = *QTREES[qtree_pick(dist, h)];
+    // altura alvo por tipo (m) x escala da arvore
+    float target = q.kind == 1 ? 7.6f : q.kind == 2 ? 7.2f
+                   : q.kind == 3 ? 5.6f : 6.0f;
+    float sc = target * t.s / q.height;
+    float yaw = (h % 628) * 0.01f;
+    float cy = cosf(yaw), sy = sinf(yaw);
+    float gy = island_height(t.x, t.z);
+    static V3 qcam[1750];
+    static float qsx[1750], qsy[1750], qiz[1750];
+    static uint8_t qin[1750];
+    float kx = cam_tan * CAM_ASPECT * 1.002f;
+    float ky = cam_tan * 1.002f;
+    for (int i = 0; i < q.nverts; i++) {
+        const float *vv = &q.verts[i * 3];
+        float lx = vv[0] * sc, lz = vv[2] * sc;
+        V3 w(t.x + lx * cy + lz * sy,
+             gy + (vv[1] - q.ymin) * sc,
+             t.z - lx * sy + lz * cy);
+        V3 cp = to_cam(w);
+        qcam[i] = cp;
+        qin[i] = cam_inside(cp, kx, ky) ? 1 : 0;
+        if (qin[i]) proj_cam(cp, qsx[i], qsy[i], qiz[i]);
+    }
+    for (int ti = 0; ti < q.ntris; ti++) {
+        int a = q.tris[ti * 3], b = q.tris[ti * 3 + 1],
+            d = q.tris[ti * 3 + 2];
+        uint32_t col = q.cols[ti];
+        if (qin[a] && qin[b] && qin[d]) {
+            float area = (qsx[b] - qsx[a]) * (qsy[d] - qsy[a]) -
+                         (qsy[b] - qsy[a]) * (qsx[d] - qsx[a]);
+            if (area >= 0) continue; // v1.1.7 sinal da face
+            raster_tri(qsx[a], qsy[a], qiz[a], qsx[b], qsy[b],
+                       qiz[b], qsx[d], qsy[d], qiz[d],
+                       tint_ambient(col), 255);
+        } else {
+            tri_cam(qcam[a], qcam[b], qcam[d], col, 255);
+        }
+    }
+}
 static void draw_tree(const Tree &t) {
     float d2 = dist2_xz(t.x - cam_pos.x, t.z - cam_pos.z);
     if (d2 > g_detail_trees * g_detail_trees) return;
@@ -20366,6 +20440,10 @@ static void draw_tree(const Tree &t) {
                          mz71 - FX71[i] * 0.34f * t.s),
                       shade(leaf71, 0.85f));
         }
+        return;
+    }
+    if (d2 < 62.0f * 62.0f) { // v1.2.0 modelo exato de perto
+        draw_qtree(t, tdist71, th71);
         return;
     }
     draw_box(V3(t.x, 1.1f * t.s, t.z), 0.22f * t.s, 1.1f * t.s, 0.22f * t.s, 0, 0x6D4C41);
@@ -20505,6 +20583,26 @@ static void person_anim_pose(const PersonAnim &an,
                 out[ARM_J[i]][2] += dz * ARM_W[i];
             }
         }
+    }
+    // v1.2.0 postura (Arthur: "pescoco muito pra dentro,
+    // ficaram todos meio cacunda"): o retarget deixava a
+    // cabeca baixa e p/ frente, afundada nos ombros.
+    // Levanta pescoco/cabeca, puxa o tronco p/ tras e
+    // endireita, sem mudar o movimento dos clipes. Morte,
+    // nado, sentado/dirigindo e rolamento ficam como estao.
+    if (an.clip != QANIM_DEATH_I && an.clip != QANIM_SWIM_FWD_I &&
+        an.clip != QANIM_SWIM_IDLE_I &&
+        an.clip != QANIM_SITTING_IDLE_I &&
+        an.clip != QANIM_SITTING_ENTER_I &&
+        an.clip != QANIM_SITTING_EXIT_I &&
+        an.clip != QANIM_DRIVING_I && an.clip != QANIM_ROLL_I) {
+        out[QJ_CHEST][2] -= 0.03f;
+        out[QJ_NECK][1] += 0.07f; out[QJ_NECK][2] -= 0.04f;
+        out[QJ_HEAD][1] += 0.09f; out[QJ_HEAD][2] -= 0.045f;
+        out[QJ_SHOULDER_L][1] += 0.03f;
+        out[QJ_SHOULDER_L][2] -= 0.03f;
+        out[QJ_SHOULDER_R][1] += 0.03f;
+        out[QJ_SHOULDER_R][2] -= 0.03f;
     }
 }
 static float anim_smooth(float a, float b, float v) {
@@ -27726,7 +27824,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.1.9).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.0).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -27803,7 +27901,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.1.9) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.0) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -27831,6 +27929,23 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.0 - ARVORES NOVAS",
+    "  Arvores da cidade, das",
+    "  pracas e das ilhas sao",
+    "  os modelos exatos do",
+    "  Stylized Tree Pack do",
+    "  Quaternius (CC0): arvore",
+    "  comum, birch branca,",
+    "  pinheiro e arvore morta,",
+    "  cada bairro com as suas.",
+    "  Palmeira segue no porto",
+    "  e nas ilhas.",
+    "  Personagens nao ficam",
+    "  mais cacundas: pescoco",
+    "  levantado e postura",
+    "  endireitada nas",
+    "  animacoes.",
+    "",
     "V1.1.9 - ANIMACOES",
     "  Personagens com as",
     "  animacoes da Universal",
@@ -28047,7 +28162,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.1.9) jogam",
+    "  celular (APK 1.2.0) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -40721,7 +40836,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.1.9") == 0;
+                                    strcmp(VERSION, "V1.2.0") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -41342,7 +41457,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -41448,7 +41563,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -41546,7 +41661,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -41865,7 +41980,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -42233,7 +42348,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -42508,7 +42623,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -42665,7 +42780,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -42863,7 +42978,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43077,8 +43192,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.1.9") &&
-                                    strcmp(VERSION, "V1.1.9") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.0") &&
+                                    strcmp(VERSION, "V1.2.0") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -43853,9 +43968,9 @@ int main(int, char **) {
                                             g_person_tris > 100;
                                         bool name119_ok =
                                             strstr(CHANGELOG[0],
-                                                   "V1.1.9") &&
+                                                   "V1.2.0") &&
                                             strcmp(VERSION,
-                                                   "V1.1.9") == 0 &&
+                                                   "V1.2.0") == 0 &&
                                             LAN_PROTO_VERSION == 7;
                                         bool v119_ok = clips_ok &&
                                             bounds_ok && loco_ok &&
@@ -43973,6 +44088,150 @@ int main(int, char **) {
                                             }
                                             P.aiming = false;
                                             P.holstered = false;
+                                        }
+                                        // v1.2.0 arvores exatas +
+                                        // postura sem cacunda
+                                        {
+                                            int tt = 0, tmin = 99999,
+                                                tmax = 0;
+                                            bool trees_ok =
+                                                QTREE_N == 16;
+                                            for (int i = 0;
+                                                 i < QTREE_N; i++) {
+                                                tt += QTREES[i]->ntris;
+                                                if (QTREES[i]->ntris <
+                                                    tmin)
+                                                    tmin =
+                                                        QTREES[i]
+                                                            ->ntris;
+                                                if (QTREES[i]->ntris >
+                                                    tmax)
+                                                    tmax =
+                                                        QTREES[i]
+                                                            ->ntris;
+                                                if (QTREES[i]->nverts >
+                                                        1750 ||
+                                                    QTREES[i]->height <
+                                                        4.0f)
+                                                    trees_ok = false;
+                                            }
+                                            // distribuicao por bairro
+                                            bool dist_ok =
+                                                QTREES[qtree_pick(
+                                                    DIST_NORTE, 10)]
+                                                        ->kind == 2 &&
+                                                QTREES[qtree_pick(
+                                                    DIST_CENTRO, 10)]
+                                                        ->kind == 0;
+                                            // postura: cabeca alta e
+                                            // atras no idle/andar
+                                            PersonAnim pa;
+                                            pa.clip = QANIM_IDLE_I;
+                                            pa.t = 0.5f;
+                                            float pose120[QJ_COUNT][3];
+                                            person_anim_pose(pa,
+                                                             pose120);
+                                            bool neck_ok =
+                                                pose120[QJ_HEAD][1] >
+                                                    1.66f &&
+                                                pose120[QJ_HEAD][2] <
+                                                    0.04f &&
+                                                pose120[QJ_NECK][1] >
+                                                    1.56f;
+                                            bool v120_ok = trees_ok &&
+                                                dist_ok && neck_ok;
+                                            printf("HOSTCHECK v120 "
+                                                   "arvores=%d tris=%d "
+                                                   "por_arvore=%d-%d "
+                                                   "bairro=%d cabeca="
+                                                   "%.2f/%.2f %s\n",
+                                                   QTREE_N, tt, tmin,
+                                                   tmax, dist_ok,
+                                                   pose120[QJ_HEAD][1],
+                                                   pose120[QJ_HEAD][2],
+                                                   v120_ok ? "OK"
+                                                           : "FAIL");
+                                            if (!v120_ok) return 120;
+                                            // fotos: rua/praca com
+                                            // arvores + postura
+                                            clear17();
+                                            spawn_initial_world();
+                                            for (int i = 0;
+                                                 i < MAX_VEHICLES; i++)
+                                                g_vehicles[i].active =
+                                                    false;
+                                            for (int i = 0;
+                                                 i < MAX_PEDS; i++)
+                                                g_peds[i].active =
+                                                    false;
+                                            // perto de uma arvore
+                                            // de praca p/ a foto
+                                            int ti120 = 0;
+                                            for (int i = 0;
+                                                 i < g_ntrees; i++)
+                                                if (district_at(
+                                                        g_trees[i].x,
+                                                        g_trees[i].z) ==
+                                                    DIST_CENTRO) {
+                                                    ti120 = i; break;
+                                                }
+                                            P.x = g_trees[ti120].x + 7;
+                                            P.y = 0;
+                                            P.z = g_trees[ti120].z + 7;
+                                            P.yaw = -2.356f;
+                                            P.vehicle = -1;
+                                            P.heli = -1;
+                                            P.aiming = false;
+                                            P.holstered = true;
+                                            g_player_speed_smooth = 0;
+                                            g_cam_sel = 1;
+                                            g_cam_yaw = -2.356f;
+                                            g_cam_pitch = 0.22f;
+                                            g_clock_h = 10.0f;
+                                            daynight_apply();
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v120-arvores.bmp");
+                                            // postura de lado/frente
+                                            const int k120[3] = {
+                                                PED_CIV, PED_POLICE,
+                                                PED_RIVAL};
+                                            const uint32_t c120[3] = {
+                                                0xE67E22, 0x2456A6,
+                                                0xC0392B};
+                                            for (int i = 0; i < 3;
+                                                 i++) {
+                                                Ped &pp = g_peds[i];
+                                                memset(&pp, 0,
+                                                       sizeof(pp));
+                                                pp.active = true;
+                                                pp.kind = k120[i];
+                                                pp.color = c120[i];
+                                                pp.x = -3.0f + i * 3.0f;
+                                                pp.z = 48.0f;
+                                                pp.yaw = 1.5707963f;
+                                                pp.phase = 0.8f + i;
+                                                pp.anim_speed =
+                                                    i == 0 ? 0 : 1.7f;
+                                                pp.hp = 100;
+                                            }
+                                            P.x = 0; P.z = 48;
+                                            P.yaw = 1.5707963f;
+                                            g_cam_sel = 0;
+                                            g_cam_yaw = 0;
+                                            g_cam_pitch = 0.14f;
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v120-postura-"
+                                                "lado.bmp");
+                                            g_cam_yaw = 1.5707963f;
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v120-postura-"
+                                                "frente.bmp");
                                         }
                                     }
 

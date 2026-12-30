@@ -9,7 +9,26 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.1.9** (30/12/2026) — animacoes da
+> **Estado:** **v1.2.0** (30/12/2026) — arvores exatas do
+> **Stylized Tree Pack do Quaternius** (CC0; link enviado pelo
+> Arthur; Drive do pacote com cota estourada, baixado o mesmo
+> pacote de 45 modelos pelo itch.io Textured LowPoly Trees):
+> 16 modelos importados sem simplificar (Tree/Birch/Pine/
+> DeadTree/DeadBirch, 444-1662 tris por arvore) via
+> `quaternius/convert_trees.py`, cor por face amostrada das
+> texturas originais. De perto (<62 m) modelo inteiro; longe
+> LOD leve procedural. Distribuicao por bairro: norte
+> pinheiro/birch, oeste birch/morta esparsa, leste comum/
+> birch, centro comum/birch, porto/ilhas comum/pinheiro +
+> palmeira procedural (o pacote nao tem palmeira). Colisao,
+> save/config e protocolo iguais. Postura das animacoes
+> corrigida (Arthur: "pescoco muito pra dentro, meio
+> cacunda"): pescoco/cabeca levantados e tronco endireitado
+> no retarget, sem mudar os movimentos. Hostcheck v120.
+> Pacote `free-city-v1.2.0-xbox.zip` + `FreeCity-1.2.0.apk`
+> (versionCode 1200). Rollback: v1.1.9.
+>
+> Antes, **v1.1.9** (30/12/2026) — animacoes da
 > **Universal Animation Library Standard do Quaternius**
 > (pacote enviado pelo Arthur; License.txt = CC0 1.0, modelos
 > de @Quaternius). O GLB sem root motion foi amostrado por
