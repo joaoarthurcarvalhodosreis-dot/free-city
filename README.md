@@ -9,7 +9,23 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.12** (31/12/2026) — transporte
+> **Estado:** **v1.2.13** (31/12/2026) — salto visual
+> pedido pelo Arthur (sem cara de bloco de cor solida):
+> 12 texturas procedurais geradas no jogo (asfalto com
+> remendo/rachadura, calcada de lajes, grama, tijolo
+> aparente em 3 tons, reboco, concreto, telha, terra,
+> areia e pedra de praca), fachada por distrito, telhado
+> de telha, personagem/NPC com rosto (sobrancelha, boca,
+> cabelo variado), maos, tenis com cadarco e carro com
+> reflexo no vidro, raio de roda girando e farol
+> segmentado. Textura so de perto (38 m no 520p/APK,
+> 54 m no resto); longe volta a cor media da textura,
+> sem pipocar. Pacote `free-city-v1.2.13-xbox.zip` +
+> `FreeCity-1.2.13.apk` (versionCode 1213). Rollback:
+> v1.2.12. Auto-update ainda NAO provado de ponta a
+> ponta (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.12** (31/12/2026) — transporte
 > aquatico novo (jetski agil, lancha rapida, barco de pesca
 > resistente nos piers/docas), barcos rivais com arma
 > montada patrulhando as 3 ilhas (atiram em quem chega

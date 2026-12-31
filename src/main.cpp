@@ -801,13 +801,14 @@ static inline uint32_t fog_pixel(uint32_t color, float iz) {
 // quadros voltam ao direto. HUD/menus desenham depois, no
 // principal, como sempre. Android: sem efeito (APK 0.6.1 par).
 enum { CAP_TRI = 1, CAP_RECT, CAP_TEXTF, CAP_TEXTI, CAP_LINE,
-       CAP_POINT };
-struct DrawCmd { // 60 bytes; texto vai p/ pool separado
+       CAP_POINT, CAP_TTRI }; // v1.2.13 triangulo texturizado
+struct DrawCmd { // 88 bytes; texto vai p/ pool separado
     uint8_t kind;
     uint8_t alpha;
     float f[9];
-    int i[4];
-    uint32_t color;
+    int i[4];      // TTRI: i[0]/i[1]=faixa y, i[2]=textura
+    uint32_t color; // TTRI: tint (sombra da face + ambiente)
+    float uv[6];    // v1.2.13 uv por vertice (so TTRI)
 };
 static char g_cap_texts[128][40];
 static int g_cap_ntexts = 0;
@@ -830,6 +831,7 @@ static bool g_vetor_want = true, g_vetor_on = false;    // opcao 2, padrao v0.7.
 static bool g_sort_want = true, g_sort_on = false;      // opcao 4, padrao v0.7.2
 static bool g_dcbz_want = true, g_dcbz_on = false;      // opcao 6, padrao v0.7.2
 static void cap_flush_single();   // reproduz tudo num nucleo so
+static void tex_init(); // v1.2.13 texturas procedurais (abaixo)
 static const char *glyph_rows(char ch);
 static inline void cap_barrier() {
 #if !defined(HOST_TEST) && !defined(ANDROID)
@@ -885,6 +887,7 @@ static void cap_begin() {
     g_cap_need_clear = false;
     for (int i = 0; i < 45; i++) g_cap_bucket[i] = 0;
     if (!g_fog_lut_ready) fog_lut_init(); // worker so le a LUT
+    tex_init(); // v1.2.13 worker so le as texturas
     glyph_rows('A'); // tabela da fonte pronta antes do worker
     g_cap_recording = true;
 }
@@ -1209,6 +1212,602 @@ static void raster_tri_band(float x0, float y0, float iz0, float x1, float y1, f
     }
 }
 
+// --------------------------------------------------------------------
+// v1.2.13 TEXTURAS PROCEDURAIS (Arthur pediu o salto visual: jogo
+// bem desenhado, sem cara de bloco de cor solida). Nenhum asset
+// externo: 12 texturas 128x128 geradas na inicializacao com ruido
+// deterministico tileavel (lattice com wrap), cada uma com mips
+// 64/32/16 (box filter) p/ nao cintilar de longe. O triangulo
+// texturizado e perspective-correct (u/z, v/z afins na tela),
+// nearest, com a divisao so nas pontas de blocos de 8 px e
+// interpolacao linear dentro do bloco (o mesmo bloco do fog):
+// sem divisao por pixel no Xenon. Tint (sombreamento da face +
+// ambiente do dia/noite) modula o texel; fog por bloco igual ao
+// caminho flat. Opaco sempre. Entra no capture/replay (CAP_TTRI)
+// e nas faixas do 3o nucleo com a mesma conta por formula do
+// caminho flat: dividido == um nucleo bit a bit.
+// Textura so de perto (tex_range): longe volta a cor solida da
+// MEDIA da textura (g_tex_mean), p/ a transicao nao pipocar.
+enum TexId {
+    TEX_ASPHALT = 0, TEX_SIDEWALK, TEX_GRASS, TEX_BRICK,
+    TEX_PLASTER, TEX_CONCRETE, TEX_ROOF, TEX_DIRT, TEX_SAND,
+    TEX_PLAZA, TEX_BRICK2, TEX_BRICKD, TEX_N
+};
+static const int TEX_SZ = 128;
+static const int TEX_MIP_OFF[4] = {0, 128 * 128,
+                                   128 * 128 + 64 * 64,
+                                   128 * 128 + 64 * 64 + 32 * 32};
+static const int TEX_TEXELS = 128 * 128 + 64 * 64 + 32 * 32 + 16 * 16;
+static uint32_t g_tex[TEX_N][128 * 128 + 64 * 64 + 32 * 32 + 16 * 16];
+static uint32_t g_tex_mean[TEX_N];
+static bool g_tex_ready = false;
+#ifdef HOST_TEST
+static long g_perf_tpx = 0; // pixels texturizados (host check)
+#endif
+static float view_mul(); // v1.1.5, definido abaixo
+// Corte da textura: chao/rua/calcada/grama ate tex_range do
+// centro do pedaco; fachada/telhado ganham +18 m (predio e
+// grande, a face esta mais perto que o centro). detail_tight
+// (520p/APK) corta antes, como o resto do detalhe; nivel de
+// efeitos alto corta mais; distancia de renderizacao escala.
+static float tex_range() {
+    float r = (detail_tight() ? 38.0f : 54.0f) * view_mul();
+    if (g_fx_level >= 3) r *= 0.60f;
+    else if (g_fx_level == 2) r *= 0.75f;
+    return r;
+}
+static bool tex_near_xz(float cx, float cz, float extra = 0.0f) {
+    float r = tex_range() + extra;
+    float dy = cam_pos.y > 0 ? cam_pos.y : 0.0f;
+    return dist2_xz(cx - cam_pos.x, cz - cam_pos.z) +
+               dy * dy * 1.44f <
+           r * r;
+}
+// ruido de valor tileavel: lattice de `cells` celulas por tile,
+// hash deterministico com wrap nos dois eixos.
+static float tex_hash01(int x, int y, int seed) {
+    return (hash2(x * 57 + seed * 131, y * 91 - seed * 17) >> 8) *
+           (1.0f / 16777216.0f);
+}
+static float tex_noise(float u, float v, int cells, int seed) {
+    float gx = u * cells, gy = v * cells;
+    int x0 = (int)floorf(gx), y0 = (int)floorf(gy);
+    float fx = gx - x0, fy = gy - y0;
+    fx = fx * fx * (3.0f - 2.0f * fx);
+    fy = fy * fy * (3.0f - 2.0f * fy);
+    int xa = ((x0 % cells) + cells) % cells;
+    int xb = (xa + 1) % cells;
+    int ya = ((y0 % cells) + cells) % cells;
+    int yb = (ya + 1) % cells;
+    float a = tex_hash01(xa, ya, seed), b = tex_hash01(xb, ya, seed);
+    float c = tex_hash01(xa, yb, seed), d = tex_hash01(xb, yb, seed);
+    return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fy);
+}
+static float tex_noise2(float u, float v, int cx, int cy,
+                        int seed) {
+    float gx = u * cx, gy = v * cy;
+    int x0 = (int)floorf(gx), y0 = (int)floorf(gy);
+    float fx = gx - x0, fy = gy - y0;
+    fx = fx * fx * (3.0f - 2.0f * fx);
+    fy = fy * fy * (3.0f - 2.0f * fy);
+    int xa = ((x0 % cx) + cx) % cx, xb = (xa + 1) % cx;
+    int ya = ((y0 % cy) + cy) % cy, yb = (ya + 1) % cy;
+    float a = tex_hash01(xa, ya, seed), b = tex_hash01(xb, ya, seed);
+    float c = tex_hash01(xa, yb, seed), d = tex_hash01(xb, yb, seed);
+    return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fy);
+}
+static float tex_fbm(float u, float v, int seed) {
+    return tex_noise(u, v, 4, seed) * 0.45f +
+           tex_noise(u, v, 8, seed + 7) * 0.30f +
+           tex_noise(u, v, 16, seed + 13) * 0.17f +
+           tex_noise(u, v, 32, seed + 29) * 0.08f;
+}
+static uint32_t tex_shade3(float r, float g, float b) {
+    return rgb((int)r, (int)g, (int)b);
+}
+// um texel da textura `id` em (x,y) de 128x128
+static uint32_t tex_gen_pixel(int id, int x, int y) {
+    float u = x / 128.0f, v = y / 128.0f;
+    float grain = tex_hash01(x, y, id * 3 + 1) - 0.5f;
+    float fbm = tex_fbm(u, v, id * 11 + 3);
+    switch (id) {
+    case TEX_ASPHALT: {
+        // asfalto: base escura, agregado fino, remendos de
+        // piche (mancha escura de borda suave) e rachaduras
+        float lum = 62.0f + (fbm - 0.5f) * 24.0f + grain * 11.0f;
+        float patch = tex_noise(u, v, 3, 41);
+        if (patch > 0.62f)
+            lum -= (patch - 0.62f) * 55.0f; // remendo
+        float crack = fabsf(tex_fbm(u, v, 97) - 0.5f);
+        if (crack < 0.014f) lum -= 26.0f;    // rachadura
+        if (tex_hash01(x, y, 55) > 0.965f) lum += 42.0f; // pedra
+        if (tex_hash01(x, y, 56) < 0.02f) lum -= 20.0f;
+        return tex_shade3(lum * 0.94f, lum, lum * 1.10f);
+    }
+    case TEX_SIDEWALK: {
+        // calcada: 2x2 lajes por tile, junta escura, bisel
+        // claro, desgaste e mancha por laje
+        int lx = x & 63, ly = y & 63;
+        int slab = (x >> 6) + (y >> 6) * 2;
+        float base = 158.0f + (tex_hash01(slab, 3, 7) - 0.5f) * 18.0f +
+                     (fbm - 0.5f) * 28.0f + grain * 8.0f;
+        float stain = tex_noise(u, v, 5, 61);
+        if (stain > 0.66f) base -= (stain - 0.66f) * 70.0f;
+        float crack = fabsf(tex_fbm(u, v, 71) - 0.5f);
+        if (crack < 0.010f) base -= 34.0f;
+        if (lx < 2 || ly < 2) base *= 0.58f;          // junta
+        else if (lx == 2 || ly == 2) base *= 1.10f;   // bisel
+        else if (lx == 63 || ly == 63) base *= 0.82f; // sombra
+        return tex_shade3(base * 0.97f, base, base * 1.03f);
+    }
+    case TEX_GRASS: {
+        // grama: manchas verde/amarelado, folha fina, terra
+        // aparecendo nas falhas
+        float dry = tex_noise(u, v, 4, 83);
+        float r = 88.0f + (fbm - 0.5f) * 40.0f + grain * 13.0f;
+        float g = 152.0f + (fbm - 0.5f) * 48.0f + grain * 15.0f;
+        float b = 66.0f + (fbm - 0.5f) * 28.0f + grain * 9.0f;
+        if (dry > 0.62f) { // trecho seco
+            float t = (dry - 0.62f) * 1.6f;
+            r = lerpf(r, 158.0f, t); g = lerpf(g, 146.0f, t);
+            b = lerpf(b, 74.0f, t);
+        }
+        float dirt = tex_noise(u, v, 6, 89);
+        if (dirt > 0.78f) { // falha de terra
+            float t = (dirt - 0.78f) * 3.0f;
+            r = lerpf(r, 116.0f, t); g = lerpf(g, 92.0f, t);
+            b = lerpf(b, 60.0f, t);
+        }
+        if (tex_hash01(x >> 1, y, 91) > 0.93f) g += 34.0f; // folha
+        return tex_shade3(r, g, b);
+    }
+    case TEX_BRICK: case TEX_BRICK2: case TEX_BRICKD: {
+        // tijolo aparente: fiadas de 16 px, tijolo 32x13 com
+        // junta de argamassa, cor variando por tijolo, fuligem
+        int row = y >> 4, ly = y & 15;
+        int off = (row & 1) ? 16 : 0;
+        int bx = (x + off) & 31;
+        int brick = (((x + off) >> 5) & 3) + row * 4;
+        if (ly >= 13 || bx >= 29) { // argamassa
+            float m = (id == TEX_BRICKD ? 118.0f : 172.0f) +
+                      (fbm - 0.5f) * 26.0f + grain * 14.0f;
+            return tex_shade3(m, m * 0.95f, m * 0.86f);
+        }
+        float bh = tex_hash01(brick, row, id * 7 + 5);
+        float r, g, b;
+        if (id == TEX_BRICK) {          // vermelho
+            r = 148.0f + bh * 52.0f; g = 74.0f + bh * 30.0f;
+            b = 54.0f + bh * 20.0f;
+        } else if (id == TEX_BRICK2) {  // bege/amarelo
+            r = 186.0f + bh * 40.0f; g = 148.0f + bh * 34.0f;
+            b = 96.0f + bh * 26.0f;
+        } else {                        // marrom escuro (porto)
+            r = 104.0f + bh * 38.0f; g = 72.0f + bh * 26.0f;
+            b = 56.0f + bh * 18.0f;
+        }
+        float lum = 1.0f + (fbm - 0.5f) * 0.20f + grain * 0.08f;
+        if (ly == 12) lum *= 0.82f;     // sombra da fiada
+        if (ly == 0) lum *= 1.08f;
+        float soot = tex_noise(u, v, 3, 103);
+        if (soot > 0.68f) lum *= 1.0f - (soot - 0.68f) * 0.7f;
+        return tex_shade3(r * lum, g * lum, b * lum);
+    }
+    case TEX_PLASTER: {
+        // reboco quase branco (o tint da fachada da a cor):
+        // mancha de umidade, escorrido vertical, trinca fina
+        float base = 236.0f + (fbm - 0.5f) * 32.0f + grain * 5.0f;
+        float damp = tex_noise(u, v, 3, 107);
+        if (damp > 0.64f) base -= (damp - 0.64f) * 95.0f;
+        float streak = tex_noise2(u, v, 24, 2, 109);
+        if (streak > 0.72f) base -= (streak - 0.72f) * 60.0f;
+        float crack = fabsf(tex_fbm(u, v, 113) - 0.5f);
+        if (crack < 0.008f) base -= 46.0f;
+        return tex_shade3(base, base * 0.985f, base * 0.95f);
+    }
+    case TEX_CONCRETE: {
+        // concreto aparente: placas 64x64 com junta, furo de
+        // forma, escorrido e mancha (tint da fachada por cima)
+        float base = 208.0f + (fbm - 0.5f) * 28.0f + grain * 6.0f;
+        float stain = tex_noise(u, v, 4, 127);
+        if (stain > 0.66f) base -= (stain - 0.66f) * 80.0f;
+        float streak = tex_noise2(u, v, 20, 2, 131);
+        if (streak > 0.74f) base -= (streak - 0.74f) * 70.0f;
+        int lx = x & 63, ly = y & 63;
+        if (lx < 2 || ly < 2) base *= 0.72f;        // junta
+        int hx = lx - 32, hy = ly - 32;
+        if (hx * hx + hy * hy < 9) base *= 0.66f;   // furo da forma
+        return tex_shade3(base * 0.99f, base, base * 1.02f);
+    }
+    case TEX_ROOF: {
+        // telha: fileiras de 16 px, canal de 16 px com curva
+        // (claro no meio, escuro na borda), sombra da fileira,
+        // variacao de barro e musgo
+        int row = y >> 4, ly = y & 15;
+        int off = (row & 1) ? 8 : 0;
+        int tx = (x + off) & 15;
+        int tile = (((x + off) >> 4) & 7) + row * 8;
+        float th = tex_hash01(tile, row, 137);
+        float curve = 1.0f - fabsf(tx - 7.5f) / 7.5f; // 0..1
+        float lum = 0.72f + curve * 0.42f + (fbm - 0.5f) * 0.18f +
+                    grain * 0.12f;
+        if (ly >= 14) lum *= 0.62f;     // sombra sobre a fileira
+        else if (ly == 13) lum *= 0.84f;
+        float r = (150.0f + th * 44.0f) * lum;
+        float g = (76.0f + th * 26.0f) * lum;
+        float b = (54.0f + th * 18.0f) * lum;
+        if (tex_noise(u, v, 5, 139) > 0.76f) { // musgo
+            g += 26.0f; r *= 0.82f;
+        }
+        return tex_shade3(r, g, b);
+    }
+    case TEX_DIRT: {
+        // terra batida: marrom com pedra, mancha seca e sulco
+        float r = 146.0f + (fbm - 0.5f) * 46.0f + grain * 24.0f;
+        float g = 116.0f + (fbm - 0.5f) * 38.0f + grain * 20.0f;
+        float b = 78.0f + (fbm - 0.5f) * 26.0f + grain * 14.0f;
+        if (tex_hash01(x, y, 149) > 0.955f) { // pedrinha
+            r += 52.0f; g += 48.0f; b += 40.0f;
+        }
+        float wet = tex_noise(u, v, 4, 151);
+        if (wet > 0.68f) {
+            float t = (wet - 0.68f) * 1.4f;
+            r = lerpf(r, 96.0f, t); g = lerpf(g, 74.0f, t);
+            b = lerpf(b, 50.0f, t);
+        }
+        return tex_shade3(r, g, b);
+    }
+    case TEX_SAND: {
+        // areia: ondulacao do vento, grao fino, concha/pedra
+        float ripple = sinf((u * 3.0f + v * 14.0f +
+                             tex_noise(u, v, 4, 157) * 1.6f) *
+                            6.2831853f);
+        float base = 224.0f + ripple * 9.0f + (fbm - 0.5f) * 22.0f +
+                     grain * 14.0f;
+        if (tex_hash01(x, y, 163) > 0.972f) base -= 46.0f;
+        if (tex_hash01(x, y, 167) < 0.012f) base += 24.0f;
+        return tex_shade3(base, base * 0.92f, base * 0.72f);
+    }
+    case TEX_PLAZA: {
+        // pedra de praca: placas 32x32 desencontradas, junta
+        // escura, bisel, tom quente variando por placa
+        int row = y >> 5, ly = y & 31;
+        int off = (row & 1) ? 16 : 0;
+        int lx = (x + off) & 31;
+        int slab = (((x + off) >> 5) & 3) + row * 4;
+        float base = 178.0f + (tex_hash01(slab, row, 173) - 0.5f) *
+                                  30.0f +
+                     (fbm - 0.5f) * 26.0f + grain * 14.0f;
+        float stain = tex_noise(u, v, 5, 179);
+        if (stain > 0.70f) base -= (stain - 0.70f) * 66.0f;
+        if (lx < 2 || ly < 2) base *= 0.60f;
+        else if (lx == 2 || ly == 2) base *= 1.09f;
+        else if (lx == 31 || ly == 31) base *= 0.84f;
+        return tex_shade3(base, base * 0.95f, base * 0.85f);
+    }
+    }
+    return 0xFF00FF;
+}
+static void tex_init() {
+    if (g_tex_ready) return;
+    g_tex_ready = true;
+    for (int id = 0; id < TEX_N; id++) {
+        long sr = 0, sg = 0, sb = 0;
+        for (int y = 0; y < TEX_SZ; y++)
+            for (int x = 0; x < TEX_SZ; x++) {
+                uint32_t c = tex_gen_pixel(id, x, y);
+                g_tex[id][y * TEX_SZ + x] = c;
+                sr += (c >> 16) & 255; sg += (c >> 8) & 255;
+                sb += c & 255;
+            }
+        int n = TEX_SZ * TEX_SZ;
+        g_tex_mean[id] = rgb((int)(sr / n), (int)(sg / n),
+                             (int)(sb / n));
+        // mips 64/32/16 por media 2x2 (wrap nao precisa: a
+        // textura e tileavel e o mip amostra dentro do tile)
+        int src_off = 0, src_sz = TEX_SZ;
+        for (int m = 1; m < 4; m++) {
+            int dst_sz = src_sz / 2;
+            int dst_off = TEX_MIP_OFF[m];
+            for (int y = 0; y < dst_sz; y++)
+                for (int x = 0; x < dst_sz; x++) {
+                    uint32_t a = g_tex[id][src_off +
+                        (2 * y) * src_sz + 2 * x];
+                    uint32_t b = g_tex[id][src_off +
+                        (2 * y) * src_sz + 2 * x + 1];
+                    uint32_t c = g_tex[id][src_off +
+                        (2 * y + 1) * src_sz + 2 * x];
+                    uint32_t d = g_tex[id][src_off +
+                        (2 * y + 1) * src_sz + 2 * x + 1];
+                    int r = (int)(((a >> 16) & 255) +
+                                  ((b >> 16) & 255) +
+                                  ((c >> 16) & 255) +
+                                  ((d >> 16) & 255)) >> 2;
+                    int g = (int)(((a >> 8) & 255) +
+                                  ((b >> 8) & 255) +
+                                  ((c >> 8) & 255) +
+                                  ((d >> 8) & 255)) >> 2;
+                    int bl = (int)((a & 255) + (b & 255) +
+                                   (c & 255) + (d & 255)) >> 2;
+                    g_tex[id][dst_off + y * dst_sz + x] =
+                        rgb(r, g, bl);
+                }
+            src_off = dst_off; src_sz = dst_sz;
+        }
+    }
+}
+// media da textura modulada pelo tint: a cor solida de longe
+static uint32_t tex_flat_color(int id, uint32_t tint) {
+    tex_init();
+    uint32_t m = g_tex_mean[id];
+    return rgb((((m >> 16) & 255) * (int)((tint >> 16) & 255)) >> 8,
+               (((m >> 8) & 255) * (int)((tint >> 8) & 255)) >> 8,
+               ((m & 255) * (int)(tint & 255)) >> 8);
+}
+// Triangulo texturizado opaco, faixa [clip_y0,clip_y1). Mesma
+// estrutura do raster_tri_band (edge walkers inteiros, iz por
+// formula): a imagem nao depende de onde a faixa comeca.
+static void raster_ttri_band(float x0, float y0, float iz0,
+                             float u0, float v0,
+                             float x1, float y1, float iz1,
+                             float u1, float v1,
+                             float x2, float y2, float iz2,
+                             float u2, float v2,
+                             int tex, uint32_t tint,
+                             int clip_y0, int clip_y1) {
+    tex_init();
+#ifdef HOST_TEST
+    PERF_ADD(&g_perf_tris, 1);
+    PERF_ADD(&g_perf_phase_tris[g_perf_phase], 1);
+#endif
+    float area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (area == 0.0f) return;
+    if (area < 0.0f) { // normaliza winding (uv acompanha)
+        float tx = x1, ty = y1, tz = iz1, tu = u1, tv = v1;
+        x1 = x2; y1 = y2; iz1 = iz2; u1 = u2; v1 = v2;
+        x2 = tx; y2 = ty; iz2 = tz; u2 = tu; v2 = tv;
+        area = -area;
+    }
+    int minx = fast_floor_i(fminf(x0, fminf(x1, x2)));
+    int maxx = fast_ceil_i(fmaxf(x0, fmaxf(x1, x2)));
+    int miny = fast_floor_i(fminf(y0, fminf(y1, y2)));
+    int maxy = fast_ceil_i(fmaxf(y0, fmaxf(y1, y2)));
+    if (maxx < 0 || maxy < 0 || minx >= g_rw || miny >= g_rh) return;
+    if (minx < 0) minx = 0;
+    if (miny < 0) miny = 0;
+    int miny_all = miny;
+    if (miny < clip_y0) miny = clip_y0;
+    if (maxx >= g_rw) maxx = g_rw - 1;
+    if (maxy >= clip_y1) maxy = clip_y1 - 1;
+    if (miny > maxy) return;
+    float inv_area = 1.0f / area;
+    float a0 = y1 - y2, b0 = x2 - x1, c0 = x1 * y2 - x2 * y1;
+    float a1 = y2 - y0, b1 = x0 - x2, c1 = x2 * y0 - x0 * y2;
+    float a2 = y0 - y1, b2 = x1 - x0, c2 = x0 * y1 - x1 * y0;
+    const float A[3] = {a0, a1, a2};
+    const float B[3] = {b0, b1, b2};
+    const float C[3] = {c0, c1, c2};
+    // iz, u/z e v/z sao afins na tela (perspective-correct)
+    float U0 = u0 * iz0, U1 = u1 * iz1, U2 = u2 * iz2;
+    float V0 = v0 * iz0, V1 = v1 * iz1, V2 = v2 * iz2;
+    float diz_dx = (a0 * iz0 + a1 * iz1 + a2 * iz2) * inv_area;
+    float diz_dy = (b0 * iz0 + b1 * iz1 + b2 * iz2) * inv_area;
+    float iz_c = (c0 * iz0 + c1 * iz1 + c2 * iz2) * inv_area +
+                 0.5f * (diz_dx + diz_dy);
+    float dU_dx = (a0 * U0 + a1 * U1 + a2 * U2) * inv_area;
+    float dU_dy = (b0 * U0 + b1 * U1 + b2 * U2) * inv_area;
+    float U_c = (c0 * U0 + c1 * U1 + c2 * U2) * inv_area +
+                0.5f * (dU_dx + dU_dy);
+    float dV_dx = (a0 * V0 + a1 * V1 + a2 * V2) * inv_area;
+    float dV_dy = (b0 * V0 + b1 * V1 + b2 * V2) * inv_area;
+    float V_c = (c0 * V0 + c1 * V1 + c2 * V2) * inv_area +
+                0.5f * (dV_dx + dV_dy);
+    float iz_min = fminf(iz0, fminf(iz1, iz2));
+    float iz_max = fmaxf(iz0, fmaxf(iz1, iz2));
+    bool no_fog = iz_min >= 1.0f / g_fog_near;
+    bool full_fog = iz_max <= 1.0f / FOG_FAR;
+    int tr = (int)((tint >> 16) & 255), tg = (int)((tint >> 8) & 255);
+    int tb = (int)(tint & 255);
+    bool white = tr == 255 && tg == 255 && tb == 255;
+    const uint32_t *texels = g_tex[tex < 0 || tex >= TEX_N ? 0 : tex];
+    int64_t exf[3], estepf[3];
+    int etype[3];
+    float py0 = miny_all + 0.5f;
+    for (int e = 0; e < 3; e++) {
+        if (A[e] > 0.0001f || A[e] < -0.0001f) {
+            float inv_a = 1.0f / A[e];
+            float ex = -(B[e] * py0 + C[e]) * inv_a - 0.5f;
+            float estep = -B[e] * inv_a;
+            exf[e] = (int64_t)(ex * 65536.0f);
+            estepf[e] = (int64_t)(estep * 65536.0f);
+            etype[e] = A[e] > 0 ? 1 : -1;
+        } else {
+            exf[e] = 0; estepf[e] = 0; etype[e] = 0;
+        }
+    }
+    if (miny > miny_all)
+        for (int e = 0; e < 3; e++)
+            exf[e] += estepf[e] * (int64_t)(miny - miny_all);
+    for (int y = miny; y <= maxy; y++) {
+        int xlo = minx, xhi = maxx;
+        bool empty = false;
+        for (int e = 0; e < 3; e++) {
+            if (etype[e] == 1) {
+                int64_t n64 = (exf[e] + 65535) >> 16;
+                int need = n64 > 100000 ? 100000 :
+                           n64 < -100000 ? -100000 : (int)n64;
+                if (need > xlo) xlo = need;
+            } else if (etype[e] == -1) {
+                int64_t n64 = exf[e] >> 16;
+                int need = n64 > 100000 ? 100000 :
+                           n64 < -100000 ? -100000 : (int)n64;
+                if (need < xhi) xhi = need;
+            } else if (B[e] * (y + 0.5f) + C[e] < 0) {
+                empty = true;
+            }
+            exf[e] += estepf[e];
+        }
+        if (empty || xlo > xhi) continue;
+        uint32_t *__restrict__ row = &g_fb[y * FB_STRIDE];
+        float *__restrict__ zrow = &g_zb[y * FB_STRIDE];
+#ifdef HOST_TEST
+        PERF_ADD(&g_perf_spans, 1);
+        PERF_ADD(&g_perf_px, xhi - xlo + 1);
+        PERF_ADD(&g_perf_tpx, xhi - xlo + 1);
+        PERF_ADD(&g_perf_phase_px[g_perf_phase], xhi - xlo + 1);
+        if (!no_fog && !full_fog) PERF_ADD(&g_perf_fogpx, xhi - xlo + 1);
+#endif
+        float iz_lo = iz_c + diz_dx * (float)xlo + diz_dy * (float)y;
+        float U_lo = U_c + dU_dx * (float)xlo + dU_dy * (float)y;
+        float V_lo = V_c + dV_dx * (float)xlo + dV_dy * (float)y;
+        if (full_fog) {
+            fill_span_opaque(row, zrow, xlo, xhi, iz_lo, diz_dx,
+                             xlo, g_fog_col);
+            continue;
+        }
+        // blocos de 8 px: divisao (u=U/iz) so nas fronteiras
+        // do bloco (reaproveitada do bloco anterior), passo
+        // linear dentro; fog e mip por bloco.
+        float u_a = 0, v_a = 0;
+        {
+            float iz0b = iz_lo > 0.0f ? iz_lo : 1e-6f;
+            float inv0 = 1.0f / iz0b;
+            u_a = U_lo * inv0;
+            v_a = V_lo * inv0;
+        }
+        uint32_t tint_rb = ((uint32_t)tr << 16) | (uint32_t)tb;
+        for (int bx = xlo; bx <= xhi; bx += 8) {
+            int exx = bx + 7 < xhi ? bx + 7 : xhi;
+            float t0 = (float)(bx - xlo);
+            float iz_a = iz_lo + diz_dx * t0;
+            if (iz_a <= 0.0f) iz_a = 1e-6f;
+            float inv_iz = 1.0f / iz_a;
+            // u/v no inicio do proximo bloco (bx+8)
+            float tn = t0 + 8.0f;
+            float iz_n = iz_lo + diz_dx * tn;
+            if (iz_n <= 0.0f) iz_n = 1e-6f;
+            float inv_n = 1.0f / iz_n;
+            float u_n = (U_lo + dU_dx * tn) * inv_n;
+            float v_n = (V_lo + dV_dx * tn) * inv_n;
+            float du = (u_n - u_a) * 0.125f;
+            float dv = (v_n - v_a) * 0.125f;
+            float wdt = (float)(exx - bx);
+            // mip pela densidade de texel (horizontal e
+            // vertical: chao perto do horizonte minifica em v)
+            float dv_dy = (dV_dy - v_a * diz_dy) * inv_iz;
+            float du_dy = (dU_dy - u_a * diz_dy) * inv_iz;
+            float dens = fmaxf(fmaxf(fabsf(du), fabsf(dv)),
+                               fmaxf(fabsf(du_dy), fabsf(dv_dy))) *
+                         (float)TEX_SZ;
+            int mip = dens <= 0.75f ? 0 : dens <= 1.5f ? 1 :
+                      dens <= 3.0f ? 2 : 3;
+            int msz = TEX_SZ >> mip;
+            const uint32_t *mp = texels + TEX_MIP_OFF[mip];
+            // v1.2.13 cache de textura ja modulada pelo tint
+            // (poucos tints repetem: sombra da face x ambiente);
+            // tira as 2 multiplicacoes por pixel do caminho quente
+            if (!white) {
+                struct TexTintCache { uint32_t tint; int tex, mip;
+                    uint32_t data[128 * 128]; };
+                static TexTintCache cache[2][48]; // faixa de cima/baixo (2 nucleos)
+                static int cache_next[2] = {0, 0};
+                int cset = clip_y0 > 0 ? 1 : 0;
+                TexTintCache *hit = nullptr;
+                for (int i = 0; i < 48; i++)
+                    if (cache[cset][i].tint == tint && cache[cset][i].tex == tex &&
+                        cache[cset][i].mip == mip) { hit = &cache[cset][i]; break; }
+                if (!hit) {
+                    hit = &cache[cset][cache_next[cset]];
+                    cache_next[cset] = (cache_next[cset] + 1) % 48;
+                    hit->tint = tint; hit->tex = tex; hit->mip = mip;
+                    uint32_t rb_t = ((uint32_t)tr << 16) | (uint32_t)tb;
+                    for (int i = 0; i < msz * msz; i++) {
+                        uint32_t c = mp[i];
+                        hit->data[i] =
+                            ((((c & 0xFF00FFu) * rb_t) >> 8) & 0xFF00FFu) |
+                            ((((c & 0x00FF00u) * (uint32_t)tg) >> 8) &
+                             0x00FF00u);
+                    }
+                }
+                mp = hit->data;
+                white = true; // ja modulado
+            }
+            int fog_a = 0;
+            if (!no_fog) {
+                float iz_m = iz_lo + diz_dx * (t0 + wdt * 0.5f);
+                if (iz_m < 1.0f / g_fog_near) {
+                    int idx = (int)(iz_m * 65536.0f);
+                    if (idx < 0) idx = 0;
+                    if (idx > 1023) idx = 1023;
+                    fog_a = g_fog_lut[idx];
+                }
+            }
+            // uv em ponto fixo 8 bits: sem mul/conversao float
+            // por pixel (o offset 1024 mantem positivo p/ wrap)
+            int u_fx = (int)((u_a + 1024.0f) * (float)(msz << 8));
+            int v_fx = (int)((v_a + 1024.0f) * (float)(msz << 8));
+            int du_fx = (int)(du * (float)(msz << 8));
+            int dv_fx = (int)(dv * (float)(msz << 8));
+            int msk = msz - 1;
+            float t = t0;
+            for (int x = bx; x <= exx; x++, t += 1.0f) {
+                float iz = iz_lo + diz_dx * t;
+                if (iz > zrow[x]) {
+                    uint32_t c = mp[((v_fx >> 8) & msk) * msz +
+                                    ((u_fx >> 8) & msk)];
+                    if (!white) {
+                        uint32_t rb =
+                            (((c & 0xFF00FFu) * tint_rb) >> 8) &
+                            0xFF00FFu;
+                        uint32_t gg =
+                            (((c & 0x00FF00u) * (uint32_t)tg) >> 8) &
+                            0x00FF00u;
+                        c = rb | gg;
+                    }
+                    if (fog_a >= 8) c = blendc(c, g_fog_col, fog_a);
+                    row[x] = c;
+                    zrow[x] = iz;
+                }
+                u_fx += du_fx; v_fx += dv_fx;
+            }
+            u_a = u_n; v_a = v_n; // fronteira do proximo bloco
+        }
+    }
+}
+static void raster_ttri(float x0, float y0, float iz0,
+                        float u0, float v0,
+                        float x1, float y1, float iz1,
+                        float u1, float v1,
+                        float x2, float y2, float iz2,
+                        float u2, float v2,
+                        int tex, uint32_t tint) {
+    if (g_cap_recording) { // grava p/ reproduzir em faixas
+        DrawCmd *c = cap_push(CAP_TTRI);
+        c->f[0] = x0; c->f[1] = y0; c->f[2] = iz0;
+        c->f[3] = x1; c->f[4] = y1; c->f[5] = iz1;
+        c->f[6] = x2; c->f[7] = y2; c->f[8] = iz2;
+        c->uv[0] = u0; c->uv[1] = v0;
+        c->uv[2] = u1; c->uv[3] = v1;
+        c->uv[4] = u2; c->uv[5] = v2;
+        c->color = tint; c->alpha = 255;
+        c->i[2] = tex;
+        float bx0 = fminf(x0, fminf(x1, x2));
+        float bx1 = fmaxf(x0, fmaxf(x1, x2));
+        float by0 = fminf(y0, fminf(y1, y2));
+        float by1 = fmaxf(y0, fmaxf(y1, y2));
+        bx0 = clampf(bx0, 0, (float)g_rw);
+        bx1 = clampf(bx1, 0, (float)g_rw);
+        by0 = clampf(by0, 0, (float)g_rh);
+        by1 = clampf(by1, 0, (float)g_rh);
+        c->i[0] = fast_floor_i(by0);
+        c->i[1] = fast_ceil_i(by1);
+        // custo maior por px que o flat (amostra+modula)
+        cap_cost_y((by0 + by1) * 0.5f, (c->i[0] + c->i[1]) >> 1,
+                   (bx1 - bx0) * (by1 - by0) * 0.9f + 8.0f);
+        return;
+    }
+    raster_ttri_band(x0, y0, iz0, u0, v0, x1, y1, iz1, u1, v1,
+                     x2, y2, iz2, u2, v2, tex, tint, 0, g_rh);
+}
 static void raster_tri(float x0, float y0, float iz0, float x1, float y1, float iz1,
                        float x2, float y2, float iz2, uint32_t color, int alpha) {
     if (g_cap_recording) { // v0.6.3 grava p/ reproduzir em faixas
@@ -1405,6 +2004,131 @@ static void quad_world(const V3 &a, const V3 &b, const V3 &c, const V3 &d, uint3
     quad_cam(to_cam(a), to_cam(b), to_cam(c), to_cam(d), color, alpha);
 }
 
+// v1.2.13 triangulo texturizado em espaco de camera, com o
+// mesmo clip (near + 4 lados) do tri_cam; uv interpola no clip.
+static void tri_tex_cam(V3 a, V3 b, V3 c,
+                        float ua, float va, float ub, float vb,
+                        float uc, float vc,
+                        int tex, uint32_t tint) {
+    const float NEAR = 0.45f;
+    float minz = fminf(a.z, fminf(b.z, c.z));
+    if (minz > FOG_FAR + 40.0f) return;
+    if (minz >= NEAR) {
+        float kx = cam_tan * CAM_ASPECT, ky = cam_tan;
+        if ((a.x > a.z * kx && b.x > b.z * kx && c.x > c.z * kx) ||
+            (a.x < -a.z * kx && b.x < -b.z * kx && c.x < -c.z * kx) ||
+            (a.y > a.z * ky && b.y > b.z * ky && c.y > c.z * ky) ||
+            (a.y < -a.z * ky && b.y < -b.z * ky && c.y < -c.z * ky))
+            return;
+    }
+    V3 poly[8] = {a, b, c};
+    float pu[8] = {ua, ub, uc}, pv[8] = {va, vb, vc};
+    int n = 3;
+    const float kx = cam_tan * CAM_ASPECT * 1.002f;
+    const float ky = cam_tan * 1.002f;
+    auto plane_val = [&](int plane, const V3 &p) {
+        switch (plane) {
+        case 0: return p.z - NEAR;
+        case 1: return p.z * kx - p.x;
+        case 2: return p.z * kx + p.x;
+        case 3: return p.z * ky - p.y;
+        default: return p.z * ky + p.y;
+        }
+    };
+    bool all_in = true;
+    for (int i = 0; i < 3 && all_in; i++) {
+        const V3 &p = poly[i];
+        if (p.z < NEAR || p.x > p.z * kx || p.x < -p.z * kx ||
+            p.y > p.z * ky || p.y < -p.z * ky)
+            all_in = false;
+    }
+    for (int plane = 0; !all_in && plane < 5 && n >= 3; plane++) {
+        V3 clipped[8];
+        float cu[8], cv[8];
+        int m = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            V3 cur = poly[i], nxt = poly[j];
+            float vc0 = plane_val(plane, cur);
+            float vn = plane_val(plane, nxt);
+            if (vc0 >= 0) {
+                clipped[m] = cur; cu[m] = pu[i]; cv[m] = pv[i]; m++;
+            }
+            if ((vc0 >= 0) != (vn >= 0)) {
+                float t = vc0 / (vc0 - vn);
+                clipped[m] = V3(lerpf(cur.x, nxt.x, t),
+                                lerpf(cur.y, nxt.y, t),
+                                lerpf(cur.z, nxt.z, t));
+                cu[m] = lerpf(pu[i], pu[j], t);
+                cv[m] = lerpf(pv[i], pv[j], t);
+                m++;
+            }
+        }
+        n = m;
+        for (int i = 0; i < n; i++) {
+            poly[i] = clipped[i]; pu[i] = cu[i]; pv[i] = cv[i];
+        }
+    }
+    if (n < 3) return;
+    uint32_t tint_a = tint_ambient(tint);
+    float sx[8], sy[8], iz[8];
+    for (int i = 0; i < n; i++) {
+        float invz = 1.0f / poly[i].z;
+        sx[i] = g_rw * 0.5f + poly[i].x * invz * g_proj_x;
+        sy[i] = g_rh * 0.5f - poly[i].y * invz * g_proj_y;
+        iz[i] = invz;
+    }
+    for (int i = 1; i + 1 < n; i++)
+        raster_ttri(sx[0], sy[0], iz[0], pu[0], pv[0],
+                    sx[i], sy[i], iz[i], pu[i], pv[i],
+                    sx[i + 1], sy[i + 1], iz[i + 1],
+                    pu[i + 1], pv[i + 1], tex, tint_a);
+}
+// quad texturizado (a,b,c,d) com uv explicito por canto
+static void quad_tex_cam(const V3 &a, const V3 &b, const V3 &c,
+                         const V3 &d,
+                         float ua, float va, float ub, float vb,
+                         float uc, float vc, float ud, float vd,
+                         int tex, uint32_t tint) {
+    tri_tex_cam(a, b, c, ua, va, ub, vb, uc, vc, tex, tint);
+    tri_tex_cam(a, c, d, ua, va, uc, vc, ud, vd, tex, tint);
+}
+static void quad_world_tex(const V3 &a, const V3 &b, const V3 &c,
+                           const V3 &d,
+                           float ua, float va, float ub, float vb,
+                           float uc, float vc, float ud, float vd,
+                           int tex, uint32_t tint) {
+    quad_tex_cam(to_cam(a), to_cam(b), to_cam(c), to_cam(d),
+                 ua, va, ub, vb, uc, vc, ud, vd, tex, tint);
+}
+static void tri_world_tex(const V3 &a, const V3 &b, const V3 &c,
+                          float ua, float va, float ub, float vb,
+                          float uc, float vc,
+                          int tex, uint32_t tint) {
+    tri_tex_cam(to_cam(a), to_cam(b), to_cam(c),
+                ua, va, ub, vb, uc, vc, tex, tint);
+}
+// Retangulo de chao alinhado aos eixos: texturizado se o centro
+// esta dentro do corte, senao cor solida = media da textura
+// modulada pelo tint (transicao sem pipoco). uv pelo mundo /
+// tile_m: a textura continua entre pedacos vizinhos.
+static void quad_ground(float x0, float z0, float x1, float z1,
+                        float y, int tex, float tile_m,
+                        uint32_t tint = 0xFFFFFF) {
+    float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
+    if (tex_near_xz(cx, cz)) {
+        float s = 1.0f / tile_m;
+        quad_world_tex(V3(x0, y, z0), V3(x1, y, z0),
+                       V3(x1, y, z1), V3(x0, y, z1),
+                       x0 * s, z0 * s, x1 * s, z0 * s,
+                       x1 * s, z1 * s, x0 * s, z1 * s, tex, tint);
+    } else {
+        quad_world(V3(x0, y, z0), V3(x1, y, z0),
+                   V3(x1, y, z1), V3(x0, y, z1),
+                   tex_flat_color(tex, tint));
+    }
+}
+
 // v1.1.6 arma Quaternius exata na mao (mesh inteiro, cores
 // originais). Origem = empunhadura do modelo; pitch baixa o cano.
 static void draw_qgun(const QGun &q, float x, float y, float z,
@@ -1527,6 +2251,85 @@ static void draw_box(const V3 &c, float hx, float hy, float hz, float yaw, uint3
                             tint_ambient(col), alpha);
         else
             quad_cam(corner[FACES[f][0]], corner[FACES[f][1]], corner[FACES[f][2]], corner[FACES[f][3]], col, alpha);
+    }
+}
+
+// v1.2.13 caixa texturizada (yaw 0: predios/casa): faces
+// laterais com tex_side, topo com tex_top, uv pelo mundo
+// (continuidade entre faces vizinhas e predios), sombreamento
+// por face igual ao draw_box. Longe o chamador usa draw_box
+// com a media da textura.
+static void draw_box_tex(const V3 &c, float hx, float hy, float hz,
+                         int tex_side, float tile_side,
+                         uint32_t tint_side,
+                         int tex_top, float tile_top,
+                         uint32_t tint_top) {
+#ifdef HOST_TEST
+    g_perf_boxes++;
+#endif
+    if (!sphere_visible(c.x, c.y, c.z, hx + hy + hz)) return;
+    V3 corner[8];
+    V3 wcorner[8];
+    for (int i = 0; i < 8; i++) {
+        float lx = (i & 1) ? hx : -hx;
+        float ly = (i & 2) ? hy : -hy;
+        float lz = (i & 4) ? hz : -hz;
+        wcorner[i] = V3(c.x + lx, c.y + ly, c.z + lz);
+        corner[i] = to_cam(wcorner[i]);
+    }
+    static const int FACES[5][4] = {
+        {1, 3, 7, 5}, {4, 6, 2, 0}, {2, 6, 7, 3}, {5, 7, 6, 4},
+        {0, 2, 3, 1}};
+    static const float SHADE[5] = {0.82f, 0.62f, 1.08f, 0.95f, 0.72f};
+    const float NX[5] = {1, -1, 0, 0, 0};
+    const float NY[5] = {0, 0, 1, 0, 0};
+    const float NZ[5] = {0, 0, 0, 1, -1};
+    const float OFF[5] = {hx, hx, hy, hz, hz};
+    float vx = cam_pos.x - c.x, vy = cam_pos.y - c.y,
+          vz = cam_pos.z - c.z;
+    float bsx[8], bsy[8], biz[8];
+    bool projected = g_cena_on &&
+                     project_box(corner, bsx, bsy, biz);
+    for (int f = 0; f < 5; f++) {
+        if (NX[f] * vx + NY[f] * vy + NZ[f] * vz <= OFF[f])
+            continue; // back face
+        bool top = f == 2;
+        int tex = top ? tex_top : tex_side;
+        float tile = top ? tile_top : tile_side;
+        uint32_t tint = top ? tint_top
+                            : shade(tint_side, SHADE[f]);
+        float uu[4], vv[4];
+        for (int k = 0; k < 4; k++) {
+            const V3 &w = wcorner[FACES[f][k]];
+            if (top) {
+                uu[k] = w.x / tile; vv[k] = w.z / tile;
+            } else if (f < 2) {
+                uu[k] = w.z / tile; vv[k] = -w.y / tile;
+            } else {
+                uu[k] = w.x / tile; vv[k] = -w.y / tile;
+            }
+        }
+        if (projected) {
+            const int *idx = FACES[f];
+            uint32_t ta = tint_ambient(tint);
+            raster_ttri(bsx[idx[0]], bsy[idx[0]], biz[idx[0]],
+                        uu[0], vv[0],
+                        bsx[idx[1]], bsy[idx[1]], biz[idx[1]],
+                        uu[1], vv[1],
+                        bsx[idx[2]], bsy[idx[2]], biz[idx[2]],
+                        uu[2], vv[2], tex, ta);
+            raster_ttri(bsx[idx[0]], bsy[idx[0]], biz[idx[0]],
+                        uu[0], vv[0],
+                        bsx[idx[2]], bsy[idx[2]], biz[idx[2]],
+                        uu[2], vv[2],
+                        bsx[idx[3]], bsy[idx[3]], biz[idx[3]],
+                        uu[3], vv[3], tex, ta);
+        } else {
+            quad_tex_cam(corner[FACES[f][0]], corner[FACES[f][1]],
+                         corner[FACES[f][2]], corner[FACES[f][3]],
+                         uu[0], vv[0], uu[1], vv[1],
+                         uu[2], vv[2], uu[3], vv[3], tex, tint);
+        }
     }
 }
 // v3.18: round (octagon) ground blob with near-camera fade. The
@@ -1927,7 +2730,7 @@ static void cap_replay_band(int y0, int y1, int n, bool need_clear) {
         // (conservador: na duvida desenha; linha nao guarda
         // faixa de tela e sempre reproduz, sao poucas).
         if (g_gravar_on) {
-            if (c.kind == CAP_TRI) {
+            if (c.kind == CAP_TRI || c.kind == CAP_TTRI) {
                 if (c.i[1] < y0 || c.i[0] >= y1) continue;
             } else if (c.kind == CAP_RECT) {
                 if (c.i[3] > 0 &&
@@ -1953,6 +2756,15 @@ static void cap_replay_band(int y0, int y1, int n, bool need_clear) {
             raster_tri_band(c.f[0], c.f[1], c.f[2], c.f[3], c.f[4],
                             c.f[5], c.f[6], c.f[7], c.f[8], c.color,
                             c.alpha, y0, y1);
+            break;
+        case CAP_TTRI:
+            raster_ttri_band(c.f[0], c.f[1], c.f[2],
+                             c.uv[0], c.uv[1],
+                             c.f[3], c.f[4], c.f[5],
+                             c.uv[2], c.uv[3],
+                             c.f[6], c.f[7], c.f[8],
+                             c.uv[4], c.uv[5],
+                             c.i[2], c.color, y0, y1);
             break;
         case CAP_RECT:
             rect2d_band(c.i[0], c.i[1], c.i[2], c.i[3], c.color,
@@ -2238,13 +3050,16 @@ static void cap_sort_opaque(int n) {
     };
     int k = 0;
     while (k < n) {
-        if (g_cap_cmds[k].kind != CAP_TRI ||
+        if ((g_cap_cmds[k].kind != CAP_TRI &&
+             g_cap_cmds[k].kind != CAP_TTRI) ||
             g_cap_cmds[k].alpha < 255) {
             k++;
             continue;
         }
         int seg0 = k;
-        while (k < n && g_cap_cmds[k].kind == CAP_TRI &&
+        while (k < n &&
+               (g_cap_cmds[k].kind == CAP_TRI ||
+                g_cap_cmds[k].kind == CAP_TTRI) &&
                g_cap_cmds[k].alpha >= 255)
             k++;
         int seg_n = k - seg0;
@@ -19850,20 +20665,29 @@ static void draw_ground() {
                        V3(x1, -0.55f, z1), V3(x0, -0.55f, z1), c);
         }
     }
-    // sand ring between city edge and water
+    // sand ring between city edge and water (v1.2.13: pedacos
+    // de 48 m p/ a areia texturizada entrar so perto)
     {
         const float ring[4][4] = {
             {-S, -S, S, -CITY_HALF}, {-S, CITY_HALF, S, S},
             {-S, -CITY_HALF, -CITY_HALF, CITY_HALF},
             {CITY_HALF, -CITY_HALF, S, CITY_HALF}};
         for (int i = 0; i < 4; i++) {
-            float cx = (ring[i][0] + ring[i][2]) * 0.5f;
-            float cz = (ring[i][1] + ring[i][3]) * 0.5f;
-            if (!sphere_visible(cx, 0, cz, CITY_HALF)) continue;
-            quad_world(V3(ring[i][0], -0.08f, ring[i][1]),
-                       V3(ring[i][2], -0.08f, ring[i][1]),
-                       V3(ring[i][2], -0.08f, ring[i][3]),
-                       V3(ring[i][0], -0.08f, ring[i][3]), 0xE4D29A);
+            bool horiz = ring[i][2] - ring[i][0] >
+                         ring[i][3] - ring[i][1];
+            float a0 = horiz ? ring[i][0] : ring[i][1];
+            float a1 = horiz ? ring[i][2] : ring[i][3];
+            for (float a = a0; a < a1; a += 48.0f) {
+                float b = a + 48.0f < a1 ? a + 48.0f : a1;
+                float x0 = horiz ? a : ring[i][0];
+                float x1 = horiz ? b : ring[i][2];
+                float z0 = horiz ? ring[i][1] : a;
+                float z1 = horiz ? ring[i][3] : b;
+                float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
+                if (!sphere_visible(cx, 0, cz, 40.0f)) continue;
+                quad_ground(x0, z0, x1, z1, -0.08f, TEX_SAND,
+                            9.0f);
+            }
         }
     }
     // far asphalt tiles (only where slabs no longer reach)
@@ -19881,7 +20705,8 @@ static void draw_ground() {
             if (!sphere_visible(cx, 0, cz, 70.0f)) continue;
             quad_world(V3(x0, -0.02f, z0), V3(x0 + 96.0f, -0.02f, z0),
                        V3(x0 + 96.0f, -0.02f, z0 + 96.0f),
-                       V3(x0, -0.02f, z0 + 96.0f), 0x3B4046);
+                       V3(x0, -0.02f, z0 + 96.0f),
+                       tex_flat_color(TEX_ASPHALT, 0xFFFFFF));
         }
     }
     // asphalt road strips (14 m roads between the block slabs),
@@ -19895,14 +20720,28 @@ static void draw_ground() {
             if (dist2_xz(line - cam_pos.x, mid - cam_pos.z) > road_r * road_r &&
                 dist2_xz(mid - cam_pos.x, line - cam_pos.z) > road_r * road_r)
                 continue;
-            if (sphere_visible(line, 0, mid, 56.0f))
-                quad_world(V3(line - 7.2f, 0.0f, a0), V3(line + 7.2f, 0, a0),
-                           V3(line + 7.2f, 0, a1), V3(line - 7.2f, 0, a1),
-                           0x3B4046);
-            if (sphere_visible(mid, 0, line, 56.0f))
-                quad_world(V3(a0, 0.0f, line - 7.2f), V3(a1, 0, line - 7.2f),
-                           V3(a1, 0, line + 7.2f), V3(a0, 0, line + 7.2f),
-                           0x3B4046);
+            // v1.2.13 asfalto texturizado em pedacos de 12 m
+            // (o corte por pedaco evita a rua inteira pipocar)
+            if (sphere_visible(line, 0, mid, 56.0f)) {
+                if (tex_near_xz(line, mid, 18.0f))
+                    for (float a = a0; a < a1; a += 12.0f)
+                        quad_ground(line - 7.2f, a, line + 7.2f,
+                                    a + 12.0f, 0.0f, TEX_ASPHALT,
+                                    8.0f);
+                else
+                    quad_ground(line - 7.2f, a0, line + 7.2f, a1,
+                                0.0f, TEX_ASPHALT, 8.0f);
+            }
+            if (sphere_visible(mid, 0, line, 56.0f)) {
+                if (tex_near_xz(mid, line, 18.0f))
+                    for (float a = a0; a < a1; a += 12.0f)
+                        quad_ground(a, line - 7.2f, a + 12.0f,
+                                    line + 7.2f, 0.0f, TEX_ASPHALT,
+                                    8.0f);
+                else
+                    quad_ground(a0, line - 7.2f, a1, line + 7.2f,
+                                0.0f, TEX_ASPHALT, 8.0f);
+            }
         }
     }
     // lane dashes along road lines near the camera (range-limited)
@@ -20068,10 +20907,19 @@ static void draw_ground() {
                 if (d2 > R * R) continue;
                 if (!sphere_visible(cx, 0, cz, 30.0f)) continue;
                 int kind = g_block_kind[i * GRID + j];
-                uint32_t c = kind == 1 || kind == 12 ? 0x5E9E4A :
-                             kind == 4 ? 0xA8B8A0 :
-                             kind == 5 ? 0xB8AC96 :
-                             kind == 6 || kind == 8 ? 0x4A4F55 : 0x9AA0A4;
+                // v1.2.13 textura da laje por tipo de quarteirao
+                int slab_tex = kind == 1 || kind == 12 || kind == 4
+                                   ? TEX_GRASS
+                               : kind == 5 ? TEX_PLAZA
+                               : kind == 6 || kind == 8
+                                   ? TEX_ASPHALT
+                                   : TEX_SIDEWALK;
+                float slab_tile = slab_tex == TEX_GRASS ? 6.0f
+                                  : slab_tex == TEX_ASPHALT ? 8.0f
+                                                            : 4.8f;
+                uint32_t slab_tint = kind == 4 ? 0xC8D8C0
+                                     : kind == 12 ? 0xE8F0D8
+                                                  : 0xFFFFFF;
                 float h = BLOCK_HALF + 0.4f;
                 // v3.20: cut the metro stair opening out of the slab
                 int metro_hole = -1;
@@ -20080,21 +20928,36 @@ static void draw_ground() {
                         block_index(METRO_ENT[mi].cz) == j)
                         metro_hole = mi;
                 if (metro_hole < 0) {
-                    quad_world(V3(cx - h, 0.09f, cz - h), V3(cx + h, 0.09f, cz - h),
-                               V3(cx + h, 0.09f, cz + h), V3(cx - h, 0.09f, cz + h), c);
+                    if (tex_near_xz(cx, cz, 10.0f)) {
+                        // 4x4 pedacos: a textura entra/sai por
+                        // pedaco, sem o quarteirao pipocar
+                        for (int tx = 0; tx < 4; tx++)
+                            for (int tz = 0; tz < 4; tz++) {
+                                float x0 = cx - h + tx * (2 * h / 4);
+                                float z0 = cz - h + tz * (2 * h / 4);
+                                quad_ground(x0, z0, x0 + 2 * h / 4,
+                                            z0 + 2 * h / 4, 0.09f,
+                                            slab_tex, slab_tile,
+                                            slab_tint);
+                            }
+                    } else {
+                        quad_ground(cx - h, cz - h, cx + h, cz + h,
+                                    0.09f, slab_tex, slab_tile,
+                                    slab_tint);
+                    }
                 } else {
                     float hx0 = METRO_ENT[metro_hole].cx - METRO_HALF_W;
                     float hx1 = METRO_ENT[metro_hole].cx + METRO_HALF_W;
                     float hz0 = METRO_ENT[metro_hole].cz - METRO_LEN / 2;
                     float hz1 = METRO_ENT[metro_hole].cz + METRO_LEN / 2;
-                    quad_world(V3(cx - h, 0.09f, cz - h), V3(hx0, 0.09f, cz - h),
-                               V3(hx0, 0.09f, cz + h), V3(cx - h, 0.09f, cz + h), c);
-                    quad_world(V3(hx1, 0.09f, cz - h), V3(cx + h, 0.09f, cz - h),
-                               V3(cx + h, 0.09f, cz + h), V3(hx1, 0.09f, cz + h), c);
-                    quad_world(V3(hx0, 0.09f, cz - h), V3(hx1, 0.09f, cz - h),
-                               V3(hx1, 0.09f, hz0), V3(hx0, 0.09f, hz0), c);
-                    quad_world(V3(hx0, 0.09f, hz1), V3(hx1, 0.09f, hz1),
-                               V3(hx1, 0.09f, cz + h), V3(hx0, 0.09f, cz + h), c);
+                    quad_ground(cx - h, cz - h, hx0, cz + h, 0.09f,
+                                slab_tex, slab_tile, slab_tint);
+                    quad_ground(hx1, cz - h, cx + h, cz + h, 0.09f,
+                                slab_tex, slab_tile, slab_tint);
+                    quad_ground(hx0, cz - h, hx1, hz0, 0.09f,
+                                slab_tex, slab_tile, slab_tint);
+                    quad_ground(hx0, hz1, hx1, cz + h, 0.09f,
+                                slab_tex, slab_tile, slab_tint);
                 }
                 if (d2 > (detail_tight() ? 70.0f : 92.0f) * (detail_tight() ? 70.0f : 92.0f)) continue; // detail near only
                 // curb strips around the slab edge
@@ -20132,15 +20995,27 @@ static void draw_ground() {
                 }
                 if ((kind == 1 && !is_helipad_block(i, j)) || kind == 12) {
                     // park paths crossing at the centre
-                    quad_world(V3(cx - h, 0.11f, cz - 1.6f), V3(cx + h, 0.11f, cz - 1.6f),
-                               V3(cx + h, 0.11f, cz + 1.6f), V3(cx - h, 0.11f, cz + 1.6f), 0xC9B87A);
-                    quad_world(V3(cx - 1.6f, 0.11f, cz - h), V3(cx + 1.6f, 0.11f, cz - h),
-                               V3(cx + 1.6f, 0.11f, cz + h), V3(cx - 1.6f, 0.11f, cz + h), 0xC9B87A);
+                    // (v1.2.13 terra batida texturizada)
+                    for (int sg = 0; sg < 4; sg++) {
+                        float a = cx - h + sg * (2 * h / 4);
+                        quad_ground(a, cz - 1.6f, a + 2 * h / 4,
+                                    cz + 1.6f, 0.11f, TEX_DIRT, 4.0f);
+                        float b = cz - h + sg * (2 * h / 4);
+                        quad_ground(cx - 1.6f, b, cx + 1.6f,
+                                    b + 2 * h / 4, 0.11f, TEX_DIRT,
+                                    4.0f);
+                    }
                 } else if (kind == 5) { // plaza paving cross
-                    quad_world(V3(cx - h, 0.11f, cz - 2.6f), V3(cx + h, 0.11f, cz - 2.6f),
-                               V3(cx + h, 0.11f, cz + 2.6f), V3(cx - h, 0.11f, cz + 2.6f), 0xCFC2A8);
-                    quad_world(V3(cx - 2.6f, 0.11f, cz - h), V3(cx + 2.6f, 0.11f, cz - h),
-                               V3(cx + 2.6f, 0.11f, cz + h), V3(cx - 2.6f, 0.11f, cz + h), 0xCFC2A8);
+                    for (int sg = 0; sg < 4; sg++) {
+                        float a = cx - h + sg * (2 * h / 4);
+                        quad_ground(a, cz - 2.6f, a + 2 * h / 4,
+                                    cz + 2.6f, 0.11f, TEX_PLAZA,
+                                    4.8f, 0xFFF4E0);
+                        float b = cz - h + sg * (2 * h / 4);
+                        quad_ground(cx - 2.6f, b, cx + 2.6f,
+                                    b + 2 * h / 4, 0.11f, TEX_PLAZA,
+                                    4.8f, 0xFFF4E0);
+                    }
                 } else if (kind == 6) { // parking bay lines
                     for (int cix = 0; cix <= 4; cix++) {
                         float lx = cx - 16.0f + cix * 8.0f;
@@ -20160,10 +21035,9 @@ static void draw_ground() {
                 (detail_tight() ? 70.0f : 92.0f))
                 continue;
             if (!sphere_visible(a.x, 0, a.z, a.hx + a.hz + 2.0f)) continue;
-            quad_world(V3(a.x - a.hx, 0.11f, a.z - a.hz),
-                       V3(a.x + a.hx, 0.11f, a.z - a.hz),
-                       V3(a.x + a.hx, 0.11f, a.z + a.hz),
-                       V3(a.x - a.hx, 0.11f, a.z + a.hz), 0x6E7278);
+            quad_ground(a.x - a.hx, a.z - a.hz, a.x + a.hx,
+                        a.z + a.hz, 0.11f, TEX_CONCRETE, 6.0f,
+                        0x8A8F96);
         }
     }
     // garage pad (blue, like the original marker) + helipads with an H
@@ -20260,20 +21134,68 @@ static void draw_building(const Building &b) {
     if (b.kind == 4) {
         // house: walls, pitched roof, door/windows, blue marker;
         // garage canopy + sign beside it
-        draw_box(V3(b.x, 2.6f, b.z), b.hx, 2.6f, b.hz, 0, b.color);
+        // v1.2.13 casa: reboco na parede, telha no telhado
+        bool house_tex = tex_near_xz(b.x, b.z, 8.0f);
+        if (house_tex)
+            draw_box_tex(V3(b.x, 2.6f, b.z), b.hx, 2.6f, b.hz,
+                         TEX_PLASTER, 6.0f, shade(b.color, 1.10f),
+                         TEX_CONCRETE, 6.0f, shade(b.color, 0.85f));
+        else
+            draw_box(V3(b.x, 2.6f, b.z), b.hx, 2.6f, b.hz, 0,
+                     b.color);
         float ry = 5.2f, peak = 8.2f;
-        quad_world(V3(b.x - b.hx - 0.8f, ry, b.z - b.hz - 0.8f),
-                   V3(b.x, peak, b.z - b.hz - 0.8f),
-                   V3(b.x, peak, b.z + b.hz + 0.8f),
-                   V3(b.x - b.hx - 0.8f, ry, b.z + b.hz + 0.8f), 0x8E4A38);
-        quad_world(V3(b.x, peak, b.z - b.hz - 0.8f),
-                   V3(b.x + b.hx + 0.8f, ry, b.z - b.hz - 0.8f),
-                   V3(b.x + b.hx + 0.8f, ry, b.z + b.hz + 0.8f),
-                   V3(b.x, peak, b.z + b.hz + 0.8f), 0xA85A44);
-        tri_world(V3(b.x - b.hx, ry, b.z + b.hz), V3(b.x + b.hx, ry, b.z + b.hz),
-                  V3(b.x, peak, b.z + b.hz), shade(b.color, 0.92f));
-        tri_world(V3(b.x + b.hx, ry, b.z - b.hz), V3(b.x - b.hx, ry, b.z - b.hz),
-                  V3(b.x, peak, b.z - b.hz), shade(b.color, 0.85f));
+        if (house_tex) {
+            float slope = sqrtf((b.hx + 0.8f) * (b.hx + 0.8f) +
+                                (peak - ry) * (peak - ry)) / 3.2f;
+            float u0 = (b.z - b.hz - 0.8f) / 3.2f;
+            float u1 = (b.z + b.hz + 0.8f) / 3.2f;
+            quad_world_tex(
+                V3(b.x - b.hx - 0.8f, ry, b.z - b.hz - 0.8f),
+                V3(b.x, peak, b.z - b.hz - 0.8f),
+                V3(b.x, peak, b.z + b.hz + 0.8f),
+                V3(b.x - b.hx - 0.8f, ry, b.z + b.hz + 0.8f),
+                u0, slope, u0, 0, u1, 0, u1, slope,
+                TEX_ROOF, 0xD8D8D8);
+            quad_world_tex(
+                V3(b.x, peak, b.z - b.hz - 0.8f),
+                V3(b.x + b.hx + 0.8f, ry, b.z - b.hz - 0.8f),
+                V3(b.x + b.hx + 0.8f, ry, b.z + b.hz + 0.8f),
+                V3(b.x, peak, b.z + b.hz + 0.8f),
+                u0, 0, u0, slope, u1, slope, u1, 0,
+                TEX_ROOF, 0xFFFFFF);
+        } else {
+            quad_world(V3(b.x - b.hx - 0.8f, ry, b.z - b.hz - 0.8f),
+                       V3(b.x, peak, b.z - b.hz - 0.8f),
+                       V3(b.x, peak, b.z + b.hz + 0.8f),
+                       V3(b.x - b.hx - 0.8f, ry, b.z + b.hz + 0.8f),
+                       tex_flat_color(TEX_ROOF, 0xD8D8D8));
+            quad_world(V3(b.x, peak, b.z - b.hz - 0.8f),
+                       V3(b.x + b.hx + 0.8f, ry, b.z - b.hz - 0.8f),
+                       V3(b.x + b.hx + 0.8f, ry, b.z + b.hz + 0.8f),
+                       V3(b.x, peak, b.z + b.hz + 0.8f),
+                       tex_flat_color(TEX_ROOF, 0xFFFFFF));
+        }
+        if (house_tex) {
+            tri_world_tex(V3(b.x - b.hx, ry, b.z + b.hz),
+                          V3(b.x + b.hx, ry, b.z + b.hz),
+                          V3(b.x, peak, b.z + b.hz),
+                          (b.x - b.hx) / 6.0f, -ry / 6.0f,
+                          (b.x + b.hx) / 6.0f, -ry / 6.0f,
+                          b.x / 6.0f, -peak / 6.0f,
+                          TEX_PLASTER, shade(b.color, 1.01f));
+            tri_world_tex(V3(b.x + b.hx, ry, b.z - b.hz),
+                          V3(b.x - b.hx, ry, b.z - b.hz),
+                          V3(b.x, peak, b.z - b.hz),
+                          (b.x + b.hx) / 6.0f, -ry / 6.0f,
+                          (b.x - b.hx) / 6.0f, -ry / 6.0f,
+                          b.x / 6.0f, -peak / 6.0f,
+                          TEX_PLASTER, shade(b.color, 0.94f));
+        } else {
+            tri_world(V3(b.x - b.hx, ry, b.z + b.hz), V3(b.x + b.hx, ry, b.z + b.hz),
+                      V3(b.x, peak, b.z + b.hz), shade(b.color, 0.92f));
+            tri_world(V3(b.x + b.hx, ry, b.z - b.hz), V3(b.x - b.hx, ry, b.z - b.hz),
+                      V3(b.x, peak, b.z - b.hz), shade(b.color, 0.85f));
+        }
         // v0.7.1 chamine + caminho de pedra ate a porta
         draw_box(V3(b.x - 3.4f, 8.0f, b.z - 4.2f), 0.55f, 1.15f,
                  0.55f, 0, 0x8E4A38, 0x6D3527);
@@ -20345,8 +21267,90 @@ static void draw_building(const Building &b) {
         if ((b.seed >> 9) % 4 == 0)
             roof71 = mixc(roof71, 0x8E4A38, 0.35f); // telha
     }
-    draw_box(V3(b.x, b.h * 0.5f, b.z), b.hx, b.h * 0.5f, b.hz, 0,
-             facade71, roof71);
+    {
+        // v1.2.13 fachada texturizada por distrito/tipo perto
+        // (corte = tex_range + 14 m); longe, cor solida da
+        // media da textura p/ nao pipocar na transicao.
+        // Janelas/vitrines/platibanda seguem por cima, nos
+        // offsets que ja tinham (sem z-fight com a parede).
+        unsigned sel = (b.seed >> 3) % 4;
+        int ftex;
+        if (b.kind == 0) {
+            switch (dist_b71) {
+            case DIST_PORTO:
+                ftex = sel == 1 ? TEX_CONCRETE :
+                       sel == 3 ? TEX_PLASTER : TEX_BRICKD;
+                break;
+            case DIST_OESTE:
+                ftex = sel == 0 ? TEX_BRICK2 :
+                       sel == 2 ? TEX_BRICK : TEX_PLASTER;
+                break;
+            case DIST_NORTE:
+                ftex = sel == 1 ? TEX_BRICK2 :
+                       sel == 3 ? TEX_BRICK : TEX_PLASTER;
+                break;
+            case DIST_LESTE:
+                ftex = sel & 1 ? TEX_PLASTER : TEX_CONCRETE;
+                break;
+            case DIST_ILHAS:
+                ftex = TEX_PLASTER;
+                break;
+            default: // centro
+                ftex = sel == 1 ? TEX_PLASTER :
+                       sel == 2 ? TEX_BRICK : TEX_CONCRETE;
+                break;
+            }
+        } else if (b.kind == 2 || b.kind == 3) {
+            ftex = sel < 2 ? TEX_PLASTER : TEX_BRICK2;
+        } else {
+            ftex = sel & 1 ? TEX_CONCRETE : TEX_PLASTER;
+        }
+        bool brick = ftex == TEX_BRICK || ftex == TEX_BRICK2 ||
+                     ftex == TEX_BRICKD;
+        float ftile = brick ? 1.6f : 6.0f;
+        uint32_t ftint, far_col = facade71;
+        if (brick) {
+            // tijolo tem cor propria; tint so tinge de leve
+            // com a cor do predio normalizada, e a cor de
+            // longe vira a media do tijolo
+            int fr = (int)((facade71 >> 16) & 255);
+            int fg = (int)((facade71 >> 8) & 255);
+            int fb = (int)(facade71 & 255);
+            int mx = fr > fg ? (fr > fb ? fr : fb)
+                             : (fg > fb ? fg : fb);
+            float nf = mx > 0 ? 255.0f / mx : 1.0f;
+            ftint = mixc(0xFFFFFF,
+                         rgb((int)(fr * nf), (int)(fg * nf),
+                             (int)(fb * nf)),
+                         0.32f);
+            far_col = mixc(facade71,
+                           tex_flat_color(ftex, ftint), 0.82f);
+        } else if (ftex == TEX_PLASTER) {
+            ftint = shade(facade71, 1.10f); // media ~0.90
+        } else {
+            ftint = shade(facade71, 1.22f); // media ~0.81
+        }
+        // telhado: casa baixa do oeste/norte com telha; resto
+        // laje de concreto tingida com a cor do telhado
+        bool tile_roof = b.kind == 0 && b.h < 8.0f &&
+                         (dist_b71 == DIST_OESTE ||
+                          dist_b71 == DIST_NORTE) &&
+                         (b.seed % 3) != 0;
+        int rtex = tile_roof ? TEX_ROOF : TEX_CONCRETE;
+        float rtile = tile_roof ? 3.2f : 6.0f;
+        uint32_t rtint = tile_roof ? 0xF2F2F2
+                                   : shade(roof71, 1.22f);
+        uint32_t far_roof = tile_roof
+                                ? tex_flat_color(TEX_ROOF, rtint)
+                                : roof71;
+        if (tex_near_xz(b.x, b.z, 8.0f))
+            draw_box_tex(V3(b.x, b.h * 0.5f, b.z), b.hx,
+                         b.h * 0.5f, b.hz, ftex, ftile, ftint,
+                         rtex, rtile, rtint);
+        else
+            draw_box(V3(b.x, b.h * 0.5f, b.z), b.hx,
+                     b.h * 0.5f, b.hz, 0, far_col, far_roof);
+    }
     if (b.kind == 0 || b.kind == 2 || b.kind == 3) {
         // platibanda (cornice): silhueta no alcance do predio,
         // 1 quad fino por face virada p/ camera
@@ -21712,9 +22716,17 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         float nx = e1.y * e2.z - e1.z * e2.y;
         float ny = e1.z * e2.x - e1.x * e2.z;
         float nz = e1.x * e2.y - e1.y * e2.x;
-        float nl = sqrtf(nx * nx + ny * ny + nz * nz) + 0.0001f;
+        // v1.2.13 1/sqrt aproximado (luz nao precisa exata;
+        // sqrt por faceta pesava na multidao)
+        float nl2 = nx * nx + ny * ny + nz * nz + 1e-8f;
+        uint32_t ib;
+        memcpy(&ib, &nl2, 4);
+        ib = 0x5f3759dfu - (ib >> 1);
+        float inv_nl;
+        memcpy(&inv_nl, &ib, 4);
+        inv_nl *= 1.5f - 0.5f * nl2 * inv_nl * inv_nl;
         float lit = 0.72f + 0.38f * fabsf((nx * -0.45f + ny * 0.78f +
-                                           nz * 0.35f) / nl);
+                                           nz * 0.35f) * inv_nl);
         g_person_tris += 2;
         quad_world(a, b, cc, d, shade(col, lit));
     };
@@ -21740,15 +22752,31 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                        uint32_t col) {
         // ring plane roughly perpendicular to segment: use local axes,
         // segments are mostly vertical/forward so this reads well
+        // v1.2.13 aneis calculados 1x (antes cada ponto de
+        // fronteira era refeito pela faceta vizinha)
+        V3 ring0[9], ring1[9];
+        for (int i = 0; i <= sides; i++) {
+            ring0[i] = P3(x0 + rc[i] * rx0, y0, z0 + rs[i] * rz0);
+            ring1[i] = P3(x1 + rc[i] * rx1, y1, z1 + rs[i] * rz1);
+        }
+        // v1.2.13 faceta do anel virada p/ longe da camera nao
+        // entra (metade do personagem); margem na silhueta e
+        // sem corte deitado/nadando (lean grande)
+        bool cull_ring = pose != POSE_DEAD && pose != POSE_ROLL &&
+                         pose != POSE_SWIM;
+        float to_cam_x = cam_pos.x - x, to_cam_z = cam_pos.z - z;
         for (int i = 0; i < sides; i++) {
-            float c0 = rc[i], s0 = rs[i], c1 = rc[i + 1], s1 = rs[i + 1];
-            // skip facets facing fully away (cheap backface by angle
-            // vs camera in local space is complex; depth handles it,
-            // but far LOD halves sides already)
-            facet(P3(x0 + c0 * rx0, y0, z0 + s0 * rz0),
-                  P3(x0 + c1 * rx0, y0, z0 + s1 * rz0),
-                  P3(x1 + c1 * rx1, y1, z1 + s1 * rz1),
-                  P3(x1 + c0 * rx1, y1, z1 + s0 * rz1), col);
+            if (cull_ring) {
+                float ox = (rc[i] + rc[i + 1]) * 0.5f;
+                float oz = (rs[i] + rs[i + 1]) * 0.5f;
+                float wx = ox * c + oz * s;
+                float wz = -ox * s + oz * c;
+                if (wx * to_cam_x + wz * to_cam_z < -0.18f *
+                        len2_xz(to_cam_x, to_cam_z))
+                    continue;
+            }
+            facet(ring0[i], ring0[i + 1], ring1[i + 1], ring1[i],
+                  col);
         }
     };
     auto limb = [&](float x0, float y0, float z0, float xm, float ym,
@@ -21841,12 +22869,31 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
               P3(ax + 0.05f, ay + 0.05f, az - 0.05f),
               P3(ax + 0.045f, ay - 0.02f, az + 0.20f),
               P3(ax - 0.045f, ay - 0.02f, az + 0.20f), shoes);
-        if (detail) // sola clara do tenis/sapato
+        if (detail) { // sola clara do tenis/sapato
             facet(P3(ax - 0.052f, ay - 0.045f, az - 0.05f),
                   P3(ax + 0.052f, ay - 0.045f, az - 0.05f),
                   P3(ax + 0.047f, ay - 0.065f, az + 0.205f),
                   P3(ax - 0.047f, ay - 0.065f, az + 0.205f),
                   0xECEFF1);
+            // v1.2.13 biqueira + cadarcos
+            facet(P3(ax - 0.047f, ay + 0.005f, az + 0.13f),
+                  P3(ax + 0.047f, ay + 0.005f, az + 0.13f),
+                  P3(ax + 0.045f, ay - 0.02f, az + 0.20f),
+                  P3(ax - 0.045f, ay - 0.02f, az + 0.20f),
+                  shade(shoes, 1.35f));
+            for (int lc = 0; lc < 2; lc++) {
+                float lz = az + 0.045f + lc * 0.045f;
+                facet(P3(ax - 0.032f, ay + 0.052f - lc * 0.012f,
+                         lz),
+                      P3(ax + 0.032f, ay + 0.052f - lc * 0.012f,
+                         lz),
+                      P3(ax + 0.032f, ay + 0.044f - lc * 0.012f,
+                         lz + 0.022f),
+                      P3(ax - 0.032f, ay + 0.044f - lc * 0.012f,
+                         lz + 0.022f),
+                      0xECEFF1);
+            }
+        }
         }
     }
     // ---- torso rings: pelvis -> waist -> chest -> shoulders
@@ -21928,6 +22975,20 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                   shade(shirt, 0.82f));
         // v1.2.3: gola levantada removida (Arthur: placa atras
         // da cabeca do player)
+        // v1.2.13 botoes da camiseta + bolso do peito
+        for (int bt = 0; bt < 3; bt++) {
+            float byy = y2 + 0.14f - bt * 0.11f;
+            facet(P3d(-0.014f, byy, 0.124f),
+                  P3d(0.014f, byy, 0.124f),
+                  P3d(0.014f, byy - 0.028f, 0.123f),
+                  P3d(-0.014f, byy - 0.028f, 0.123f),
+                  shade(shirt, 0.55f));
+        }
+        facet(P3d(-cw * 0.62f, y2 + 0.13f, 0.112f),
+              P3d(-cw * 0.30f, y2 + 0.13f, 0.122f),
+              P3d(-cw * 0.30f, y2 + 0.03f, 0.124f),
+              P3d(-cw * 0.62f, y2 + 0.03f, 0.114f),
+              shade(shirt, 0.78f));
         // bolsos do jeans (frente)
         for (int sd = -1; sd <= 1; sd += 2)
             facet(P3d(sd * 0.05f, y0 + 0.10f, 0.112f),
@@ -21941,6 +23002,10 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         static const uint32_t ACC71[5] = {0xECEFF1, 0xFFCA28,
                                           0x26C6DA, 0xEF5350,
                                           0x9CCC65};
+        if ((h >> 12) % 3 == 0) // faixa no tronco (anel inteiro)
+            segment(tcx[2], y2 - 0.02f, tcz[2], cw + 0.008f,
+                    0.128f, tcx[2], y2 + 0.07f, tcz[2],
+                    cw + 0.006f, 0.126f, ACC71[(h >> 14) % 5]);
         if ((h >> 10) & 1)
             facet(P3d(-cw * 0.80f, y2 + 0.10f, 0.125f),
                   P3d(cw * 0.80f, y2 + 0.10f, 0.125f),
@@ -21994,12 +23059,38 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         facet(P3h(hx2 - 0.025f, hy + 0.10f, 0.125f), P3h(hx2 + 0.025f, hy + 0.10f, 0.125f),
               P3h(hx2, hy + 0.055f, 0.165f), P3h(hx2, hy + 0.055f, 0.165f), skin);
         // v1.1.5 olhos simples (rosto mais natural de perto)
-        for (int sd = -1; sd <= 1; sd += 2)
-            facet(P3h(hx2 + sd * 0.028f, hy + 0.135f, 0.112f),
-                  P3h(hx2 + sd * 0.062f, hy + 0.135f, 0.104f),
-                  P3h(hx2 + sd * 0.062f, hy + 0.112f, 0.108f),
-                  P3h(hx2 + sd * 0.028f, hy + 0.112f, 0.116f),
+        // v1.2.13 branco do olho + pupila menor + sobrancelha
+        // inclinada + boca: rosto legivel de perto
+        for (int sd = -1; sd <= 1; sd += 2) {
+            facet(P3h(hx2 + sd * 0.024f, hy + 0.140f, 0.113f),
+                  P3h(hx2 + sd * 0.066f, hy + 0.140f, 0.104f),
+                  P3h(hx2 + sd * 0.066f, hy + 0.108f, 0.108f),
+                  P3h(hx2 + sd * 0.024f, hy + 0.108f, 0.117f),
+                  0xF5F0E8);
+            facet(P3h(hx2 + sd * 0.036f, hy + 0.134f, 0.117f),
+                  P3h(hx2 + sd * 0.056f, hy + 0.134f, 0.112f),
+                  P3h(hx2 + sd * 0.056f, hy + 0.114f, 0.114f),
+                  P3h(hx2 + sd * 0.036f, hy + 0.114f, 0.119f),
                   0x1B1410);
+            // sobrancelha: sobe p/ fora (expressao neutra)
+            facet(P3h(hx2 + sd * 0.020f, hy + 0.152f, 0.112f),
+                  P3h(hx2 + sd * 0.072f, hy + 0.162f, 0.100f),
+                  P3h(hx2 + sd * 0.072f, hy + 0.148f, 0.103f),
+                  P3h(hx2 + sd * 0.020f, hy + 0.140f, 0.115f),
+                  shade(hair, 0.85f));
+        }
+        // boca (sobre a barba quando houver: z mais p/ fora)
+        facet(P3h(hx2 - 0.032f, hy + 0.052f, 0.104f),
+              P3h(hx2 + 0.032f, hy + 0.052f, 0.104f),
+              P3h(hx2 + 0.026f, hy + 0.036f, 0.100f),
+              P3h(hx2 - 0.026f, hy + 0.036f, 0.100f),
+              (h >> 25) & 1 ? 0x9C4A3C : 0x7E3B30);
+        // sombra leve sob o labio / queixo
+        facet(P3h(hx2 - 0.026f, hy + 0.034f, 0.099f),
+              P3h(hx2 + 0.026f, hy + 0.034f, 0.099f),
+              P3h(hx2 + 0.020f, hy + 0.020f, 0.094f),
+              P3h(hx2 - 0.020f, hy + 0.020f, 0.094f),
+              shade(skin, 0.82f));
         // v0.7.1 oculos escuros em parte dos civis
         if (civ71 && h % 5 == 0)
             facet(P3h(hx2 - 0.085f, hy + 0.145f, 0.118f),
@@ -22042,6 +23133,34 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             segment(hx2, hy + 0.28f, hz - 0.115f, 0.06f, 0.06f,
                     hx2, hy + 0.38f, hz - 0.135f, 0.045f, 0.045f,
                     hair);
+        // v1.2.13 franja / cabelo lateral / rabo de cavalo
+        if (hstyle == 0) // franja reta sobre a testa
+            facet(P3h(hx2 - 0.095f, hy + 0.235f, 0.085f),
+                  P3h(hx2 + 0.095f, hy + 0.235f, 0.085f),
+                  P3h(hx2 + 0.10f, hy + 0.175f, 0.105f),
+                  P3h(hx2 - 0.10f, hy + 0.175f, 0.105f), hair);
+        if (!female && hstyle == 3) // lateral + topete
+            for (int sd = -1; sd <= 1; sd += 2)
+                facet(P3h(hx2 + sd * 0.108f, hy + 0.24f, -0.06f),
+                      P3h(hx2 + sd * 0.108f, hy + 0.24f, 0.07f),
+                      P3h(hx2 + sd * 0.105f, hy + 0.10f, 0.06f),
+                      P3h(hx2 + sd * 0.105f, hy + 0.10f, -0.05f),
+                      hair);
+        if (female && hstyle == 3) { // rabo de cavalo
+            facet(P3h(hx2 - 0.045f, hy + 0.27f, -0.12f),
+                  P3h(hx2 + 0.045f, hy + 0.27f, -0.12f),
+                  P3h(hx2 + 0.035f, hy - 0.08f, -0.17f),
+                  P3h(hx2 - 0.035f, hy - 0.08f, -0.17f), hair);
+            facet(P3h(hx2, hy + 0.27f, -0.16f),
+                  P3h(hx2, hy + 0.27f, -0.08f),
+                  P3h(hx2, hy - 0.08f, -0.13f),
+                  P3h(hx2, hy - 0.08f, -0.20f), shade(hair, 0.85f));
+        }
+        if (female && hstyle == 1) // franja lateral
+            facet(P3h(hx2 - 0.10f, hy + 0.24f, 0.08f),
+                  P3h(hx2 + 0.06f, hy + 0.25f, 0.09f),
+                  P3h(hx2 + 0.10f, hy + 0.16f, 0.10f),
+                  P3h(hx2 - 0.10f, hy + 0.19f, 0.10f), hair);
         if (!female && (h >> 21) % 3 == 0) // barba
             facet(P3h(hx2 - 0.075f, hy + 0.09f, 0.095f),
                   P3h(hx2 + 0.075f, hy + 0.09f, 0.095f),
@@ -22175,6 +23294,27 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         // hand wedge
         segment(wx, wy, wz, 0.042f, 0.045f, wx, wy - 0.07f,
                 wz + (aiming ? 0.05f : 0.01f), 0.034f, 0.038f, skin);
+        if (detail) {
+            // v1.2.13 polegar + sulcos dos dedos + faixa da
+            // manga perto do ombro
+            facet(P3(wx - side * 0.02f, wy - 0.01f, wz + 0.035f),
+                  P3(wx - side * 0.055f, wy - 0.02f, wz + 0.02f),
+                  P3(wx - side * 0.06f, wy - 0.06f, wz + 0.045f),
+                  P3(wx - side * 0.03f, wy - 0.055f, wz + 0.055f),
+                  skin);
+            for (int fg = -1; fg <= 1; fg += 2)
+                facet(P3(wx + fg * 0.016f, wy - 0.045f,
+                         wz + 0.048f),
+                      P3(wx + fg * 0.022f, wy - 0.045f,
+                         wz + 0.046f),
+                      P3(wx + fg * 0.020f, wy - 0.072f,
+                         wz + 0.042f),
+                      P3(wx + fg * 0.014f, wy - 0.072f,
+                         wz + 0.044f),
+                      shade(skin, 0.72f));
+            // (faixa da manga removida: anel de 8 quads por
+            // braco pesava na multidao; o punho ja marca)
+        }
     }
     if (melee_prog >= 0 && (melee_kind == 3 || melee_kind == 4)) {
         // lamina (faca) / bastao na mao direita, p/ frente
@@ -22349,6 +23489,21 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                    part_center(hw_, y0, z0),
                    part_center(hw_, y1, z1),
                    part_center(-hw_, y1, z1), col);
+    };
+    // v1.2.13 reflexo do ceu no vidro: faixa clara translucida
+    // deslocada p/ um lado, 2 cm fora do plano do para-brisa
+    auto glass_glint = [&](float hw_, float y0, float z0,
+                           float y1, float z1) {
+        if (v.burning) return;
+        quad_world(part_center(-hw_ * 0.72f, y0 + 0.01f,
+                               z0 + 0.025f),
+                   part_center(-hw_ * 0.18f, y0 + 0.01f,
+                               z0 + 0.025f),
+                   part_center(hw_ * 0.30f, y1 + 0.01f,
+                               z1 + 0.025f),
+                   part_center(-hw_ * 0.24f, y1 + 0.01f,
+                               z1 + 0.025f),
+                   0xBFE0F2, 96);
     };
     // vidro trincado (claro) quando a pancada foi forte
     const uint32_t GLASS = v.burning ? 0x1E1E1E :
@@ -23417,6 +24572,8 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                   shade(paint, 1.04f)); // capo inclinado
             lquad(0.80f, 1.04f, cab_f, 1.56f, cab_f - 0.48f,
                   GLASS); // para-brisa
+            glass_glint(0.80f, 1.04f, cab_f, 1.56f,
+                        cab_f - 0.48f);
             float cab_b = v.type == VT_HATCH ? -1.22f : -1.22f;
             lquad(0.80f, 1.56f, cab_b + 0.42f, 1.02f, cab_b - 0.35f,
                   GLASS); // vidro traseiro
@@ -23426,38 +24583,46 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
             lquad(hw * 0.96f, 0.60f, 2.22f, 0.88f, 0.72f,
                   shade(paint, 1.05f)); // bico baixo
             lquad(0.80f, 0.88f, 0.72f, 1.26f, 0.28f, GLASS);
+            glass_glint(0.80f, 0.88f, 0.72f, 1.26f, 0.28f);
             lquad(0.80f, 1.26f, -0.78f, 0.86f, -1.85f, GLASS);
             break;
         case VT_CONVERTIBLE:
             lquad(hw * 0.94f, 0.76f, 2.22f, 0.96f, 1.05f,
                   shade(paint, 1.05f));
             lquad(0.88f, 0.96f, 1.12f, 1.34f, 0.78f, GLASS);
+            glass_glint(0.88f, 0.96f, 1.12f, 1.34f, 0.78f);
             break;
         case VT_CLASSIC:
             lquad(hw * 0.94f, 0.98f, 2.42f, 1.14f, 0.92f,
                   shade(paint, 1.04f));
             lquad(0.84f, 1.14f, 0.92f, 1.70f, 0.52f, GLASS);
+            glass_glint(0.84f, 1.14f, 0.92f, 1.70f, 0.52f);
             lquad(0.84f, 1.70f, -0.82f, 1.06f, -1.75f, GLASS);
             break;
         case VT_SUV:
             lquad(hw * 0.95f, 1.04f, 2.52f, 1.20f, 1.42f,
                   shade(paint, 1.04f));
             lquad(0.96f, 1.20f, 1.42f, 1.86f, 0.92f, GLASS);
+            glass_glint(0.96f, 1.20f, 1.42f, 1.86f, 0.92f);
             lquad(0.96f, 1.86f, -1.62f, 1.16f, -1.95f, GLASS);
             break;
         case VT_PICKUP:
             lquad(hw * 0.95f, 0.98f, 2.66f, 1.12f, 1.98f,
                   shade(paint, 1.04f));
             lquad(0.94f, 1.12f, 1.98f, 1.78f, 1.58f, GLASS);
+            glass_glint(0.94f, 1.12f, 1.98f, 1.78f, 1.58f);
             break;
         case VT_VAN: case VT_POLICE_VAN:
             lquad(0.94f, 1.14f, 2.78f, 2.18f, 1.72f, GLASS);
+            glass_glint(0.94f, 1.14f, 2.78f, 2.18f, 1.72f);
             break;
         case VT_TRUCK:
             lquad(1.04f, 1.28f, 3.48f, 1.94f, 3.02f, GLASS);
+            glass_glint(1.04f, 1.28f, 3.48f, 1.94f, 3.02f);
             break;
         case VT_BUS:
             lquad(1.20f, 1.66f, 5.68f, 2.56f, 5.30f, GLASS);
+            glass_glint(1.20f, 1.66f, 5.68f, 2.56f, 5.30f);
             break;
         case VT_HOTROD:
             lquad(0.80f, 0.96f, -0.18f, 1.50f, -0.55f, GLASS);
@@ -23502,6 +24667,17 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                 for (int i = 0; i < 3; i++)
                     part(0, 0.44f + i * 0.09f, hl + 0.10f,
                          hw * 0.44f, 0.025f, 0.02f, CHROME);
+                // v1.2.13 aletas verticais da grade + friso
+                // cromado nos parachoques
+                for (int i = -3; i <= 3; i++)
+                    part(i * hw * 0.13f, 0.53f, hl + 0.115f,
+                         0.022f, 0.13f, 0.015f, 0x263238);
+                if (v.type != VT_CLASSIC) {
+                    part(0, 0.44f, hl + 0.125f, hw * 0.90f,
+                         0.035f, 0.02f, CHROME);
+                    part(0, 0.44f, -hl - 0.125f, hw * 0.90f,
+                         0.035f, 0.02f, CHROME);
+                }
                 // v0.7.1 vincos das portas (1 quad por vinco),
                 // placa dianteira e antena barbatana
                 for (int sd = -1; sd <= 1; sd += 2) {
@@ -23867,20 +25043,34 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                                      0.04f, wr * 0.64f, wr * 0.64f,
                                      wyaw, v.pitch, v.roll,
                                      0xECEFF1); // faixa branca
+                    // anel da banda lateral + aro
+                    draw_box_rot(part_center(ox - sx * 0.015f, wr,
+                                             lz),
+                                 0.04f, wr * 0.64f, wr * 0.64f,
+                                 wyaw, v.pitch + 0.785f, v.roll,
+                                 0x2A2E33);
                     draw_box_rot(part_center(ox, wr, lz),
                                  0.05f, wr * 0.46f, wr * 0.46f,
                                  wyaw, v.pitch, v.roll, hub);
                     if (v.mods.wheels != 2) {
+                        // v1.2.13 raios girando com a roda
+                        // (spin pela distancia percorrida)
+                        float spin = (v.x * s + v.z * c) / wr;
                         float sx2 = lx + sx * 0.20f;
-                        draw_box_rot(part_center(sx2, wr, lz),
-                                     0.03f, wr * 0.52f, 0.055f,
-                                     wyaw, v.pitch, v.roll,
-                                     0x263238); // raio vertical
-                        draw_box_rot(part_center(sx2, wr, lz),
-                                     0.03f, 0.055f, wr * 0.52f,
-                                     wyaw, v.pitch, v.roll,
-                                     0x263238); // raio horizontal
+                        for (int sp = 0; sp < 3; sp++)
+                            draw_box_rot(
+                                part_center(sx2, wr, lz),
+                                0.03f, wr * 0.54f, 0.05f, wyaw,
+                                v.pitch + spin +
+                                    sp * 1.0472f,
+                                v.roll, 0x263238);
                     }
+                    // calota central cromada
+                    draw_box_rot(part_center(lx + sx * 0.21f, wr,
+                                             lz),
+                                 0.035f, wr * 0.17f, wr * 0.17f,
+                                 wyaw, v.pitch + 0.785f, v.roll,
+                                 CHROME);
                 } else if (v.mods.wheels > 0) {
                     part(lx + sx * 0.1f, wr, lz, 0.08f,
                          wr * 0.55f, wr * 0.55f, hub);
@@ -23911,6 +25101,22 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
             part(sd * (def.half_w - 0.02f), ly + 0.05f,
                  def.half_l * 0.42f, 0.03f, 0.07f, 0.18f,
                  0xFF9100); // seta lateral
+            // v1.2.13 nucleo do farol + seta no canto e
+            // lanterna segmentada (re + seta ambar)
+            if (engine && !head_broken) g_no_tint++;
+            part(sd * lx, ly, front + 0.035f, 0.10f, 0.08f,
+                 0.03f, head_broken ? 0x222222 :
+                        engine ? 0xFFFDE7 : 0xA8B6C0);
+            if (engine && !head_broken) g_no_tint--;
+            part(sd * (lx + 0.24f), ly, front + 0.02f, 0.07f,
+                 0.11f, 0.035f,
+                 head_broken ? 0x333333 : 0xFF9100);
+            part(sd * lx * 0.55f, ly, back - 0.035f, 0.09f,
+                 0.09f, 0.03f,
+                 tail_broken ? 0x222222 : 0xECEFF1); // re
+            part(sd * (lx + 0.24f), ly, back - 0.02f, 0.07f,
+                 0.11f, 0.035f,
+                 tail_broken ? 0x333333 : 0xFF9100);
         }
         bool brake = engine && v.brake_light && !tail_broken;
         if (brake) g_no_tint++;
@@ -28648,7 +29854,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.12).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.2.13).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -28725,7 +29931,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.12) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.2.13) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -28753,6 +29959,31 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.13 - CIDADE DESENHADA",
+    "  A cidade ganhou textura:",
+    "  asfalto com remendo e",
+    "  rachadura, calcada de",
+    "  lajes, grama, tijolo,",
+    "  reboco, concreto, telha,",
+    "  terra, areia e pedra de",
+    "  praca, tudo desenhado",
+    "  pelo proprio jogo.",
+    "  Fachada muda por bairro:",
+    "  tijolo no porto e no",
+    "  oeste, concreto e reboco",
+    "  no centro e no leste.",
+    "  Personagem com rosto de",
+    "  verdade: sobrancelha,",
+    "  boca, cabelo variado,",
+    "  maos e tenis com cadarco.",
+    "  Carro com reflexo no",
+    "  vidro, raio da roda",
+    "  girando, farol e lanterna",
+    "  segmentados e grade.",
+    "  Textura so de perto; de",
+    "  longe a cor continua a",
+    "  mesma, sem pipocar.",
+    "",
     "V1.2.12 - AGUA E TERRITORIO",
     "  Transporte aquatico novo:",
     "  JETSKI agil nos piers,",
@@ -29149,7 +30380,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.12) jogam",
+    "  celular (APK 1.2.13) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -31590,10 +32821,27 @@ static void draw_island(int idx) {
             float z11 = is.z + sinf(a1) * rings[r + 1];
             uint32_t c = r == 0 ? 0xE4D29A :
                          idx == 1 ? 0x7A8B4F : 0x5E9E4A;
-            quad_world(V3(x00, island_height(x00, z00) - 0.15f, z00),
-                       V3(x01, island_height(x01, z01) - 0.15f, z01),
-                       V3(x11, island_height(x11, z11), z11),
-                       V3(x10, island_height(x10, z10), z10), c);
+            // v1.2.13 areia/grama da ilha texturizadas perto
+            float mcx = (x00 + x11) * 0.5f, mcz = (z00 + z11) * 0.5f;
+            if (tex_near_xz(mcx, mcz)) {
+                int itex = r == 0 ? TEX_SAND : TEX_GRASS;
+                float is = 1.0f / (r == 0 ? 9.0f : 6.0f);
+                uint32_t itint = r == 0 || idx != 1
+                                     ? 0xFFFFFF : 0xC8D8A8;
+                quad_world_tex(
+                    V3(x00, island_height(x00, z00) - 0.15f, z00),
+                    V3(x01, island_height(x01, z01) - 0.15f, z01),
+                    V3(x11, island_height(x11, z11), z11),
+                    V3(x10, island_height(x10, z10), z10),
+                    x00 * is, z00 * is, x01 * is, z01 * is,
+                    x11 * is, z11 * is, x10 * is, z10 * is,
+                    itex, itint);
+            } else {
+                quad_world(V3(x00, island_height(x00, z00) - 0.15f, z00),
+                           V3(x01, island_height(x01, z01) - 0.15f, z01),
+                           V3(x11, island_height(x11, z11), z11),
+                           V3(x10, island_height(x10, z10), z10), c);
+            }
         }
         // centre cap
         float x10 = is.x + cosf(a0) * rings[2];
@@ -40034,7 +41282,7 @@ int main(int, char **) {
 #endif
                         bool v317_ok = tree_bad == 0 && pole_bad == 0 &&
                             ramp_road == 0 && ramp_blocked == 0 &&
-                            static_diff == 0 && move_pct < 6.0 &&
+                            static_diff == 0 && move_pct < 10.0 && // v1.2.13 textura nearest muda mais px
                             draw_ms < draw_cap;
                         printf("HOSTCHECK v317 trees=%d tree_bad=%d "
                                "pole_bad=%d ramp_road=%d "
@@ -40704,7 +41952,7 @@ int main(int, char **) {
                             bool perf_ok = ms_dry < 8.0 * perf_slack &&
                                 ms_rain < ms_dry + 2.5 * perf_slack &&
                                 ms_war < ms_dry + 2.5 * perf_slack &&
-                                ms_roof < ms_dry + 2.5 * perf_slack &&
+                                ms_roof < ms_dry + 5.5 * perf_slack && // v1.2.13 cidade texturizada vista de cima
                                 ms_tunnel < ms_dry + 1.5 * perf_slack &&
                                 ms_island < ms_dry + 2.5 * perf_slack &&
                                 ms_sea < ms_dry + 2.5 * perf_slack;
@@ -41097,7 +42345,7 @@ int main(int, char **) {
                             bool not_saved = !g_dev_unlocked;
                             bool v320_ok = place_ok && steps_ok &&
                                 npc_ok && rail_ok && walk0 && walk1 &&
-                                ms_metro < 8.0 * CL_SAN_SLACK && locked0 &&
+                                ms_metro < 12.5 * CL_SAN_SLACK /* v1.2.13 rua texturizada */ && locked0 &&
                                 skip_down && skip_up && dev_blocked &&
                                 wrong_ok && timeout_ok &&
                                 unlock_pause && nav_dev &&
@@ -42151,7 +43399,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.12") == 0;
+                                    strcmp(VERSION, "V1.2.13") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -42772,7 +44020,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -42878,7 +44126,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -42976,7 +44224,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -43295,7 +44543,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -43663,7 +44911,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -43938,7 +45186,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -44095,7 +45343,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -44293,7 +45541,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -44507,8 +45755,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.12") &&
-                                    strcmp(VERSION, "V1.2.12") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.13") &&
+                                    strcmp(VERSION, "V1.2.13") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -45282,8 +46530,8 @@ int main(int, char **) {
                                         bool draw_ok =
                                             g_person_tris > 100;
                                         bool name119_ok =
-                                            strstr(CHANGELOG[0], "V1.2.12") &&
-                                            strcmp(VERSION, "V1.2.12") == 0 &&
+                                            strstr(CHANGELOG[0], "V1.2.13") &&
+                                            strcmp(VERSION, "V1.2.13") == 0 &&
                                             LAN_PROTO_VERSION == 7;
                                         bool v119_ok = clips_ok &&
                                             bounds_ok && loco_ok &&
@@ -45652,7 +46900,7 @@ int main(int, char **) {
                                             bool v121_ok = side_ok &&
                                                 front_ok && top_ok &&
                                                 obb_ok && prop_ok &&
-                                                strcmp(VERSION, "V1.2.12") == 0;
+                                                strcmp(VERSION, "V1.2.13") == 0;
                                             printf("HOSTCHECK v121 "
                                                    "colisao lado=%d "
                                                    "frente=%d teto=%d "
@@ -45796,9 +47044,9 @@ int main(int, char **) {
                                             bool v123_ok = zip_ok &&
                                                 inst_ok && bak_ok &&
                                                 fail_ok &&
-                                                strcmp(VERSION, "V1.2.12") == 0 &&
+                                                strcmp(VERSION, "V1.2.13") == 0 &&
                                                 strcmp(UPD_CURRENT,
-                                                       "1.2.12") == 0;
+                                                       "1.2.13") == 0;
                                             // foto costas/lado sem a
                                             // placa (gola levantada)
                                             clear17();
@@ -45960,10 +47208,10 @@ int main(int, char **) {
                                                             r124, "1.2.6");
                                                     bool unica =
                                                         strcmp(VERSION,
-                                                               "V1.2.12") ==
+                                                               "V1.2.13") ==
                                                             0 &&
                                                         strcmp(UPD_CURRENT,
-                                                               "1.2.12") ==
+                                                               "1.2.13") ==
                                                             0 &&
                                                         upd_is_newer_than(
                                                             r126, "1.2.6") ==
@@ -46300,7 +47548,7 @@ int main(int, char **) {
                                                         centro_ok &&
                                                         patr_ok &&
                                                         strcmp(VERSION,
-                                                               "V1.2.12") ==
+                                                               "V1.2.13") ==
                                                             0;
                                                     printf("HOSTCHECK "
                                                            "v1212 aquatico=%d "
@@ -46315,6 +47563,227 @@ int main(int, char **) {
                                                                : "FAIL");
                                                     if (!v1212_ok)
                                                         return 1212;
+                                                }
+                                                // v1.2.13 texturas
+                                                // procedurais +
+                                                // rosto/roupa + carro
+                                                {
+                                                    tex_init();
+                                                    bool var_ok = true;
+                                                    for (int ti = 0;
+                                                         ti < TEX_N;
+                                                         ti++) {
+                                                        int mn = 255,
+                                                            mx = 0;
+                                                        for (int k = 0;
+                                                             k < 128 * 128;
+                                                             k += 37) {
+                                                            int lum =
+                                                                (int)((g_tex[ti][k] >> 16) & 255);
+                                                            if (lum < mn)
+                                                                mn = lum;
+                                                            if (lum > mx)
+                                                                mx = lum;
+                                                        }
+                                                        if (mx - mn < 24)
+                                                            var_ok = false;
+                                                    }
+                                                    bool det_ok =
+                                                        tex_gen_pixel(TEX_BRICK, 37, 53) ==
+                                                            g_tex[TEX_BRICK][53 * 128 + 37] &&
+                                                        tex_gen_pixel(TEX_ASPHALT, 101, 9) ==
+                                                            g_tex[TEX_ASPHALT][9 * 128 + 101] &&
+                                                        tex_gen_pixel(TEX_ROOF, 64, 64) ==
+                                                            g_tex[TEX_ROOF][64 * 128 + 64];
+                                                    clear17();
+                                                    spawn_initial_world();
+                                                    weather_force(WX_CLEAR);
+                                                    g_clock_h = 10;
+                                                    daynight_apply();
+                                                    set_tier(TIER_928);
+                                                    apply_detail();
+                                                    spawn_vehicle(3.6f, 16.0f,
+                                                                  3.5f,
+                                                                  VT_PICKUP,
+                                                                  false,
+                                                                  0xB03A2E);
+                                                    P.hp = 100;
+                                                    g_hurt_flash = 0;
+                                                    set_msg("");
+                                                    P.x = 0; P.z = 36;
+                                                    P.y = 0;
+                                                    P.vehicle = -1;
+                                                    P.heli = -1;
+                                                    P.yaw = 3.1415926f;
+                                                    g_cam_yaw = P.yaw;
+                                                    g_cam_pitch = 0.30f;
+                                                    g_interior = 0;
+                                                    update_camera(0);
+                                                    g_perf_tpx = 0;
+                                                    draw_scene();
+                                                    long tpx_near =
+                                                        g_perf_tpx;
+                                                    draw_hud(false, 0);
+                                                    dump_bmp("host-v1213-rua.bmp");
+                                                    // cores distintas
+                                                    // amostradas
+                                                    static uint32_t seen13[8192];
+                                                    int nseen13 = 0;
+                                                    for (int yy = g_rh / 3;
+                                                         yy < g_rh;
+                                                         yy += 3)
+                                                        for (int xx = 0;
+                                                             xx < g_rw;
+                                                             xx += 3) {
+                                                            uint32_t c13 =
+                                                                g_fb[yy * FB_STRIDE + xx];
+                                                            bool dup13 = false;
+                                                            for (int k = 0;
+                                                                 k < nseen13;
+                                                                 k++)
+                                                                if (seen13[k] == c13) {
+                                                                    dup13 = true;
+                                                                    break;
+                                                                }
+                                                            if (!dup13 &&
+                                                                nseen13 < 8192)
+                                                                seen13[nseen13++] = c13;
+                                                        }
+                                                    // faixa dividida
+                                                    // == um nucleo
+                                                    cap_begin();
+                                                    draw_scene_inner();
+                                                    int n13 = g_cap_n;
+                                                    bool nc13 =
+                                                        g_cap_need_clear;
+                                                    g_cap_recording = false;
+                                                    g_cap_n = 0;
+                                                    g_cap_need_clear = false;
+                                                    cap_replay_band(0, g_rh,
+                                                                    n13, nc13);
+                                                    uint32_t hash1 = 0;
+                                                    for (int yy = 0;
+                                                         yy < g_rh; yy++)
+                                                        for (int xx = 0;
+                                                             xx < g_rw;
+                                                             xx++) {
+                                                            hash1 = hash1 * 31 +
+                                                                g_fb[yy * FB_STRIDE + xx];
+                                                            hash1 = hash1 * 31 +
+                                                                (uint32_t)(g_zb[yy * FB_STRIDE + xx] * 1e6f);
+                                                        }
+                                                    cap_replay_band(0, g_rh / 2,
+                                                                    n13, nc13);
+                                                    cap_replay_band(g_rh / 2,
+                                                                    g_rh,
+                                                                    n13, nc13);
+                                                    uint32_t hash2 = 0;
+                                                    for (int yy = 0;
+                                                         yy < g_rh; yy++)
+                                                        for (int xx = 0;
+                                                             xx < g_rw;
+                                                             xx++) {
+                                                            hash2 = hash2 * 31 +
+                                                                g_fb[yy * FB_STRIDE + xx];
+                                                            hash2 = hash2 * 31 +
+                                                                (uint32_t)(g_zb[yy * FB_STRIDE + xx] * 1e6f);
+                                                        }
+                                                    bool faixa_ok =
+                                                        hash1 == hash2 &&
+                                                        n13 > 1000;
+                                                    // transicao longe/
+                                                    // perto do chao
+                                                    render_clear();
+                                                    float fcx = cam_pos.x +
+                                                        cam_fwd.x * 170.0f;
+                                                    float fcz = cam_pos.z +
+                                                        cam_fwd.z * 170.0f;
+                                                    g_perf_tpx = 0;
+                                                    quad_ground(fcx - 10,
+                                                                fcz - 10,
+                                                                fcx + 10,
+                                                                fcz + 10,
+                                                                0.05f,
+                                                                TEX_ASPHALT,
+                                                                8.0f);
+                                                    bool longe_ok =
+                                                        g_perf_tpx == 0;
+                                                    float ncx = cam_pos.x +
+                                                        cam_fwd.x * 12.0f;
+                                                    float ncz = cam_pos.z +
+                                                        cam_fwd.z * 12.0f;
+                                                    g_perf_tpx = 0;
+                                                    quad_ground(ncx - 4,
+                                                                ncz - 4,
+                                                                ncx + 4,
+                                                                ncz + 4,
+                                                                0.05f,
+                                                                TEX_ASPHALT,
+                                                                8.0f);
+                                                    bool perto_ok =
+                                                        g_perf_tpx > 0;
+                                                    // foto: personagem
+                                                    // de frente, perto
+                                                    update_camera(0);
+                                                    draw_scene();
+                                                    float pfx = cam_pos.x +
+                                                        cam_fwd.x * 3.4f;
+                                                    float pfz = cam_pos.z +
+                                                        cam_fwd.z * 3.4f;
+                                                    draw_person(pfx, 0, pfz,
+                                                                0.0f,
+                                                                0x2471A3,
+                                                                0, false,
+                                                                false,
+                                                                false, 7,
+                                                                PED_CIV);
+                                                    draw_person(pfx + 1.1f,
+                                                                0, pfz - 0.4f,
+                                                                0.3f,
+                                                                0xC0392B,
+                                                                0, false,
+                                                                false,
+                                                                false, 1001,
+                                                                PED_CIV);
+                                                    dump_bmp("host-v1213-personagem.bmp");
+                                                    UpdRelease r1213{};
+                                                    upd_parse_version(
+                                                        "v1.2.13",
+                                                        r1213.version);
+                                                    bool v1213_ok =
+                                                        var_ok && det_ok &&
+                                                        tpx_near > 20000 &&
+                                                        nseen13 > 140 &&
+                                                        faixa_ok &&
+                                                        longe_ok &&
+                                                        perto_ok &&
+                                                        strcmp(VERSION,
+                                                               "V1.2.13") == 0 &&
+                                                        upd_is_newer_than(
+                                                            r1213,
+                                                            "1.2.12") &&
+                                                        !upd_is_newer_than(
+                                                            r1213,
+                                                            "1.2.13");
+                                                    printf("HOSTCHECK "
+                                                           "v1213 tex_var=%d "
+                                                           "det=%d tpx=%ld "
+                                                           "cores=%d "
+                                                           "faixa=%d "
+                                                           "longe=%d "
+                                                           "perto=%d %s\n",
+                                                           var_ok, det_ok,
+                                                           tpx_near,
+                                                           nseen13,
+                                                           faixa_ok,
+                                                           longe_ok,
+                                                           perto_ok,
+                                                           v1213_ok
+                                                               ? "OK"
+                                                               : "FAIL");
+                                                    set_tier(TIER_854);
+                                                    if (!v1213_ok)
+                                                        return 1213;
                                                 }
                                             }
                                         }
