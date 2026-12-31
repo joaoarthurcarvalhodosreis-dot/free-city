@@ -9,7 +9,19 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.11** (30/12/2026) — esgoto novo, no
+> **Estado:** **v1.2.12** (31/12/2026) — transporte
+> aquatico novo (jetski agil, lancha rapida, barco de pesca
+> resistente nos piers/docas), barcos rivais com arma
+> montada patrulhando as 3 ilhas (atiram em quem chega
+> perto; afundar rende $500) e tomada de territorio bem
+> mais dificil: ponto bem no centro de cada area e ondas
+> de inimigos preparados (SMG/escopeta) defendendo, ate
+> chegando perto ja chama a onda. Pacote
+> `free-city-v1.2.12-xbox.zip` + `FreeCity-1.2.12.apk`
+> (versionCode 1212). Rollback: v1.2.11. Auto-update ainda
+> NAO provado de ponta a ponta (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.11** (30/12/2026) — esgoto novo, no
 > estilo da foto de referencia do Arthur: tunel arqueado de
 > pedra escura, canal de agua suja no meio (correndo, com
 > filetes), passarelas dos dois lados mais altas, cano grande

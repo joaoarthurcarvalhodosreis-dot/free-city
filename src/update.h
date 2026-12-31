@@ -14,7 +14,7 @@
 #define UPD_REPO_API \
     "https://api.github.com/repos/joaoarthurcarvalhodosreis-dot/" \
     "free-city/releases/latest"
-#define UPD_CURRENT "1.2.11"
+#define UPD_CURRENT "1.2.12"
 
 struct UpdVersion { int major, minor, patch; };
 
