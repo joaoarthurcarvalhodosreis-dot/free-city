@@ -9,7 +9,26 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.13** (31/12/2026) — salto visual
+> **Estado:** **v1.2.14** (31/12/2026) — jogo todo em HD
+> (Xbox 1280x720 e APK 1920x1080 ja no padrao, com
+> migracao unica do config; baixar nas OPCOES continua
+> possivel e fica salvo), objetos/texturas renderizando
+> mais longe do jogador (prop/arvore/poste/spawn/fog,
+> sem pop-in perto) e personagem refeito bem definido
+> (anel de 12 lados de perto, tronco com cintura/
+> barriga/peitoral, ombro, panturrilha, cabeca com
+> queixo/mandibula/macas/tempora, cabelo com volume e
+> mechas, roupa com dobra/costura; NPCs no mesmo
+> padrao). Textura em HD ate ~88 m (720p) / ~104 m
+> (1080p) com a distancia padrao; nivel de efeitos alto
+> ainda corta detalhe p/ segurar o FPS, e a resolucao
+> nao cai sozinha (CHUVA FLUIDA virou opcao desligada).
+> Pacote `free-city-v1.2.14-xbox.zip` +
+> `FreeCity-1.2.14.apk` (versionCode 1214). Rollback:
+> v1.2.13. Auto-update ainda NAO provado de ponta a
+> ponta (baixar, instalar, reabrir).
+>
+> Antes, **v1.2.13** (31/12/2026) — salto visual
 > pedido pelo Arthur (sem cara de bloco de cor solida):
 > 12 texturas procedurais geradas no jogo (asfalto com
 > remendo/rachadura, calcada de lajes, grama, tijolo
