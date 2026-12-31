@@ -1705,6 +1705,7 @@ static void raster_ttri_band(float x0, float y0, float iz0,
             // v1.2.13 cache de textura ja modulada pelo tint
             // (poucos tints repetem: sombra da face x ambiente);
             // tira as 2 multiplicacoes por pixel do caminho quente
+            bool modulated = white;
             if (!white) {
                 struct TexTintCache { uint32_t tint; int tex, mip;
                     uint32_t data[128 * 128]; };
@@ -1729,7 +1730,7 @@ static void raster_ttri_band(float x0, float y0, float iz0,
                     }
                 }
                 mp = hit->data;
-                white = true; // ja modulado
+                modulated = true; // ja modulado (so neste bloco)
             }
             int fog_a = 0;
             if (!no_fog) {
@@ -1754,7 +1755,7 @@ static void raster_ttri_band(float x0, float y0, float iz0,
                 if (iz > zrow[x]) {
                     uint32_t c = mp[((v_fx >> 8) & msk) * msz +
                                     ((u_fx >> 8) & msk)];
-                    if (!white) {
+                    if (!modulated) {
                         uint32_t rb =
                             (((c & 0xFF00FFu) * tint_rb) >> 8) &
                             0xFF00FFu;
