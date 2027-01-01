@@ -165,6 +165,7 @@ extern "C" int cl_upd_android_install();
 extern "C" int cl_touch_holster_pop(); // queued GUARDAR/SACAR taps
 extern "C" int cl_touch_holstered;     // engine -> button label
 extern "C" int cl_touch_mode;          // 0 foot, 1 vehicle, 2 heli, 3 moto
+extern "C" int cl_touch_menu, cl_touch_can_enter; // controles mobile
 extern "C" int cl_touch_assist_held;   // v0.9.1 botao ASSIST segurado
 #endif
 static void upd_start_check(bool manual); // v1.1.0 definido abaixo
@@ -865,10 +866,16 @@ static void render_clear_band(int y0, int y1) {
     // at most 480 mixes, negligible)
     if (y0 < 0) y0 = 0;
     if (y1 > g_rh) y1 = g_rh;
+    // v1.2.21 ceu em 3 tons: horizonte luminoso (glow) sem custo
+    // por pixel -- so 2 mixes por linha no mesmo preenchimento.
+    uint32_t sky_mid = mixc(g_sky_bot, 0xFFF3D6,
+                            0.10f + 0.30f * g_daylight);
     for (int y = y0; y < y1; y++) {
         uint32_t *row = &g_fb[y * FB_STRIDE];
-        uint32_t c = mixc(g_sky_top, g_sky_bot,
-                          g_rh > 1 ? (float)y / (float)(g_rh - 1) : 0.0f);
+        float sy = g_rh > 1 ? (float)y / (float)(g_rh - 1) : 0.0f;
+        uint32_t c = sy < 0.62f
+            ? mixc(g_sky_top, sky_mid, sy / 0.62f)
+            : mixc(sky_mid, g_sky_bot, (sy - 0.62f) / 0.38f);
         // v3.8: 64-bit pair stores for the sky fill
         uint64_t pair = ((uint64_t)c << 32) | c;
         uint64_t *row64 = (uint64_t *)row;
@@ -4493,10 +4500,10 @@ static const VehicleDef &veh_def(int type) {
 }
 // tuning mods (oficina), packed for garage save + LAN state byte
 struct VehMods {
-    int wheels;   // 0 stock, 1 sport, 2 chrome/offroad look
-    int engine;   // 0..2
-    int brakes;   // 0..2
-    int armor;    // 0..2 light armour (+max hp)
+    int wheels;   // v1.2.21 0 orig, 1 esportiva, 2 cromada, 3 preta
+    int engine;   // v1.2.21 0..3
+    int brakes;   // v1.2.21 0..3
+    int armor;    // v1.2.21 0..3 blindagem (+vida max, placas)
     bool nitro;   // installed; charge in Vehicle::nitro
 };
 static unsigned pack_mods(const VehMods &m) {
@@ -4506,10 +4513,12 @@ static unsigned pack_mods(const VehMods &m) {
 }
 static VehMods unpack_mods(unsigned v) {
     VehMods m;
-    m.wheels = clampi((int)(v & 3u), 0, 2);
-    m.engine = clampi((int)((v >> 2) & 3u), 0, 2);
-    m.brakes = clampi((int)((v >> 4) & 3u), 0, 2);
-    m.armor  = clampi((int)((v >> 6) & 3u), 0, 2);
+    // v1.2.21: nivel 3 cabe nos mesmos 2 bits; save antigo (0..2)
+    // carrega igual e o protocolo LAN v7 nao muda.
+    m.wheels = clampi((int)(v & 3u), 0, 3);
+    m.engine = clampi((int)((v >> 2) & 3u), 0, 3);
+    m.brakes = clampi((int)((v >> 4) & 3u), 0, 3);
+    m.armor  = clampi((int)((v >> 6) & 3u), 0, 3);
     m.nitro  = (v & 256u) != 0;
     return m;
 }
@@ -5648,7 +5657,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.20";
+static const char *VERSION = "V1.2.21";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -9459,12 +9468,16 @@ static void garage_retrieve() {
 static const uint32_t PAINTS[] = {0xC0392B, 0x2471A3, 0xF39C12, 0x27AE60,
                                   0xECF0F1, 0x2C3E50, 0x8E44AD, 0xD35400,
                                   0x16A085, 0xF8BBD0, 0xFFEB3B, 0x111111,
+                                  // v1.2.21 +6 cores normais
+                                  0x6D1B2E, 0x5DADE2, 0x6E4B2A,
+                                  0xD7CCC8, 0x90A4AE, 0x00838F,
                                   // v0.7.0 especiais ($350)
                                   0xFFD700, 0xC0C0C0, 0x00E5FF,
                                   0x76FF03, 0xFF4081, 0x4A148C};
 static const char *PAINT_NAMES[] = {
     "VERMELHO", "AZUL", "LARANJA", "VERDE", "BRANCO", "GRAFITE",
     "ROXO", "TERRA", "VERDE AGUA", "ROSA CLARO", "AMARELO", "PRETO",
+    "VINHO", "AZUL CEU", "MARROM", "BEGE", "CINZA", "TURQUESA",
     "DOURADO ESP", "PRATA ESP", "NEON AZUL ESP", "NEON VERDE ESP",
     "ROSA NEON ESP", "UVA ESP"};
 static const int PAINT_N = (int)(sizeof(PAINTS) / sizeof(PAINTS[0]));
@@ -9508,11 +9521,21 @@ static void tuning_close(bool revert) {
 static int tuning_price_base(int row, const Vehicle &v) {
     switch (row) {
     case 0: return v.color == g_tune_orig_color ? 0
-                   : g_tune_paint >= 12 ? 350 : 150; // v0.7.0 esp
-    case 1: return v.mods.wheels == g_tune_orig_wheels ? 0 : 200;
-    case 2: return v.mods.engine >= 2 ? -1 : (v.mods.engine == 0 ? 400 : 800);
-    case 3: return v.mods.brakes >= 2 ? -1 : (v.mods.brakes == 0 ? 250 : 500);
-    case 4: return v.mods.armor >= 2 ? -1 : (v.mods.armor == 0 ? 350 : 650);
+                   : g_tune_paint >= 18 ? 350 : 150; // esp: ultimas 6
+    case 1: { // v1.2.21 preco pelo estilo escolhido
+        static const int WP[4] = {100, 250, 400, 550};
+        return v.mods.wheels == g_tune_orig_wheels
+                   ? 0 : WP[clampi(v.mods.wheels, 0, 3)];
+    }
+    case 2: return v.mods.engine >= 3 ? -1
+                   : v.mods.engine == 0 ? 400
+                   : v.mods.engine == 1 ? 800 : 1400;
+    case 3: return v.mods.brakes >= 3 ? -1
+                   : v.mods.brakes == 0 ? 250
+                   : v.mods.brakes == 1 ? 500 : 900;
+    case 4: return v.mods.armor >= 3 ? -1
+                   : v.mods.armor == 0 ? 350
+                   : v.mods.armor == 1 ? 650 : 1100;
     case 5: return !v.mods.nitro ? 600 : (v.nitro >= 99.0f ? -1 : 150);
     case 6: { // v3.16: reparo tambem desamassa a lataria
         float dmg = veh_max_hp(v) - v.hp;
@@ -9574,7 +9597,7 @@ static void tuning_buy() {
     case 4:
         v.mods.armor++;
         v.hp += 45.0f;
-        snprintf(buf, sizeof(buf), "BLINDAGEM LEVE NIVEL %d (-$%d)",
+        snprintf(buf, sizeof(buf), "BLINDAGEM NIVEL %d (-$%d)",
                  v.mods.armor, price);
         break;
     case 5:
@@ -9617,7 +9640,7 @@ static void tuning_frame(const Input &in) {
         v.color = PAINTS[g_tune_paint];
         sfx(760, 760, 0.05f, 0.1f, 2);
     } else if (dir != 0 && g_tuning_sel == 1) { // live wheels preview
-        g_tune_wheels = (g_tune_wheels + dir + 3) % 3;
+        g_tune_wheels = (g_tune_wheels + dir + 4) % 4; // v1.2.21 4 estilos
         v.mods.wheels = g_tune_wheels;
         sfx(760, 760, 0.05f, 0.1f, 2);
     }
@@ -9646,7 +9669,7 @@ static void draw_tuning_menu() {
     rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0xFF9100);
     rect2d(bx, by, bw, bh, 0x0B0E12, 245);
     int cy = by + pad_top;
-    draw_text_shadow_f(bx + pad_x, cy, "OFICINA", 0xFF9100, big);
+    draw_text_shadow_f(bx + pad_x, cy, "OFICINA DE TUNING", 0xFF9100, big);
     char money_buf[32];
     fmt_money(money_buf, sizeof(money_buf), P.money);
     draw_text_shadow_f(bx + bw - pad_x - text_w_f(money_buf, big), cy,
@@ -9662,10 +9685,11 @@ static void draw_tuning_menu() {
                  (int)v.nitro);
     draw_text(bx + pad_x, cy, buf, 0xB9F6CA, 1);
     cy += line_dy;
-    draw_text(bx + pad_x, cy, "PEQUENAS ALTERACOES NO SEU VEICULO",
+    draw_text(bx + pad_x, cy, "COR RODAS MOTOR FREIOS BLINDAGEM NITRO",
               0x90A4AE, 1);
     cy += line_dy + SM(6, 3);
-    static const char *WHEEL_NAMES[3] = {"ORIGINAIS", "ESPORTIVAS", "CROMADAS"};
+    static const char *WHEEL_NAMES[4] = {"ORIGINAIS", "ESPORTIVAS",
+                                         "CROMADAS", "PRETAS"};
     for (int i = 0; i < 8; i++) {
         if (i == g_tuning_sel)
             rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
@@ -9673,28 +9697,30 @@ static void draw_tuning_menu() {
         int price = tuning_price(i, v);
         char price_buf[24];
         if (i == 7) price_buf[0] = 0;
-        else if (price < 0) snprintf(price_buf, sizeof(price_buf), "MAX");
-        else if (price == 0) snprintf(price_buf, sizeof(price_buf), "ESCOLHA");
+        else if (price < 0)
+            snprintf(price_buf, sizeof(price_buf),
+                     i == 6 ? "NOVO" : "MAX");
+        else if (price == 0) snprintf(price_buf, sizeof(price_buf), "PREVIA");
         else snprintf(price_buf, sizeof(price_buf), "$%d", price);
         switch (i) {
-        case 0: snprintf(buf, sizeof(buf), "%s PINTURA %s < %d/%d >",
+        case 0: snprintf(buf, sizeof(buf), "%s COR < %s %d/%d >",
                          i == g_tuning_sel ? ">" : " ",
                          PAINT_NAMES[clampi(g_tune_paint, 0,
                                             PAINT_N - 1)],
                          g_tune_paint + 1, PAINT_N); break;
         case 1: snprintf(buf, sizeof(buf), "%s RODAS < %s >",
                          i == g_tuning_sel ? ">" : " ",
-                         WHEEL_NAMES[clampi(v.mods.wheels, 0, 2)]); break;
-        case 2: snprintf(buf, sizeof(buf), "%s MOTOR NIVEL %d/2",
+                         WHEEL_NAMES[clampi(v.mods.wheels, 0, 3)]); break;
+        case 2: snprintf(buf, sizeof(buf), "%s MOTOR %d/3 (+VEL)",
                          i == g_tuning_sel ? ">" : " ", v.mods.engine); break;
-        case 3: snprintf(buf, sizeof(buf), "%s FREIOS NIVEL %d/2",
+        case 3: snprintf(buf, sizeof(buf), "%s FREIOS %d/3",
                          i == g_tuning_sel ? ">" : " ", v.mods.brakes); break;
-        case 4: snprintf(buf, sizeof(buf), "%s BLINDAGEM LEVE %d/2",
+        case 4: snprintf(buf, sizeof(buf), "%s BLINDAGEM %d/3",
                          i == g_tuning_sel ? ">" : " ", v.mods.armor); break;
         case 5: snprintf(buf, sizeof(buf), "%s %.70s",
                          i == g_tuning_sel ? ">" : " ",
-                         v.mods.nitro ? "RECARREGAR NITRO (B USA)"
-                                      : "INSTALAR NITRO (B USA)"); break;
+                         v.mods.nitro ? "NITRO RECARREGAR (B)"
+                                      : "NITRO INSTALAR (B)"); break;
         case 6: snprintf(buf, sizeof(buf), "%s REPARO",
                          i == g_tuning_sel ? ">" : " "); break;
         default: snprintf(buf, sizeof(buf), "%s SAIR DA OFICINA",
@@ -10653,6 +10679,9 @@ static void update_player(const Input &in, float dt) {
         (nearest_heli(7.0f) >= 0 || nearest_vehicle(5.0f) >= 0 ||
          lan_nearest_peer_vehicle(P.x, P.z, 6.5f) >= 0 ||
          nearest_parked_prop(5.0f) >= 0);
+#ifdef ANDROID
+    cl_touch_can_enter = near_enterable || g_interior != 0;
+#endif
     if (P.heli < 0 && P.vehicle < 0) {
         float &y_hold_t = g_y_hold_t;
         bool &y_hold_done = g_y_hold_done;
@@ -19407,9 +19436,20 @@ static void draw_streetlights() {
             // v0.7.1: base do poste de perto; banner do bairro e
             // semaforo em cruzamentos alternados (mesmo alcance
             // do poste, sem pop-in novo)
-            if (d2 < 38.0f * 38.0f)
+            if (d2 < 38.0f * 38.0f) {
                 draw_box(V3(x, 0.45f, z), 0.30f, 0.45f, 0.30f, 0,
                          0x263238);
+                // v1.2.21 suporte diagonal do braco + aba da
+                // luminaria (acabamento, so perto)
+                quad_world(V3(x - 0.05f, 5.55f, z - 0.07f),
+                           V3(x - 0.05f, 5.55f, z + 0.07f),
+                           V3(x - 1.75f, 6.80f, z + 0.07f),
+                           V3(x - 1.75f, 6.80f, z - 0.07f), 0x37474F);
+                draw_box(V3(x - 2.1f, 6.95f, z), 0.52f, 0.06f,
+                         0.40f, 0, 0x263238);
+                draw_box(V3(x, 2.6f, z + 0.17f), 0.16f, 0.28f,
+                         0.04f, 0, 0x455A64); // caixa de inspecao
+            }
             int dist71 = district_at(x, z);
             if (((i + j) & 3) == 0 && d2 < 95.0f * 95.0f &&
                 (dist71 == DIST_CENTRO || dist71 == DIST_LESTE))
@@ -20628,6 +20668,17 @@ static void draw_prop(const Prop &p) {
                  0.05f, 0, 0x263238);
         draw_box(V3(p.x + p.hx + 0.14f, 0.85f, p.z), 0.09f, 0.55f,
                  0.16f, 0, 0x1B1B1B); // mangueira/bico
+        // v1.2.21 mangueira pendurada em curva + bico (perto)
+        if (d2 < 55.0f * 55.0f) {
+            draw_box(V3(p.x + p.hx + 0.30f, 0.62f, p.z), 0.05f,
+                     0.34f, 0.05f, 0, 0x263238);
+            draw_box(V3(p.x + p.hx + 0.22f, 0.32f, p.z), 0.14f,
+                     0.05f, 0.05f, 0, 0x263238);
+            draw_box(V3(p.x + p.hx + 0.14f, 1.28f, p.z), 0.07f,
+                     0.16f, 0.10f, 0, 0xC62828); // bico vermelho
+            draw_box(V3(p.x, 0.10f, p.z), p.hx + 0.16f, 0.10f,
+                     p.hz + 0.16f, 0, 0x455A64); // base
+        }
         draw_box(V3(p.x, 1.68f, p.z), 0.62f, 0.18f, 0.5f, 0, 0xF9A825);
         return;
     }
@@ -20729,6 +20780,16 @@ static void draw_prop(const Prop &p) {
     }
     if (p.kind == 4) { // planter: box + green top
         draw_box(V3(p.x, p.h * 0.5f, p.z), p.hx, p.h * 0.5f, p.hz, 0, p.color);
+        // v1.2.21 borda da floreira + pes (perto)
+        if (d2 < 55.0f * 55.0f) {
+            draw_box(V3(p.x, p.h + 0.05f, p.z), p.hx + 0.09f, 0.07f,
+                     p.hz + 0.09f, 0, shade(p.color, 1.22f));
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    draw_box(V3(p.x + sx * (p.hx - 0.18f), 0.09f,
+                                p.z + sz * (p.hz - 0.18f)),
+                             0.10f, 0.09f, 0.10f, 0, 0x37474F);
+        }
         draw_box(V3(p.x, p.h + 0.28f, p.z), p.hx * 0.92f, 0.28f,
                  p.hz * 0.92f, 0, 0x388E3C, 0x43A047);
         // v0.7.1 flores na floreira (so de perto)
@@ -20760,6 +20821,17 @@ static void draw_prop(const Prop &p) {
         for (int sx = -1; sx <= 1; sx += 2)
             draw_box(V3(p.x + sx * (p.hx - 0.3f), 0.25f, p.z), 0.1f, 0.25f,
                      p.hz * 0.8f, 0, 0x37474F);
+        // v1.2.21 ripas do assento/encosto (perto)
+        if (d2 < 55.0f * 55.0f) {
+            for (int i = -1; i <= 1; i++) {
+                draw_box(V3(p.x, 0.60f, p.z + i * p.hz * 0.55f),
+                         p.hx * 0.98f, 0.035f, p.hz * 0.20f, 0,
+                         shade(p.color, 1.18f));
+                draw_box(V3(p.x, 0.85f + i * 0.20f, p.z - p.hz - 0.06f),
+                         p.hx * 0.98f, 0.07f, 0.035f, 0,
+                         shade(p.color, 1.12f));
+            }
+        }
         // v0.7.1 bracos do banco de perto
         if (d2 < 55.0f * 55.0f)
             for (int sx = -1; sx <= 1; sx += 2)
@@ -20773,6 +20845,18 @@ static void draw_prop(const Prop &p) {
     if (p.kind == 3) {
         draw_box(V3(p.x, p.y + p.h + 0.07f, p.z), p.hx * 1.02f, 0.07f,
                  p.hz * 1.02f, 0, shade(p.color, 0.75f));
+        // v1.2.21 rodas + alcas da cacamba (perto)
+        if (d2 < 55.0f * 55.0f) {
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    draw_box(V3(p.x + sx * (p.hx - 0.35f), 0.22f,
+                                p.z + sz * (p.hz - 0.05f)),
+                             0.22f, 0.22f, 0.10f, 0, 0x1B1B1B);
+            for (int sx = -1; sx <= 1; sx += 2)
+                draw_box(V3(p.x + sx * (p.hx + 0.10f),
+                            p.y + p.h * 0.55f, p.z),
+                         0.06f, 0.08f, p.hz * 0.55f, 0, 0x37474F);
+        }
         // v0.7.1 faixa clara da cacamba
         if (d2 < 60.0f * 60.0f)
             quad_world(V3(p.x - p.hx * 0.8f, p.y + p.h * 0.62f,
@@ -20787,6 +20871,52 @@ static void draw_prop(const Prop &p) {
     }
 }
 
+// v1.2.21 arvores e armas Quaternius da versao de teste
+// v1.2.17-modelos (fonte primaria): 45 arvores (25 vivas +
+// 20 secas) e 8 armas no header, mesh decimado na conversao
+// da teste (~104 tris/arvore, ~260 tris/arma), cor por face.
+// Arvore de perto usa o modelo; longe cai no desenho leve
+// procedural; palmeira do porto/ilhas segue procedural (o
+// pacote nao tem palmeira). Bullpup esta no header mas sem
+// slot de arma no jogo (igual a teste), nao e usado.
+#include "models_quaternius.h"
+static void draw_qmesh(const QMesh &m, const V3 &o, const V3 &ex,
+                       const V3 &ey, const V3 &ez, uint32_t paint = 0,
+                       bool paint_all = false) {
+    V3 w[QMESH_MAXV], k[QMESH_MAXV];
+    for (int i = 0; i < m.nv; i++) {
+        const float *pp = m.v + i * 3;
+        w[i] = o + ex * pp[0] + ey * pp[1] + ez * pp[2];
+        k[i] = to_cam(w[i]);
+    }
+    for (int i = 0; i < m.nt; i++) {
+        const uint16_t *t = m.t + i * 3;
+        const V3 &a = w[t[0]];
+        V3 u = w[t[1]] - a, v = w[t[2]] - a, d = cam_pos - a;
+        if ((u.y * v.z - u.z * v.y) * d.x +
+                (u.z * v.x - u.x * v.z) * d.y +
+                (u.x * v.y - u.y * v.x) * d.z <= 0)
+            continue;
+        uint32_t col = m.c[i];
+        if (col >> 24) col = shade(paint, (col & 255) / 128.0f);
+        else if (paint_all)
+            col = shade(paint,
+                        0.65f + ((col >> 8) & 255) / 300.0f);
+        tri_cam(k[t[0]], k[t[1]], k[t[2]], col, 255);
+    }
+}
+static int qgun_index(int w) {
+    switch (w) {
+    case W_PISTOL: case W_GOLD_PISTOL: return 0;
+    case W_SMG: return 1;
+    case W_SHOTGUN: return 2;
+    case W_SNIPER: return 3;
+    case W_REVOLVER: return 4;
+    case W_GHOST_RIFLE: return 5;
+    case W_AUTO_SHOTGUN: return 6;
+    default: return -1; // RPG, granada etc. seguem procedurais
+    }
+}
 static void draw_tree(const Tree &t) {
     float d2 = dist2_xz(t.x - cam_pos.x, t.z - cam_pos.z);
     if (d2 > g_detail_trees * g_detail_trees) return;
@@ -20840,6 +20970,18 @@ static void draw_tree(const Tree &t) {
         }
         return;
     }
+    // v1.2.21 perto: 45 arvores Quaternius da teste (1 em 12
+    // seca); longe: desenho leve procedural abaixo
+    if (d2 < g_detail_trees * g_detail_trees * 0.05f) {
+        int vi = th71 % 12 == 0
+                     ? QTREES_LIVE + (th71 >> 8) % (45 - QTREES_LIVE)
+                     : (th71 >> 8) % QTREES_LIVE;
+        float a = (th71 & 63) * 0.1f, kk = 5.9f * t.s;
+        float ca = cosf(a) * kk, sa = sinf(a) * kk;
+        draw_qmesh(QTREES[vi], V3(t.x, island_height(t.x, t.z), t.z),
+                   V3(ca, 0, -sa), V3(0, kk, 0), V3(sa, 0, ca));
+        return;
+    }
     draw_box(V3(t.x, 1.1f * t.s, t.z), 0.22f * t.s, 1.1f * t.s, 0.22f * t.s, 0, 0x6D4C41);
     float r = 1.9f * t.s, y0 = 2.0f * t.s, y1 = 5.2f * t.s;
     // v0.7.1 tom da copa varia por arvore (zero tri)
@@ -20850,6 +20992,26 @@ static void draw_tree(const Tree &t) {
     tri_world(c1, c2, top, shade(0x388E3C, tone71));
     tri_world(c2, c3, top, shade(0x43A047, tone71));
     tri_world(c3, c0, top, shade(0x33691E, tone71));
+    // v1.2.21 galhos saindo do tronco (perto)
+    if (d2 < 40.0f * 40.0f) {
+        for (int i = 0; i < 4; i++) {
+            float a = i * 1.5708f + (th71 % 7) * 0.2f;
+            float bx = t.x + cosf(a) * 1.15f * t.s;
+            float bz = t.z + sinf(a) * 1.15f * t.s;
+            quad_world(V3(t.x, 2.15f * t.s, t.z),
+                       V3(t.x, 2.45f * t.s, t.z),
+                       V3(bx, 3.45f * t.s, bz),
+                       V3(bx, 3.30f * t.s, bz), 0x5D4037);
+            // tufo lateral de folhas na ponta do galho
+            draw_box(V3(bx, 3.55f * t.s, bz), 0.72f * t.s,
+                     0.55f * t.s, 0.72f * t.s, a,
+                     shade((i & 1) ? 0x388E3C : 0x43A047, tone71),
+                     shade(0x4CAF50, tone71));
+        }
+        // raizes/base do tronco
+        draw_box(V3(t.x, 0.16f * t.s, t.z), 0.42f * t.s,
+                 0.16f * t.s, 0.42f * t.s, 0.6f, 0x5D4037);
+    }
     // copa interna menor de perto
     if (d2 < 34.0f * 34.0f) {
         float r2 = 1.25f * t.s, yy0 = 3.1f * t.s;
@@ -21724,11 +21886,16 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     bool near = is_player || d2 < 62.0f * 62.0f; // v0.4.12 LOD mais longe
     const VehicleDef &def = veh_def(v.type);
     if (!sphere_visible(v.x, 1.2f, v.z, def.radius + 3.0f)) return;
-    if (!far)
+    if (!far) {
         draw_shadow_blob(v.x, v.z,
                          is_water_type(v.type) ? 2.0f
                                            : def.radius + 0.75f,
                          is_water_type(v.type) ? 35 : 110);
+        // v1.2.21 sombra de contato: nucleo escuro sob o carro,
+        // so perto (8 tri); longe fica a sombra de sempre.
+        if (near && !is_water_type(v.type))
+            draw_shadow_blob(v.x, v.z, def.radius * 0.72f, 95, 0.16f);
+    }
     uint32_t body = v.burning ? 0x2B2B2B : v.color;
     float s = sinf(v.yaw), c = cosf(v.yaw);
     // v3.16: every part goes through dent deformation + pitch/roll
@@ -21840,14 +22007,42 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
             V3 tocam = cam_pos - a;
             if (dot3(n, tocam) <= 0) continue; // costas
             float nl = sqrtf(dot3(n, n)) + 0.0001f;
-            float li = 0.72f + 0.38f * clampf(
-                (n.y * 0.85f + n.x * 0.30f) / nl, -1.0f, 1.0f);
-            uint32_t col = m.col[t] == 0xFF000001u ? paint : m.col[t];
+            // v1.2.21 luz do sol direcional (normal . sol) em vez
+            // do eixo fixo; mesmo custo (reusa nl, sem sqrt novo).
+            float ndl = (n.x * 0.42f + n.y * 0.82f + n.z * 0.34f) / nl;
+            float li = 0.66f + 0.48f * clampf(ndl, -1.0f, 1.0f);
+            bool is_paint = m.col[t] == 0xFF000001u;
+            uint32_t col = is_paint ? paint : m.col[t];
             if (v.burning) col = shade(col, 0.35f);
-            tri_world(a, b, cc, shade(col, li * dmg_shade));
+            uint32_t fcol = shade(col, li * dmg_shade);
+            if (is_paint && !v.burning && g_daylight > 0.25f) {
+                // brilho especular da pintura: (n . meia-direcao)^3,
+                // 1 sqrt so nos triangulos de pintura visiveis.
+                float tl2 = dot3(tocam, tocam) + 0.001f;
+                float inv = 1.0f / sqrtf(tl2);
+                float hx = tocam.x * inv + 0.42f;
+                float hy = tocam.y * inv + 0.82f;
+                float hz = tocam.z * inv + 0.34f;
+                float ndh = clampf((n.x * hx + n.y * hy + n.z * hz) /
+                                   (nl * 1.85f), 0.0f, 1.0f);
+                float spec = ndh * ndh * ndh * 0.55f * g_daylight;
+                if (spec > 0.02f) fcol = mixc(fcol, 0xFFFFFF, spec);
+            }
+            tri_world(a, b, cc, fcol);
         }
         // rodas simples (pneu+aro+raios) girando/estercando: a
-        // roda original tinha 320 tri cada, pesado p/ software
+        // roda original tinha 320 tri cada, pesado p/ software.
+        // v1.2.21 o estilo da oficina muda o aro de verdade nos
+        // carros low-poly (antes era cinza fixo): 0 original,
+        // 1 esportiva dourada larga, 2 cromada brilhante,
+        // 3 preta fosca larga. Mesmo n. de quads.
+        const int wst = clampi(v.mods.wheels, 0, 3);
+        static const uint32_t RIM_A[4] = {0x37474F, 0xB8860B,
+                                          0xECEFF1, 0x111111};
+        static const uint32_t RIM_B[4] = {0x90A4AE, 0xFFCA28,
+                                          0xFFFFFF, 0x263238};
+        static const float RIM_R[4] = {0.55f, 0.68f, 0.62f, 0.60f};
+        static const float TIRE_W[4] = {0.13f, 0.17f, 0.14f, 0.18f};
         for (int wi = 0; wi < 4; wi++) {
             float cxw = m.wc[wi][0] * msx, cyw = m.wc[wi][1] * msy;
             float czw = m.wc[wi][2] * msz;
@@ -21866,21 +22061,137 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                 };
                 float y0 = cosf(a0) * wr, z0 = sinf(a0) * wr;
                 float y1 = cosf(a1) * wr, z1 = sinf(a1) * wr;
-                float ww = 0.13f * msx;
+                float ww = TIRE_W[wst] * msx;
                 quad_world(wp(-ww, y0, z0), wp(ww, y0, z0),
                            wp(ww, y1, z1), wp(-ww, y1, z1),
                            shade(0x141414, (k & 1) ? 0.85f : 1.05f));
                 float sd = cxw >= 0 ? ww : -ww;
+                float rr = wr * RIM_R[wst];
                 quad_world(wp(sd, y0, z0), wp(sd, y1, z1),
-                           wp(sd, cosf(a1) * wr * 0.55f,
-                              sinf(a1) * wr * 0.55f),
-                           wp(sd, cosf(a0) * wr * 0.55f,
-                              sinf(a0) * wr * 0.55f),
-                           (k & 1) ? 0x37474F : 0x90A4AE);
+                           wp(sd, cosf(a1) * rr, sinf(a1) * rr),
+                           wp(sd, cosf(a0) * rr, sinf(a0) * rr),
+                           (k & 1) ? RIM_A[wst] : RIM_B[wst]);
             }
         }
         if (!far) {
             float roof_y = m.h * msy;
+            // v1.2.21 blindagem visivel: placas laterais/frontais
+            // por nivel (1: laterais, 2: +frente, 3: mais grossas
+            // e escuras). Poucas caixas, so perto.
+            if (v.mods.armor > 0 && !v.burning) {
+                uint32_t plate = v.mods.armor >= 3 ? 0x263238
+                                 : v.mods.armor == 2 ? 0x37474F
+                                                     : 0x546E7A;
+                float th = 0.05f + 0.035f * v.mods.armor;
+                for (int sd = -1; sd <= 1; sd += 2)
+                    part(sd * (def.half_w + th * 0.5f), 0.62f * msy,
+                         0, th, 0.30f * msy, def.half_l * 0.72f, plate);
+                if (v.mods.armor >= 2)
+                    part(0, 0.62f * msy, def.half_l + th * 0.5f,
+                         def.half_w * 0.92f, 0.30f * msy, th, plate);
+            }
+            // v1.2.21 acabamento/modelagem (so !far, caixas
+            // baratas): espelhos, grade, para-choques, macanetas,
+            // placa, farois de dia, aerofolio/rack/antena por tipo.
+            if (!v.burning) {
+                uint32_t trim = 0x1B1B1B;
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    // espelho retrovisor com haste
+                    part(sd * (def.half_w + 0.10f), roof_y * 0.72f,
+                         def.half_l * 0.34f, 0.10f, 0.05f, 0.05f, trim);
+                    part(sd * (def.half_w + 0.20f), roof_y * 0.74f,
+                         def.half_l * 0.34f, 0.06f, 0.11f, 0.16f, paint);
+                    // macanetas das portas
+                    part(sd * (def.half_w + 0.015f), roof_y * 0.58f,
+                         def.half_l * 0.10f, 0.02f, 0.03f, 0.14f, CHROME);
+                    part(sd * (def.half_w + 0.015f), roof_y * 0.58f,
+                         -def.half_l * 0.38f, 0.02f, 0.03f, 0.14f, CHROME);
+                    // farol de dia (lente clara) + pisca ambar
+                    part(sd * def.half_w * 0.64f, 0.68f * msy,
+                         def.half_l + 0.015f, 0.22f, 0.10f, 0.03f,
+                         0xE3F2FD);
+                    part(sd * def.half_w * 0.88f, 0.68f * msy,
+                         def.half_l + 0.015f, 0.07f, 0.10f, 0.03f,
+                         0xFFA000);
+                    // lanterna traseira
+                    part(sd * def.half_w * 0.64f, 0.66f * msy,
+                         -def.half_l - 0.015f, 0.24f, 0.09f, 0.03f,
+                         0xB71C1C);
+                }
+                // grade frontal + para-choques + placa
+                part(0, 0.52f * msy, def.half_l + 0.02f,
+                     def.half_w * 0.42f, 0.14f * msy, 0.03f, trim);
+                part(0, 0.30f * msy, def.half_l + 0.06f,
+                     def.half_w * 0.98f, 0.13f * msy, 0.07f,
+                     shade(paint, 0.82f));
+                part(0, 0.30f * msy, -def.half_l - 0.06f,
+                     def.half_w * 0.98f, 0.13f * msy, 0.07f,
+                     shade(paint, 0.82f));
+                part(0, 0.48f * msy, -def.half_l - 0.03f,
+                     0.26f, 0.09f, 0.02f, 0xECEFF1); // placa
+                // saias laterais escuras (assenta o carro no chao)
+                for (int sd = -1; sd <= 1; sd += 2)
+                    part(sd * (def.half_w - 0.02f), 0.20f * msy, 0,
+                         0.05f, 0.12f * msy, def.half_l * 0.78f, trim);
+                bool sporty = v.type == VT_SPORTS ||
+                              v.type == VT_CONVERTIBLE ||
+                              v.type == VT_HOTROD || v.mods.engine >= 3;
+                if (sporty) { // aerofolio traseiro com suportes
+                    for (int sd = -1; sd <= 1; sd += 2)
+                        part(sd * def.half_w * 0.62f, roof_y * 0.82f,
+                             -def.half_l * 0.92f, 0.05f,
+                             roof_y * 0.16f, 0.08f, trim);
+                    part(0, roof_y * 0.98f, -def.half_l * 0.94f,
+                         def.half_w * 0.92f, 0.04f, 0.22f,
+                         shade(paint, 0.9f));
+                }
+                if (v.type == VT_SUV || v.type == VT_VAN ||
+                    v.type == VT_PICKUP || v.type == VT_JEEP) {
+                    // rack de teto (2 trilhos + 2 travessas)
+                    for (int sd = -1; sd <= 1; sd += 2)
+                        part(sd * def.half_w * 0.62f, roof_y + 0.07f,
+                             0, 0.04f, 0.04f, def.half_l * 0.55f, trim);
+                    for (int zz = -1; zz <= 1; zz += 2)
+                        part(0, roof_y + 0.07f, zz * def.half_l * 0.45f,
+                             def.half_w * 0.62f, 0.035f, 0.05f, trim);
+                }
+                // antena fina no teto traseiro
+                part(def.half_w * 0.45f, roof_y + 0.22f,
+                     -def.half_l * 0.55f, 0.015f, 0.22f, 0.015f, trim);
+            }
+            // escape cromado maior com motor/nitro (visual tuning)
+            if (!v.burning && (v.mods.engine >= 2 || v.mods.nitro))
+                part(def.half_w * 0.55f, 0.28f * msy,
+                     -def.half_l - 0.10f,
+                     v.mods.nitro ? 0.11f : 0.08f, 0.08f, 0.14f,
+                     CHROME);
+            // v1.2.21 chama do nitro nos carros low-poly (antes o
+            // retorno antecipado escondia): cone azul atras.
+            if (v.nitro_on && !v.burning) {
+                g_no_tint++;
+                float fl = 1.1f + 0.35f * sinf(g_time * 47.0f);
+                quad_world(
+                    part_center(def.half_w * 0.55f - 0.16f, 0.30f * msy,
+                                -def.half_l - 0.15f),
+                    part_center(def.half_w * 0.55f + 0.16f, 0.30f * msy,
+                                -def.half_l - 0.15f),
+                    part_center(def.half_w * 0.55f, 0.30f * msy,
+                                -def.half_l - 0.15f - fl),
+                    part_center(def.half_w * 0.55f, 0.30f * msy,
+                                -def.half_l - 0.15f - fl),
+                    0x29B6F6, 200);
+                quad_world(
+                    part_center(def.half_w * 0.55f - 0.08f, 0.30f * msy,
+                                -def.half_l - 0.15f),
+                    part_center(def.half_w * 0.55f + 0.08f, 0.30f * msy,
+                                -def.half_l - 0.15f),
+                    part_center(def.half_w * 0.55f, 0.30f * msy,
+                                -def.half_l - 0.15f - fl * 0.6f),
+                    part_center(def.half_w * 0.55f, 0.30f * msy,
+                                -def.half_l - 0.15f - fl * 0.6f),
+                    0xE1F5FE, 220);
+                g_no_tint--;
+            }
             if ((v.type == VT_POLICE || v.type == VT_POLICE_VAN) &&
                 !v.burning) {
                 bool lit = v.siren_on ||
@@ -27203,7 +27514,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.20", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.21", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -28061,6 +28372,31 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.21",
+    "  Oficina de tuning:",
+    "  cor (24 pinturas),",
+    "  rodas (4 estilos,",
+    "  mudam no carro),",
+    "  motor, freios e",
+    "  blindagem ate o",
+    "  nivel 3, nitro com",
+    "  chama e barra no",
+    "  HUD (B usa). Guardar",
+    "  na garagem salva o",
+    "  tuning junto.",
+    "  Arvores e armas da",
+    "  versao de teste na",
+    "  principal. Controles",
+    "  mobile por modo, com",
+    "  nome da acao.",
+    "  Graficos: pintura",
+    "  com brilho do sol,",
+    "  sombra de contato,",
+    "  ceu com horizonte",
+    "  luminoso. Sem mudar",
+    "  resolucao nem",
+    "  distancia de desenho.",
+    "",
     "V1.2.20",
     "  Loja de veiculos fora",
     "  da praca: salao de",
@@ -29595,6 +29931,25 @@ static void draw_jobs_world() {
 // and in the player's hand. Local +Z is the barrel direction.
 static void draw_weapon_model(float x, float y, float z, float yaw,
                               int weapon, float sc, float pitch) {
+    // v1.2.21 armas Quaternius da versao de teste (mesh
+    // decimado ~260 tris, cor por face); sem equivalente
+    // (RPG/minigun/faca/arremessaveis) segue nas caixas.
+    {
+        const int qg = qgun_index(weapon);
+        if (qg >= 0) {
+            float ss = sinf(yaw), cc = cosf(yaw);
+            float cp = cosf(pitch), sp = sinf(pitch);
+            bool gold = weapon == W_GOLD_PISTOL;
+            if (gold) g_no_tint++;
+            draw_qmesh(QGUNS[qg], V3(x, y, z),
+                       V3(cc, 0, -ss) * sc,
+                       V3(ss * sp, cp, cc * sp) * sc,
+                       V3(ss * cp, -sp, cc * cp) * sc,
+                       gold ? 0xFFD54F : 0, gold);
+            if (gold) g_no_tint--;
+            return;
+        }
+    }
     float s = sinf(yaw), c = cosf(yaw);
     auto part = [&](float lx, float ly, float lz, float hx, float hy,
                     float hz, uint32_t col) {
@@ -32739,6 +33094,25 @@ static void draw_hud(bool paused, float show_controls_t) {
     // ---- bottom-right: weapon/ammo small; speed/alt only in vehicle ----
     {
         int by = g_rh - MY0 - (int)ceilf(7.0f * ts);
+        // v1.2.21 medidor de nitro: texto + barra (sempre no
+        // veiculo, mesmo com arma guardada), HUD minimalista.
+        auto nitro_hud = [&](const Vehicle &v) {
+            if (!v.mods.nitro) return;
+            char nb[24];
+            snprintf(nb, sizeof(nb), "NITRO %d%%", (int)v.nitro);
+            int tw = (int)text_w_f(nb, ts);
+            draw_text_shadow_f(g_rw - MX0 - tw, by - line_h, nb,
+                               v.nitro_on ? 0x29B6F6 : 0x90CAF9, ts);
+            int bw = SM(52, 34), bh = SM(4, 3);
+            int bx = g_rw - MX0 - tw - bw - SM(6, 4);
+            int byy = by - line_h + (int)ceilf(7.0f * ts) / 2;
+            rect2d(bx - 1, byy - 1, bw + 2, bh + 2, 0x101418, 170);
+            rect2d(bx, byy, bw, bh, 0x263238, 200);
+            int fw = (int)(bw * clampf(v.nitro, 0, 100) / 100.0f);
+            if (fw > 0)
+                rect2d(bx, byy, fw, bh,
+                       v.nitro_on ? 0x29B6F6 : 0x4FC3F7, 235);
+        };
         if (P.heli >= 0) {
             const Heli &h = g_helis[P.heli];
             if (h.rocket_cd > 0)
@@ -32755,6 +33129,7 @@ static void draw_hud(bool paused, float show_controls_t) {
                          (int)fabsf(v.speed * 3.6f));
                 draw_text_shadow_f(g_rw - MX0 - text_w_f(buf, ts),
                                    by, buf, 0xFFFFFF, ts); // v0.4.12
+                nitro_hud(v);
             }
         } else {
             if (P.vehicle >= 0) {
@@ -32763,14 +33138,7 @@ static void draw_hud(bool paused, float show_controls_t) {
                          (int)fabsf(v.speed * 3.6f));
                 draw_text_shadow_f(g_rw - MX0 - text_w_f(buf, ts),
                                    by, buf, 0xFFFFFF, ts); // v0.4.12
-                if (v.mods.nitro) {
-                    snprintf(buf, sizeof(buf), "NITRO %d%%",
-                             (int)v.nitro);
-                    draw_text_shadow_f(g_rw - MX0 - text_w_f(buf, ts),
-                                       by - line_h, buf,
-                                       v.nitro_on ? 0x29B6F6 : 0x90CAF9,
-                                       ts);
-                }
+                nitro_hud(v);
             }
         }
     }
@@ -33159,7 +33527,7 @@ static void draw_hud(bool paused, float show_controls_t) {
                      g_job_level[job_hub_at(v.x, v.z)]);
         else if (oficina_at(v.x, v.z) >= 0)
             snprintf(prompt_buf, sizeof(prompt_buf),
-                     "RB: OFICINA (PINTURA/RODAS/MOTOR/NITRO)");
+                     "RB: OFICINA DE TUNING (COR/RODAS/MOTOR/BLINDAGEM/NITRO)");
         else if (in_garage_zone(v.x, v.z))
             snprintf(prompt_buf, sizeof(prompt_buf), "RB: GUARDAR VEICULO (%d/6)",
                      g_garage_n);
@@ -34091,6 +34459,10 @@ int main(int, char **) {
         } else if (g_overlay != OV_NONE) {
             if (pause_frame(in)) break; // SAIR DO JOGO
         }
+#ifdef ANDROID
+        cl_touch_menu = g_overlay != OV_NONE || g_bigmap ||
+                        lan_menu_active();
+#endif
         g_frame_dt = dt;
         if (g_dev_flash_t > 0) g_dev_flash_t -= dt;
         if (g_save_show_t > 0) g_save_show_t -= dt; // v1.2.20
@@ -41236,7 +41608,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.20") == 0;
+                                    strcmp(VERSION, "V1.2.21") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -41857,7 +42229,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -41963,7 +42335,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -42061,7 +42433,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -42380,7 +42752,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -42748,7 +43120,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -43023,7 +43395,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -43180,7 +43552,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -43378,7 +43750,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43592,8 +43964,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.20") &&
-                                    strcmp(VERSION, "V1.2.20") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.21") &&
+                                    strcmp(VERSION, "V1.2.21") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -43782,7 +44154,7 @@ int main(int, char **) {
                                                     flash_ok &&
                                                     interp_ok &&
                                                     strcmp(VERSION,
-                                                           "V1.2.20") == 0;
+                                                           "V1.2.21") == 0;
                                     printf("HOSTCHECK v1217 transito=%d "
                                            "rua=%d teto=%d salto=%.3f aliado=%.3f "
                                            "interp=%d %s\n",
@@ -44000,7 +44372,7 @@ int main(int, char **) {
                                         door_ok && buy_ok &&
                                         back_ok && opt_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.20") == 0;
+                                               "V1.2.21") == 0;
                                     printf("HOSTCHECK v1220 casa=%d "
                                            "salao=%d vidro=%d porta=%d "
                                            "compra=%d volta=%d "
@@ -44010,6 +44382,267 @@ int main(int, char **) {
                                            buy_ok, back_ok, opt_ok,
                                            v1220_ok ? "OK" : "FAIL");
                                     if (!v1220_ok) return 120;
+                                }
+                                // ---- v1.2.21 tuning + graficos ----
+                                {
+                                    clear17();
+                                    spawn_initial_world();
+                                    g_overlay = OV_NONE;
+                                    g_interior = 0; g_heat = 0;
+                                    g_camp.active = false;
+                                    g_job.type = -1;
+                                    weather_force(WX_CLEAR);
+                                    g_clock_h = 10.0f;
+                                    daynight_apply();
+                                    for (int i = 0; i < MAX_VEHICLES; i++)
+                                        g_vehicles[i].active = false;
+                                    P.money = 30000;
+                                    g_garage_n = 0;
+                                    int vi = spawn_vehicle(
+                                        OFICINA_X[0],
+                                        OFICINA_Z[0] + 9.0f,
+                                        (float)M_PI, VT_SPORTS,
+                                        false, 0xC0392B);
+                                    P.vehicle = vi; P.heli = -1;
+                                    P.x = OFICINA_X[0];
+                                    P.z = OFICINA_Z[0] + 9.0f;
+                                    update_player(
+                                        mk_input(XEX_PAD_RB,0,0,0,0),
+                                        1.0f / 60);
+                                    bool open_ok =
+                                        g_overlay == OV_TUNING &&
+                                        PAINT_N == 24;
+                                    // pintura nova (vinho, idx 12)
+                                    for (int i = 0; i < 12; i++)
+                                        tuning_frame(mk_input(
+                                            XEX_PAD_RIGHT,0,0,0,0));
+                                    bool paint_prev =
+                                        g_vehicles[vi].color ==
+                                        PAINTS[12];
+                                    tuning_frame(mk_input(
+                                        XEX_PAD_A,0,0,0,0));
+                                    // rodas estilo 3 (pretas)
+                                    tuning_frame(mk_input(
+                                        XEX_PAD_DOWN,0,0,0,0));
+                                    for (int i = 0; i < 3; i++)
+                                        tuning_frame(mk_input(
+                                            XEX_PAD_RIGHT,0,0,0,0));
+                                    tuning_frame(mk_input(
+                                        XEX_PAD_A,0,0,0,0));
+                                    // motor/freios/blindagem 3x cada
+                                    for (int row = 0; row < 3; row++) {
+                                        tuning_frame(mk_input(
+                                            XEX_PAD_DOWN,0,0,0,0));
+                                        for (int lv = 0; lv < 3; lv++)
+                                            tuning_frame(mk_input(
+                                                XEX_PAD_A,0,0,0,0));
+                                    }
+                                    // nitro instalar
+                                    tuning_frame(mk_input(
+                                        XEX_PAD_DOWN,0,0,0,0));
+                                    tuning_frame(mk_input(
+                                        XEX_PAD_A,0,0,0,0));
+                                    Vehicle &tv = g_vehicles[vi];
+                                    bool max_ok =
+                                        tv.mods.wheels == 3 &&
+                                        tv.mods.engine == 3 &&
+                                        tv.mods.brakes == 3 &&
+                                        tv.mods.armor == 3 &&
+                                        tv.mods.nitro &&
+                                        tv.nitro == 100.0f &&
+                                        veh_max_hp(tv) ==
+                                            veh_def(VT_SPORTS).hp +
+                                                135.0f &&
+                                        tuning_price(2, tv) == -1 &&
+                                        tuning_price(4, tv) == -1;
+                                    // pack/unpack nivel 3 + save
+                                    VehMods pm = unpack_mods(
+                                        pack_mods(tv.mods));
+                                    bool pack_ok = pm.wheels == 3 &&
+                                        pm.engine == 3 &&
+                                        pm.brakes == 3 &&
+                                        pm.armor == 3 && pm.nitro;
+                                    // foto menu (host)
+                                    set_tier(TIER_640);
+                                    g_cam_yaw = (float)M_PI;
+                                    g_cam_pitch = 0.3f;
+                                    update_camera(0);
+                                    draw_scene();
+                                    draw_tuning_menu();
+                                    dump_bmp("host-v1221-menu.bmp");
+                                    tuning_frame(mk_input(
+                                        XEX_PAD_B,0,0,0,0));
+                                    // nitro drena/boost + chama
+                                    tv.x = 3.5f; tv.z = -60.0f;
+                                    tv.yaw = 0; tv.speed = 8.0f;
+                                    P.x = tv.x; P.z = tv.z;
+                                    for (int st = 0; st < 60; st++)
+                                        update_vehicles(mk_input(
+                                            XEX_PAD_B,255,0,0,0),
+                                            1.0f / 60.0f);
+                                    bool nitro_ok = tv.nitro_on &&
+                                        tv.nitro < 100.0f &&
+                                        tv.speed > 16.0f;
+                                    // guardar na garagem: tuning
+                                    // persiste no save e volta
+                                    tv.x = GARAGE_X; tv.z = GARAGE_Z;
+                                    tv.speed = 0; tv.nitro_on = false;
+                                    P.x = GARAGE_X; P.z = GARAGE_Z;
+                                    P.vehicle = vi;
+                                    update_player(
+                                        mk_input(XEX_PAD_RB,0,0,0,0),
+                                        1.0f / 60);
+                                    save_game();
+                                    g_garage_n = 0;
+                                    load_game();
+                                    bool save_ok = g_garage_n == 1 &&
+                                        unpack_mods(g_garage[0].mods)
+                                                .engine == 3 &&
+                                        unpack_mods(g_garage[0].mods)
+                                                .armor == 3 &&
+                                        unpack_mods(g_garage[0].mods)
+                                                .wheels == 3 &&
+                                        g_garage[0].color ==
+                                            PAINTS[12];
+                                    // save antigo (mods nivel 2)
+                                    {
+                                        FILE *f = fopen(
+                                            save_path(), "w");
+                                        fprintf(f,
+                                            "money 900\n"
+                                            "gar 3 123456 %u 50 80\n",
+                                            (2u | (2u<<2) | (2u<<4) |
+                                             (2u<<6) | 256u));
+                                        fclose(f);
+                                    }
+                                    load_game();
+                                    bool old_ok = g_garage_n == 1 &&
+                                        unpack_mods(g_garage[0].mods)
+                                                .engine == 2 &&
+                                        unpack_mods(g_garage[0].mods)
+                                                .nitro;
+                                    // foto oficina + carros tunados
+                                    for (int i = 0; i < MAX_VEHICLES;
+                                         i++)
+                                        g_vehicles[i].active = false;
+                                    P.vehicle = -1; P.heli = -1;
+                                    g_clock_h = 10.0f;
+                                    daynight_apply();
+                                    static const int TT[3] = {
+                                        VT_SPORTS, VT_SUV, VT_HATCH};
+                                    static const uint32_t TC[3] = {
+                                        0x6D1B2E, 0x00838F, 0xFFD700};
+                                    for (int ci = 0; ci < 3; ci++) {
+                                        Vehicle pv;
+                                        memset(&pv, 0, sizeof(pv));
+                                        pv.active = true;
+                                        pv.type = TT[ci];
+                                        pv.color = TC[ci];
+                                        pv.hp = 200;
+                                        pv.x = OFICINA_X[0] +
+                                               (ci - 1) * 7.0f;
+                                        pv.z = OFICINA_Z[0] + 11.0f;
+                                        pv.yaw = 2.6f;
+                                        pv.parked_prop = -1;
+                                        pv.mods.wheels = ci + 1;
+                                        pv.mods.engine = 3;
+                                        pv.mods.armor = ci + 1;
+                                        pv.mods.nitro = true;
+                                        pv.nitro_on = ci == 0;
+                                        pv.engine_on = true;
+                                        g_vehicles[ci] = pv;
+                                    }
+                                    P.x = OFICINA_X[0] + 11.0f;
+                                    P.z = OFICINA_Z[0] + 21.0f;
+                                    P.y = 0;
+                                    g_msg_t = 0; g_save_show_t = 0;
+                                    g_cam_yaw = atan2f(
+                                        OFICINA_X[0] - 2.0f - P.x,
+                                        OFICINA_Z[0] + 10.0f - P.z);
+                                    g_cam_pitch = 0.24f;
+                                    update_camera(0);
+                                    draw_scene();
+                                    draw_hud(false, 0);
+                                    dump_bmp(
+                                        "host-v1221-tuning.bmp");
+                                    // foto arvores + armas exatas
+                                    {
+                                        // acha arvore comum
+                                        int ti2 = 0;
+                                        for (int i = 0; i < g_ntrees;
+                                             i++)
+                                            if (district_at(
+                                                    g_trees[i].x,
+                                                    g_trees[i].z) ==
+                                                DIST_CENTRO) {
+                                                ti2 = i; break;
+                                            }
+                                        float tx2 = g_trees[ti2].x;
+                                        float tz2 = g_trees[ti2].z;
+                                        P.x = tx2 + 4.5f;
+                                        P.z = tz2 + 7.5f;
+                                        P.y = 0; P.vehicle = -1;
+                                        g_msg_t = 0;
+                                        g_save_show_t = 0;
+                                        g_cam_yaw = atan2f(
+                                            tx2 - P.x, tz2 - P.z);
+                                        g_cam_pitch = 0.22f;
+                                        update_camera(0);
+                                        draw_scene();
+                                        // 7 armas em fileira
+                                        static const int GW[7] = {
+                                            W_PISTOL, W_SMG,
+                                            W_SHOTGUN, W_SNIPER,
+                                            W_REVOLVER,
+                                            W_GHOST_RIFLE,
+                                            W_AUTO_SHOTGUN};
+                                        float gyaw = g_cam_yaw;
+                                        float gs = sinf(gyaw);
+                                        float gc = cosf(gyaw);
+                                        for (int gi = 0; gi < 7;
+                                             gi++) {
+                                            float off =
+                                                (gi - 3) * 1.45f;
+                                            float gx = P.x +
+                                                gs * 3.4f -
+                                                gc * off;
+                                            float gz = P.z +
+                                                gc * 3.4f +
+                                                gs * off;
+                                            draw_weapon_model(
+                                                gx, 1.55f, gz,
+                                                gyaw + 1.35f,
+                                                GW[gi], 2.1f, 0);
+                                        }
+                                        dump_bmp(
+                                            "host-v1221-arvores-"
+                                            "armas.bmp");
+                                    }
+                                    bool models_ok =
+                                        QTREES_LIVE == 25 &&
+                                        QGUNS[0].nt == 259 &&
+                                        QGUNS[7].nt == 260 &&
+                                        QTREES[0].nt == 104 &&
+                                        QTREES[44].nt > 0;
+                                    bool v1221_ok = open_ok &&
+                                        models_ok &&
+                                        paint_prev && max_ok &&
+                                        pack_ok && nitro_ok &&
+                                        save_ok && old_ok &&
+                                        strcmp(VERSION,
+                                               "V1.2.21") == 0 &&
+                                        LAN_PROTO_VERSION == 7;
+                                    printf("HOSTCHECK v1221 "
+                                           "abre=%d cor=%d max=%d "
+                                           "pack=%d nitro=%d "
+                                           "save=%d antigo=%d %s\n",
+                                           open_ok, paint_prev,
+                                           max_ok, pack_ok,
+                                           nitro_ok, save_ok,
+                                           old_ok,
+                                           v1221_ok ? "OK" : "FAIL");
+                                    if (!v1221_ok) return 121;
+                                    set_tier(TIER_854);
                                 }
                             }
                         clear17(); spawn_initial_world();
