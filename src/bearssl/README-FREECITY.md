@@ -37,12 +37,3 @@ fica com 0 instrucoes VMX.
 
 Ancoras de confianca: `src/upd_anchors.h`, gerado por
 `src/gen_upd_anchors.sh` a partir das raizes reais do sistema.
-
-v1.1.5: adicionados os arquivos i15/m15 do BearSSL 0.6 oficial
-(ec_all_m15, ec_c25519_m15, ec_p256_m15, ec_prime_i15,
-ecdsa_i15_*, int/i15_*) e o cliente TLS passou a usar
-br_ec_p256_m15/br_ec_all_m15 + br_ecdsa_i15_vrfy_asn1. Motivo:
-no Xbox real a v1.1.4 falhou o vetor SIG71 (r 33B/s 32B) e o
-handshake com o GitHub caiu no codigo 27; o caminho i31/m31
-(produtos de 64 bits) nao e confiavel no Xenon p/ todos os
-valores. RSA continua i31. Autoteste: SIG70/71/71B/72/69.

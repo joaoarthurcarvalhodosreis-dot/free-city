@@ -1,0 +1,39 @@
+== using toolchain JDK: openjdk version "17.0.21.1" 2026-11-17
+== clang: Android (12470979, +pgo, +bolt, +lto, +mlgo, based on r522817c) clang version 18.0.3 (https://android.googlesource.com/toolchain/llvm-project d8003a456d14a3deb8054cdaa529ffbf02d9b262)
+icon generated
+== compiling libmain.so (arm64-v8a, -O2)
+/home/hatch/workspace/cidade-livre-xbox360/android/build/lib/arm64-v8a/libmain.so: ELF 64-bit LSB shared object, ARM aarch64, version 1 (SYSV), dynamically linked, stripped
+== packaging APK
+== verify
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+package: name='com.cidadelivre.game' versionCode='21' versionName='2.1' platformBuildVersionName='14' platformBuildVersionCode='34' compileSdkVersion='34' compileSdkVersionCodename='14'
+sdkVersion:'26'
+targetSdkVersion:'34'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.ACCESS_WIFI_STATE'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='android.permission.CHANGE_WIFI_MULTICAST_STATE'
+Archive:  /home/hatch/workspace/cidade-livre-xbox360/android/CidadeLivre-2.1.apk
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+     3852  1980-01-01 00:00   AndroidManifest.xml
+      758  1980-01-01 00:00   res/mipmap-mdpi-v4/ic_launcher.png
+      963  1980-01-01 00:00   res/mipmap-hdpi-v4/ic_launcher.png
+     1251  1980-01-01 00:00   res/mipmap-xhdpi-v4/ic_launcher.png
+     1635  1980-01-01 00:00   res/mipmap-xxhdpi-v4/ic_launcher.png
+     1919  1980-01-01 00:00   res/mipmap-xxxhdpi-v4/ic_launcher.png
+     1176  1980-01-01 00:00   resources.arsc
+   595328  2026-12-26 20:55   lib/arm64-v8a/libmain.so
+      961  2026-12-26 20:55   META-INF/CIDADELI.SF
+     1250  2026-12-26 20:55   META-INF/CIDADELI.RSA
+      834  2026-12-26 20:55   META-INF/MANIFEST.MF
+---------                     -------
+   609927                     11 files
+-rw-rw---- 1 root root 601K Dec 26 20:56 /home/hatch/workspace/cidade-livre-xbox360/android/CidadeLivre-2.1.apk
+d4c138b22b321022be5eb52b92f8afc09a4dd1f6834aed5dab92d51978a3069d  /home/hatch/workspace/cidade-livre-xbox360/android/CidadeLivre-2.1.apk
+== done: /home/hatch/workspace/cidade-livre-xbox360/android/CidadeLivre-2.1.apk (copied to /home/hatch/workspace/your_files/cidade-livre-xbox360/)

@@ -9,17 +9,12 @@ TITLE      := cidade-livre
 # descarta o que o perfil escolhido nao referencia.
 BEARSSL_SRC := \
     src/bearssl/src/codec/ccopy.c src/bearssl/src/codec/dec16be.c src/bearssl/src/codec/dec32be.c src/bearssl/src/codec/dec64be.c \
-    src/bearssl/src/codec/enc16be.c src/bearssl/src/codec/enc32be.c src/bearssl/src/codec/enc64be.c src/bearssl/src/ec/ec_all_m15.c src/bearssl/src/ec/ec_all_m31.c \
-    src/bearssl/src/ec/ec_c25519_m15.c src/bearssl/src/ec/ec_c25519_m31.c src/bearssl/src/ec/ec_curve25519.c src/bearssl/src/ec/ec_p256_m15.c src/bearssl/src/ec/ec_p256_m31.c src/bearssl/src/ec/ec_prime_i15.c src/bearssl/src/ec/ec_prime_i31.c \
+    src/bearssl/src/codec/enc16be.c src/bearssl/src/codec/enc32be.c src/bearssl/src/codec/enc64be.c src/bearssl/src/ec/ec_all_m31.c \
+    src/bearssl/src/ec/ec_c25519_m31.c src/bearssl/src/ec/ec_curve25519.c src/bearssl/src/ec/ec_p256_m31.c src/bearssl/src/ec/ec_prime_i31.c \
     src/bearssl/src/ec/ec_secp256r1.c src/bearssl/src/ec/ec_secp384r1.c src/bearssl/src/ec/ec_secp521r1.c src/bearssl/src/ec/ecdsa_atr.c \
-    src/bearssl/src/ec/ecdsa_i15_bits.c src/bearssl/src/ec/ecdsa_i15_vrfy_asn1.c src/bearssl/src/ec/ecdsa_i15_vrfy_raw.c src/bearssl/src/ec/ecdsa_i31_bits.c src/bearssl/src/ec/ecdsa_i31_vrfy_asn1.c src/bearssl/src/ec/ecdsa_i31_vrfy_raw.c src/bearssl/src/ec/ecdsa_rta.c \
+    src/bearssl/src/ec/ecdsa_i31_bits.c src/bearssl/src/ec/ecdsa_i31_vrfy_asn1.c src/bearssl/src/ec/ecdsa_i31_vrfy_raw.c src/bearssl/src/ec/ecdsa_rta.c \
     src/bearssl/src/hash/dig_oid.c src/bearssl/src/hash/dig_size.c src/bearssl/src/hash/ghash_ctmul.c src/bearssl/src/hash/multihash.c \
-    src/bearssl/src/hash/sha1.c src/bearssl/src/hash/sha2big.c src/bearssl/src/hash/sha2small.c \
-    src/bearssl/src/int/i15_add.c src/bearssl/src/int/i15_bitlen.c src/bearssl/src/int/i15_decmod.c src/bearssl/src/int/i15_decode.c \
-    src/bearssl/src/int/i15_decred.c src/bearssl/src/int/i15_encode.c src/bearssl/src/int/i15_fmont.c src/bearssl/src/int/i15_iszero.c \
-    src/bearssl/src/int/i15_moddiv.c src/bearssl/src/int/i15_modpow.c src/bearssl/src/int/i15_modpow2.c src/bearssl/src/int/i15_montmul.c \
-    src/bearssl/src/int/i15_mulacc.c src/bearssl/src/int/i15_muladd.c src/bearssl/src/int/i15_ninv15.c src/bearssl/src/int/i15_reduce.c \
-    src/bearssl/src/int/i15_rshift.c src/bearssl/src/int/i15_sub.c src/bearssl/src/int/i15_tmont.c src/bearssl/src/int/i31_add.c \
+    src/bearssl/src/hash/sha1.c src/bearssl/src/hash/sha2big.c src/bearssl/src/hash/sha2small.c src/bearssl/src/int/i31_add.c \
     src/bearssl/src/int/i31_bitlen.c src/bearssl/src/int/i31_decmod.c src/bearssl/src/int/i31_decode.c src/bearssl/src/int/i31_decred.c \
     src/bearssl/src/int/i31_encode.c src/bearssl/src/int/i31_fmont.c src/bearssl/src/int/i31_iszero.c src/bearssl/src/int/i31_moddiv.c \
     src/bearssl/src/int/i31_modpow.c src/bearssl/src/int/i31_modpow2.c src/bearssl/src/int/i31_montmul.c src/bearssl/src/int/i31_mulacc.c \
