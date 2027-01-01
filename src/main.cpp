@@ -5477,7 +5477,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.15";
+static const char *VERSION = "V1.2.16";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -20537,7 +20537,322 @@ static float held_weapon_pitch(int weapon) {
         return 1.02f;
     }
 }
-static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
+// v1.2.16: modelo Tripo do Arthur (char_tripo.h, geometria
+// intacta, so textura por regiao) em todos os personagens,
+// animado com os clipes reais da Universal Animation Library
+// (animations_quaternius.h, Quaternius CC0). Skinning por
+// ossos: cada junta gira o segmento junta->filha da bind pose
+// do modelo p/ a pose do clipe. Longe (>60 m) volta o
+// personagem procedural simples p/ segurar o desempenho no
+// rasterizador em software; perto e sempre o modelo exato.
+#include "char_tripo.h"
+#include "animations_quaternius.h"
+
+static void qanim_sample(int clip, float t, V3 out[18]) {
+    const QAnimClip &cl = QANIM_CLIPS[clip];
+    float ft = cl.dur > 0 ? t / cl.dur : 0;
+    if (cl.loop) {
+        ft = ft - floorf(ft);
+    } else {
+        ft = clampf(ft, 0.0f, 1.0f);
+    }
+    float pos = ft * (cl.frames - (cl.loop ? 0 : 1));
+    int f0 = (int)pos;
+    if (f0 >= cl.frames) f0 = cl.frames - 1;
+    int f1 = cl.loop ? (f0 + 1) % cl.frames
+                     : (f0 + 1 < cl.frames ? f0 + 1 : f0);
+    float fr = pos - f0;
+    for (int j = 0; j < 18; j++) {
+        const int16_t *a = cl.data + (f0 * 18 + j) * 3;
+        const int16_t *b = cl.data + (f1 * 18 + j) * 3;
+        out[j] = V3(lerpf(a[0], b[0], fr) * 0.001f,
+                    lerpf(a[1], b[1], fr) * 0.001f + 0.035f,
+                    lerpf(a[2], b[2], fr) * 0.001f);
+    }
+}
+
+// velocidade da fase por seed (distingue parado de andando,
+// ja que draw_person nao recebe a velocidade)
+static float tripo_phase_speed(int seed, float phase) {
+    struct Slot { int seed; float phase, t, speed; };
+    static Slot slots[128];
+    Slot &sl = slots[(unsigned)(seed * 2654435761u) & 127u];
+    if (sl.seed != seed || g_time - sl.t > 0.5f || g_time < sl.t) {
+        sl.seed = seed; sl.phase = phase; sl.t = g_time;
+        sl.speed = 0;
+        return 0;
+    }
+    float dt = g_time - sl.t;
+    if (dt > 0.001f) {
+        float d = phase - sl.phase;
+        while (d > 3.14159f) d -= 6.2831853f;
+        while (d < -3.14159f) d += 6.2831853f;
+        float inst = fabsf(d) / dt;
+        if (inst > 30.0f) inst = 30.0f;
+        sl.speed = lerpf(sl.speed, inst, 0.35f);
+        sl.phase = phase; sl.t = g_time;
+    }
+    return sl.speed;
+}
+
+static bool draw_person_tripo(float x, float y, float z, float yaw,
+                              uint32_t shirt, float phase, bool aiming,
+                              bool crouch, bool gun, int seed, int kind,
+                              int pose, float body_pitch,
+                              float melee_prog, int melee_kind,
+                              uint32_t pants_override, uint32_t cap_col) {
+    float dx = x - cam_pos.x, dz = z - cam_pos.z;
+    float dist2 = dx * dx + dz * dz;
+    if (dist2 > 60.0f * 60.0f) return false; // LOD longe
+    if (!sphere_visible(x, y + 1.0f, z, 2.6f)) return true;
+
+    unsigned h = (unsigned)(seed * 2654435761u + 97u);
+    static const uint32_t SKIN[6] = {0xF1C27D, 0xE8B88A, 0xC68642,
+                                     0xA0663A, 0x7C4A2D, 0x5C3836};
+    static const uint32_t HAIRC[6] = {0x1B1410, 0x2B2118, 0x4A2F1D,
+                                      0x7A4A21, 0xB07D3C, 0x3A3A3A};
+    static const uint32_t PANTS[6] = {0x263238, 0x34495E, 0x4E342E,
+                                      0x37474F, 0x283593, 0x212121};
+    static const uint32_t CAPS[6] = {0xC62828, 0x1565C0, 0x2E7D32,
+                                     0xF9A825, 0x6A1B9A, 0x212121};
+    uint32_t skin = SKIN[h % 6];
+    uint32_t hair = HAIRC[(h >> 3) % 6];
+    uint32_t pants = PANTS[(h >> 5) % 6];
+    uint32_t cap = cap_col ? cap_col : CAPS[(h >> 7) % 6];
+    uint32_t shoes = ((h >> 9) & 1u) ? 0xECEFF1 : 0x263238;
+    if (kind == PED_POLICE) { shirt = 0x2456A6; pants = 0x16365E; cap = 0x16365E; }
+    if (kind == PED_CORRUPT) { shirt = 0x263238; pants = 0x101820; cap = 0x0D1526; }
+    if (kind == PED_RIVAL) pants = 0x212121;
+    if (kind == PED_ALLY) pants = 0x2E4A2E;
+    if (pants_override) pants = pants_override;
+    uint32_t accent = CAPS[(h >> 11) % 6];
+
+    // ---- escolhe clipe(s) da Universal Animation Library
+    float speed = tripo_phase_speed(seed, phase);
+    float mf = clampf((speed - 0.6f) / 2.5f, 0.0f, 1.0f); // andando
+    float cyc = phase / 6.2831853f; // voltas do ciclo de passada
+    int clip_a, clip_b;
+    float t_a, t_b, blend;
+    if (pose == POSE_DEAD) {
+        clip_a = clip_b = QANIM_DEATH_I;
+        t_a = t_b = QANIM_CLIPS[clip_a].dur; blend = 0;
+    } else if (pose == POSE_ROLL) {
+        clip_a = clip_b = QANIM_ROLL_I;
+        t_a = t_b = fmodf(g_time, QANIM_CLIPS[clip_a].dur); blend = 0;
+    } else if (pose == POSE_SWIM) {
+        clip_a = QANIM_SWIM_IDLE_I; clip_b = QANIM_SWIM_FWD_I;
+        t_a = g_time + seed; t_b = cyc * QANIM_CLIPS[clip_b].dur;
+        blend = mf;
+    } else if (pose == POSE_SEATED) {
+        clip_a = clip_b = QANIM_DRIVING_I;
+        t_a = t_b = g_time + seed * 0.37f; blend = 0;
+    } else if (melee_prog >= 0 && melee_kind != 2) {
+        clip_a = clip_b = melee_kind == 1 ? QANIM_PUNCH_CROSS_I
+                                          : QANIM_PUNCH_JAB_I;
+        t_a = t_b = clampf(melee_prog, 0.0f, 1.0f) *
+                    QANIM_CLIPS[clip_a].dur;
+        blend = 0;
+    } else if (crouch) {
+        clip_a = QANIM_CROUCH_IDLE_I; clip_b = QANIM_CROUCH_FWD_I;
+        t_a = g_time + seed; t_b = cyc * QANIM_CLIPS[clip_b].dur;
+        blend = mf;
+    } else if (aiming) {
+        clip_a = QANIM_PISTOL_IDLE_I;
+        clip_b = QANIM_WALK_I;
+        t_a = g_time + seed; t_b = cyc * QANIM_CLIPS[clip_b].dur;
+        blend = mf * 0.35f;
+    } else {
+        clip_a = (h % 4 == 0) ? QANIM_TALK_I : QANIM_IDLE_I;
+        clip_b = speed > 10.5f ? QANIM_SPRINT_I
+                 : speed > 7.0f ? QANIM_JOG_I : QANIM_WALK_I;
+        t_a = g_time + seed * 0.61f;
+        t_b = cyc * QANIM_CLIPS[clip_b].dur;
+        blend = mf;
+    }
+    V3 aj[18], bj[18];
+    qanim_sample(clip_a, t_a, aj);
+    if (blend > 0.001f) {
+        qanim_sample(clip_b, t_b, bj);
+        for (int j = 0; j < 18; j++)
+            aj[j] = aj[j] * (1.0f - blend) + bj[j] * blend;
+    }
+
+    // ---- ossos: segmento junta -> filha, bind -> clipe
+    static const int CHILD[18] = {1, 2, 3, 3, 5, 6, 6, 8, 9, 9,
+                                  11, 12, 13, 13, 15, 16, 17, 17};
+    struct Bone { V3 bind_o, anim_o, bd, ad, axis; float ratio, ca, sa; };
+    Bone bones[18];
+    for (int j = 0; j < 18; j++) {
+        int ch = CHILD[j];
+        V3 bo(tripo_char::kBindPose[j][0], tripo_char::kBindPose[j][1],
+              tripo_char::kBindPose[j][2]);
+        V3 bc, ac;
+        if (ch != j) {
+            bc = V3(tripo_char::kBindPose[ch][0],
+                    tripo_char::kBindPose[ch][1],
+                    tripo_char::kBindPose[ch][2]);
+            ac = aj[ch];
+        } else { // ponta: prolonga a direcao do osso anterior
+            int par = j == 3 ? 2 : (j == 6 || j == 9) ? j - 1 : j - 1;
+            V3 bp(tripo_char::kBindPose[par][0],
+                  tripo_char::kBindPose[par][1],
+                  tripo_char::kBindPose[par][2]);
+            bc = bo + (bo - bp) * 0.6f;
+            ac = aj[j] + (aj[j] - aj[par]) * 0.6f;
+        }
+        V3 bdir = bc - bo, adir = ac - aj[j];
+        float bl = sqrtf(dot3(bdir, bdir)) + 1e-6f;
+        float al = sqrtf(dot3(adir, adir)) + 1e-6f;
+        Bone &bn = bones[j];
+        bn.bind_o = bo; bn.anim_o = aj[j];
+        bn.bd = bdir * (1.0f / bl); bn.ad = adir * (1.0f / al);
+        bn.ratio = al / bl;
+        V3 ax(bn.bd.y * bn.ad.z - bn.bd.z * bn.ad.y,
+              bn.bd.z * bn.ad.x - bn.bd.x * bn.ad.z,
+              bn.bd.x * bn.ad.y - bn.bd.y * bn.ad.x);
+        float s = sqrtf(dot3(ax, ax));
+        float c = clampf(dot3(bn.bd, bn.ad), -1.0f, 1.0f);
+        if (s < 1e-5f) {
+            bn.axis = V3(1, 0, 0); bn.ca = 1; bn.sa = 0;
+            if (c < 0) { bn.ca = -1; } // 180 graus (raro)
+        } else {
+            bn.axis = ax * (1.0f / s); bn.ca = c; bn.sa = s;
+        }
+    }
+    auto bone_xform = [&](const Bone &bn, const V3 &v) {
+        V3 d = v - bn.bind_o;
+        float par = dot3(d, bn.bd);
+        V3 perp = d - bn.bd * par;
+        // Rodrigues na parte perpendicular
+        V3 cr(bn.axis.y * perp.z - bn.axis.z * perp.y,
+              bn.axis.z * perp.x - bn.axis.x * perp.z,
+              bn.axis.x * perp.y - bn.axis.y * perp.x);
+        V3 rot = perp * bn.ca + cr * bn.sa +
+                 bn.axis * (dot3(bn.axis, perp) * (1.0f - bn.ca));
+        return bn.anim_o + bn.ad * (par * bn.ratio) + rot;
+    };
+
+    float oy = y;
+    if (pose == POSE_SEATED) oy = y - 0.35f;
+    if (pose == POSE_SWIM) oy = y - 0.25f;
+    float lean = body_pitch + (aiming ? 0.05f : 0.0f);
+    float lca = cosf(lean), lsa = sinf(lean);
+    float sy = sinf(yaw), cy = cosf(yaw);
+    auto to_world = [&](const V3 &lp) {
+        float ry = lp.y - 0.98f;
+        float wy = 0.98f + ry * lca - lp.z * lsa;
+        float wz = ry * lsa + lp.z * lca;
+        return V3(x + lp.x * cy + wz * sy, oy + wy,
+                  z - lp.x * sy + wz * cy);
+    };
+
+    // vertices deformados (local) + mundo
+    static V3 wpos[tripo_char::kVertexCount];
+    for (int i = 0; i < tripo_char::kVertexCount; i++) {
+        V3 v(tripo_char::kPositions[i][0], tripo_char::kPositions[i][1],
+             tripo_char::kPositions[i][2]);
+        int j0 = tripo_char::kSkinJoints[i][0];
+        int j1 = tripo_char::kSkinJoints[i][1];
+        float w0 = tripo_char::kSkinWeights[i][0];
+        float w1 = tripo_char::kSkinWeights[i][1];
+        V3 p = bone_xform(bones[j0], v) * w0;
+        if (w1 > 0.001f) p = p + bone_xform(bones[j1], v) * w1;
+        wpos[i] = to_world(p);
+    }
+
+    const uint32_t region_col[6] = {skin, shirt, pants, shoes, cap,
+                                    0xFFD54F};
+    for (int t = 0; t < tripo_char::kTriangleCount; t++) {
+        int i0 = tripo_char::kIndices[t][0];
+        int i1 = tripo_char::kIndices[t][1];
+        int i2 = tripo_char::kIndices[t][2];
+        const V3 &a = wpos[i0], &b = wpos[i1], &c = wpos[i2];
+        V3 e1 = b - a, e2 = c - a;
+        V3 n(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z,
+             e1.x * e2.y - e1.y * e2.x);
+        V3 ctr = (a + b + c) * (1.0f / 3.0f);
+        if (dot3(n, cam_pos - ctr) <= 0) continue; // costas
+        float nl = sqrtf(dot3(n, n)) + 0.0001f;
+        float lit = 0.72f + 0.38f * fabsf((n.x * -0.45f + n.y * 0.78f +
+                                           n.z * 0.35f) / nl);
+        // textura: regiao majoritaria + padrao pela posicao
+        // original (bind) do centroide
+        int r0 = tripo_char::kRegion[i0], r1 = tripo_char::kRegion[i1],
+            r2 = tripo_char::kRegion[i2];
+        int region = (r0 == r1 || r0 == r2) ? r0 : r1;
+        V3 bc((tripo_char::kPositions[i0][0] +
+               tripo_char::kPositions[i1][0] +
+               tripo_char::kPositions[i2][0]) / 3.0f,
+              (tripo_char::kPositions[i0][1] +
+               tripo_char::kPositions[i1][1] +
+               tripo_char::kPositions[i2][1]) / 3.0f,
+              (tripo_char::kPositions[i0][2] +
+               tripo_char::kPositions[i1][2] +
+               tripo_char::kPositions[i2][2]) / 3.0f);
+        uint32_t col = region_col[region];
+        switch (region) {
+        case 0: // pele: olhos + cabelo atras/side sob o bone
+            if (bc.z > 0.085f && bc.y > 1.595f && bc.y < 1.665f &&
+                fabsf(bc.x) > 0.028f && fabsf(bc.x) < 0.085f)
+                col = 0x1B1410;
+            else if (bc.y > 1.52f && bc.z < -0.045f)
+                col = hair;
+            break;
+        case 1: // camisa: faixa + estampa na frente
+            if (bc.y > 1.17f && bc.y < 1.25f) col = accent;
+            else if (bc.z > 0.10f && fabsf(bc.x) < 0.095f &&
+                     bc.y > 1.27f && bc.y < 1.44f)
+                col = shade(accent, 0.9f);
+            if (kind == PED_POLICE && bc.z > 0.10f && bc.x > 0.07f &&
+                bc.x < 0.15f && bc.y > 1.31f && bc.y < 1.40f)
+                col = 0xFFD54F; // distintivo
+            break;
+        case 2: // calca: costura, bolso, barra
+            if (fabsf(fabsf(bc.x) - 0.115f) < 0.014f && bc.y < 0.92f)
+                col = shade(pants, 0.72f);
+            else if (bc.z > 0.075f && bc.y > 0.90f && bc.y < 1.03f &&
+                     fabsf(bc.x) > 0.07f)
+                col = shade(pants, 0.8f);
+            else if (bc.y < 0.20f)
+                col = shade(pants, 1.18f);
+            break;
+        case 3: // tenis: sola + faixa
+            if (bc.y < 0.04f) col = shade(shoes, 0.55f);
+            else if (bc.y < 0.075f) col = accent;
+            break;
+        case 4: // bone: aba mais escura, faixa central
+            if (bc.z > 0.14f) col = shade(cap, 0.78f);
+            else if (fabsf(bc.x) < 0.032f) col = shade(cap, 1.22f);
+            break;
+        default:
+            break;
+        }
+        g_person_tris++;
+        tri_world(a, b, c, shade(col, lit));
+    }
+
+    // arma / lamina na mao direita (pulso do clipe)
+    V3 wrist = to_world(aj[9]);
+    if (melee_prog >= 0 && (melee_kind == 3 || melee_kind == 4)) {
+        V3 tip = wrist + V3(sy, 0, cy) * (melee_kind == 3 ? 0.42f : 0.55f);
+        quad_world(wrist, tip, tip + V3(0, -0.045f, 0),
+                   wrist + V3(0, -0.045f, 0),
+                   melee_kind == 3 ? 0xCFD8DC : 0x263238);
+    } else if (gun) {
+        if (aiming) {
+            V3 g = wrist + V3(sy, 0.02f, cy) * 0.20f;
+            draw_box(g, 0.035f, 0.055f, 0.26f, yaw, 0x1B1B1B);
+        } else {
+            draw_box_rot(V3(wrist.x + sy * 0.05f, wrist.y - 0.11f,
+                            wrist.z + cy * 0.05f),
+                         0.035f, 0.055f, 0.24f, yaw, 1.02f, 0,
+                         0x1B1B1B);
+        }
+    }
+    return true;
+}
+
+static void draw_person_procedural(float x, float y, float z, float yaw, uint32_t shirt,
                         float phase, bool aiming, bool crouch, bool gun,
                         int seed = 0, int kind = -1, int pose = POSE_NORMAL,
                         float body_pitch = 0,
@@ -20903,6 +21218,22 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                          0x1B1B1B);
         }
     }
+}
+// v1.2.16: modelo Tripo perto, procedural longe (LOD)
+static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
+                        float phase, bool aiming, bool crouch, bool gun,
+                        int seed = 0, int kind = -1, int pose = POSE_NORMAL,
+                        float body_pitch = 0,
+                        float melee_prog = -1.0f, int melee_kind = 0,
+                        uint32_t pants_override = 0,
+                        uint32_t cap_col = 0) {
+    if (draw_person_tripo(x, y, z, yaw, shirt, phase, aiming, crouch,
+                          gun, seed, kind, pose, body_pitch, melee_prog,
+                          melee_kind, pants_override, cap_col))
+        return;
+    draw_person_procedural(x, y, z, yaw, shirt, phase, aiming, crouch,
+                           gun, seed, kind, pose, body_pitch, melee_prog,
+                           melee_kind, pants_override, cap_col);
 }
 // v3.16 striped stunt ramp wedge (yellow/black bands up the slope)
 static void draw_ramps() {
@@ -25645,7 +25976,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.15", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.16", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -26503,6 +26834,16 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.16",
+    "  Modelo novo em todos",
+    "  os NPCs e no jogador,",
+    "  com textura e com as",
+    "  animacoes do pacote",
+    "  Universal Animation",
+    "  Library. O modelo e",
+    "  exatamente o enviado,",
+    "  sem mudar a geometria.",
+    "",
     "V1.2.15",
     "  Removidas todas as",
     "  novidades da v1.1.3",
@@ -39450,7 +39791,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.15") == 0;
+                                    strcmp(VERSION, "V1.2.16") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -40071,7 +40412,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -40177,7 +40518,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -40275,7 +40616,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -40594,7 +40935,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -40962,7 +41303,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -41237,7 +41578,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -41394,7 +41735,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -41592,7 +41933,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -41806,8 +42147,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.15") &&
-                                    strcmp(VERSION, "V1.2.15") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.16") &&
+                                    strcmp(VERSION, "V1.2.16") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&

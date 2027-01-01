@@ -58,6 +58,13 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.16
+
+- Modelo 3D novo (o personagem do arquivo enviado pelo Arthur) em todos os NPCs e no jogador, com textura por região (pele, camisa, calça, tênis, boné) nas cores de cada personagem/uniforme.
+- Animações do pacote Universal Animation Library (Quaternius, CC0): parado, conversando, andando, correndo, agachado, mirando, soco, dirigindo, nadando, rolando e caído.
+- A geometria do modelo não foi alterada (só escala/orientação e textura). O FBX não tinha esqueleto nem UV: juntas e pesos foram estimados do modelo parado, então poses extremas podem deformar um pouco.
+- Perto (até 60 m) é sempre o modelo exato; longe volta o personagem simples anterior para segurar o desempenho no Xbox 360.
+
 ## Novidades v1.2.15
 
 - Removidas todas as novidades da v1.1.3 pra cá.
