@@ -58,6 +58,16 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.20
+
+- Loja de veículos fora da praça: salão de esquina no quarteirão a leste da praça antiga (216,24), com vidro para as duas ruas, entrada ao sul e os carros dentro, em plataformas com nome e preço. Aberta das 7h às 19h; encoste num carro e aperte RB para comprar.
+- Preços: hatch popular $1200 (mais barato), SUV $5900 (um pouco menos) e esportivo $6500 (mais caro). O carro comprado vai para a garagem da casa, que é onde ele fica salvo; tire com RB na garagem ou peça entrega pelo celular.
+- Indicador **SALVANDO...** no canto inferior direito toda vez que o jogo salva (falha mostra NAO SALVOU!). Antes o jogo salvava de tempos em tempos sem o jogador saber quando.
+- Ao sair e voltar, o nascimento é sempre na casa. Salva só progresso, carros comprados (garagem), armas, inventário e dinheiro; a posição onde saiu não é mais salva (save antigo com posição é ignorado nesse ponto, o resto carrega igual).
+- Todos os carros agora são os 12 modelos low-poly do pacote `lowpoly_cars_free` (Cosmo, licença CC0 1.0): rally=hatch, coupe=sedã/táxi, italia/fenyr/lamb=esportivo, mobil=clássico, kamaro=hot rod, van=van/caminhão/ônibus/van da polícia, police=viatura, armor=SUV/blindado, jeep=jeep/picape, ghini/lamb=conversível. Modelos procedurais de carro removidos; motos, barco e jetski continuam. Rodas são desenho simples girando/esterçando (a roda original tinha 320 triângulos cada, pesado para o render por software); longe (>135 m) o carro vira silhueta simples na cor da pintura.
+- Colisões e freio de mão ajustados (referência: pacote ArcadePhysics enviado pelo Arthur): colisão carro-carro pela caixa orientada (antes círculo deixava frente/traseira atravessarem), impulso só na direção do impacto, carro dirigido colide como cápsula frente/trás e desliza ao longo da parede em vez de grudar; freio de mão com mais aderência lateral (~1,85 contra 1,05), giro com teto e direção menos exagerada — derrapa, mas sem rodar tanto.
+- Opções novas em Start → OPCOES, salvas no config: **SAVE AUTOMATICO** (ligado/desligado; desligado, para o save de tempos em tempos — eventos, casa e sair continuam salvando) e **SALVAR AO ENTRAR NA CASA** (ligado/desligado). Padrão: os dois ligados.
+
 ## Novidades v1.2.17
 
 - Corrigido o bug do NPC flash: NPC preso não é mais teleportado pelo watchdog (snap para a linha da rua / passo lateral instantâneo); ele sai andando em direção à rua. Trava de velocidade humana no deslocamento por atualização cobre também empurrão de colisão, aliado atrasado e atropelamento, e a interpolação online/LAN não arrasta mais o NPC pelo mapa quando a posição salta.

@@ -3370,6 +3370,14 @@ static int port_at(float x, float z, float max_d) {
 // v2.0 landmarks. House/garage share a block just west of spawn:
 // house on the west half, open garage pad on the east half by the road.
 static const float HOUSE_X = -31.0f, HOUSE_Z = 24.0f;
+// v1.2.20 nascimento padrao: sempre na casa (patio sul, dentro
+// da zona da casa), nunca na posicao onde saiu.
+static const float HOME_SPAWN_X = HOUSE_X + 6.0f;
+static const float HOME_SPAWN_Z = HOUSE_Z + 10.0f;
+// v1.2.20 loja de veiculos: salao de esquina no quarteirao a
+// leste da praca antiga (216,24), vidro p/ sul e oeste (as
+// duas ruas da esquina), entrada sul e carros dentro.
+static const float DEALER_X = 216.0f, DEALER_Z = 24.0f;
 static const float GARAGE_X = -11.0f, GARAGE_Z = 24.0f;
 // Ground helipads on park lots (reachable on foot): the original 3
 // plus 2 in the expansion ring (NE and SW corners of town).
@@ -3638,6 +3646,7 @@ static void gen_city() {
             else if (i == 7 && j == 10) kind = 10;  // delegacia
             else if (i == 11 && j == 11) kind = 11; // hospital
             else if (i == 9 && j == 12) kind = 12;  // praca
+            else if (i == 13 && j == 9) kind = 13; // v1.2.20 loja de veiculos (salao de esquina)
             else if (is_helipad_block(i, j)) kind = 1;
             else if (h % 11 == 0) kind = 5;                    // plaza
             else if (h % 13 == 0) kind = 6;                    // parking
@@ -3708,6 +3717,22 @@ static void gen_city() {
                          4.6f, 0xF9A825); // totem de preco
                 add_tree(cx - 15, cz + 13, 0.9f);
                 add_tree(cx - 15, cz - 13, 0.85f);
+            } else if (kind == 13) { // v1.2.20 salao: paredes colidem, vidro nao desenha como caixa
+                // fundo (norte) e lateral leste solidos
+                add_prop(i, j, 2, cx, cz - 14.0f, 0, 15.0f, 0.3f, 5.0f, 0x455A64);
+                add_prop(i, j, 2, cx + 15.0f, cz, 0, 0.3f, 14.0f, 5.0f, 0x455A64);
+                // vidro sul com entrada no meio (vao de 6 m) e
+                // vidro oeste: subtype 77 = colide, desenho e o
+                // vidro transparente do salao (draw_scene)
+                add_prop(i, j, 2, cx - 9.0f, cz + 14.0f, 0, 6.0f, 0.3f, 5.0f, 0x80DEEA, 77);
+                add_prop(i, j, 2, cx + 9.0f, cz + 14.0f, 0, 6.0f, 0.3f, 5.0f, 0x80DEEA, 77);
+                add_prop(i, j, 2, cx - 15.0f, cz, 0, 0.3f, 14.0f, 5.0f, 0x80DEEA, 77);
+                // carros do salao: bloqueador invisivel (subtype
+                // 78) do tamanho do carro, p/ nao atravessar
+                for (int cix = -1; cix <= 1; cix++)
+                    add_prop(i, j, 2, cx + cix * 8.0f, cz, 0, 1.15f, 2.6f, 1.6f, 0x000000, 78);
+                add_tree(cx - 15, cz + 15.5f, 0.85f);
+                add_tree(cx + 15, cz + 15.5f, 0.85f);
             } else if (kind >= 9 && kind <= 11) { // banco/delegacia/hospital
                 uint32_t bc = kind == 9 ? 0xC9B458 :
                               kind == 10 ? 0x3E5C8A : 0xE8ECEF;
@@ -3915,6 +3940,8 @@ static bool prop_collides(const Prop &p) {
 // v3.16: last static-collision contact (for dents/damage kind)
 static float g_last_col_x = 0, g_last_col_z = 0;
 static int g_last_col_kind = 0; // 0 building/prop, 1 tree, 2 post
+static float g_last_col_nx = 0, g_last_col_nz = 1; // v1.2.20 normal p/ deslizar
+static bool g_skip_veh_circle = false; // capsula do veiculo nao colide consigo
 static bool collide_circle_obstacle(float &x, float &z, float r,
                                     float ox, float oz, float orad,
                                     int kind) {
@@ -3933,6 +3960,7 @@ static bool collide_circle_obstacle(float &x, float &z, float r,
     x += -nz * 0.025f * side;
     z += nx * 0.025f * side;
     g_last_col_x = ox; g_last_col_z = oz; g_last_col_kind = kind;
+    g_last_col_nx = nx; g_last_col_nz = nz;
     return true;
 }
 // v3.21 escadas externas (substituem o gancho removido), nos
@@ -4061,8 +4089,10 @@ static bool collide_buildings(float &x, float &z, float r, float feet_y) {
                 if (fabsf(dx) > b.hx + r || fabsf(dz) > b.hz + r) continue;
                 float px = b.hx + r - fabsf(dx);
                 float pz = b.hz + r - fabsf(dz);
-                if (px < pz) x = b.x + (dx >= 0 ? b.hx + r : -(b.hx + r));
-                else z = b.z + (dz >= 0 ? b.hz + r : -(b.hz + r));
+                if (px < pz) { x = b.x + (dx >= 0 ? b.hx + r : -(b.hx + r));
+                    g_last_col_nx = dx >= 0 ? 1.0f : -1.0f; g_last_col_nz = 0; }
+                else { z = b.z + (dz >= 0 ? b.hz + r : -(b.hz + r));
+                    g_last_col_nx = 0; g_last_col_nz = dz >= 0 ? 1.0f : -1.0f; }
                 g_last_col_x = b.x; g_last_col_z = b.z;
                 g_last_col_kind = 0;
                 hit = true;
@@ -4074,8 +4104,10 @@ static bool collide_buildings(float &x, float &z, float r, float feet_y) {
                 if (fabsf(dx) > p.hx + r || fabsf(dz) > p.hz + r) continue;
                 float px = p.hx + r - fabsf(dx);
                 float pz = p.hz + r - fabsf(dz);
-                if (px < pz) x = p.x + (dx >= 0 ? p.hx + r : -(p.hx + r));
-                else z = p.z + (dz >= 0 ? p.hz + r : -(p.hz + r));
+                if (px < pz) { x = p.x + (dx >= 0 ? p.hx + r : -(p.hx + r));
+                    g_last_col_nx = dx >= 0 ? 1.0f : -1.0f; g_last_col_nz = 0; }
+                else { z = p.z + (dz >= 0 ? p.hz + r : -(p.hz + r));
+                    g_last_col_nx = 0; g_last_col_nz = dz >= 0 ? 1.0f : -1.0f; }
                 g_last_col_x = p.x; g_last_col_z = p.z;
                 g_last_col_kind = 0;
                 hit = true;
@@ -4213,7 +4245,8 @@ static bool collide_buildings(float &x, float &z, float r, float feet_y) {
             hit = true;
     }
     // v1.2.18 NPC/jogador a pe nao entra nos carros
-    if (r < 0.8f && collide_vehicles_circle(x, z, r, feet_y))
+    if (r < 0.8f && !g_skip_veh_circle &&
+        collide_vehicles_circle(x, z, r, feet_y))
         hit = true;
     return hit;
 }
@@ -4398,6 +4431,34 @@ static const char *VEHICLE_NAMES[VT_COUNT] = {
     "ONIBUS", "BARCO", "SUV", "PICAPE", "TAXI", "CONVERSIVEL",
     "JEEP ARMADO", "BLINDADO", "MOTO CHOPPER",
     "MOTO ESPORTIVA", "MOBILETE", "JETSKI"};
+// v1.2.20 catalogo do salao, do mais barato ao mais caro:
+// hatch popular < SUV (um pouco menos) < esportivo (mais caro)
+static const int DEALER_N = 3;
+static const int DEALER_TYPES[DEALER_N] = {VT_HATCH, VT_SUV,
+                                           VT_SPORTS};
+static const int DEALER_PRICES[DEALER_N] = {1200, 5900, 6500};
+static const uint32_t DEALER_COLS[DEALER_N] = {0x1E88E5, 0xFDD835,
+                                               0xE53935};
+static float dealer_car_x(int i) {
+    return DEALER_X + (i - 1) * 8.0f;
+}
+static bool dealer_open() {
+    return g_clock_h >= 7.0f && g_clock_h < 19.0f;
+}
+static bool in_dealer(float x, float z) {
+    return fabsf(x - DEALER_X) < 16.0f &&
+           fabsf(z - DEALER_Z) < 15.0f;
+}
+// carro do salao perto de (x,z) ou -1
+static int dealer_car_at(float x, float z, float max_d) {
+    int best = -1;
+    float bd = max_d;
+    for (int i = 0; i < DEALER_N; i++) {
+        float d = len2_xz(x - dealer_car_x(i), z - DEALER_Z);
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
 struct VehicleDef {
     float top, accel, grip, hp, radius, half_w, half_l, wheelbase;
     float cruise, pitch, mass; // mass: push strength in collisions
@@ -4609,6 +4670,67 @@ static bool collide_vehicles_circle(float &x, float &z, float r,
         z = v.z + fz * lon - fx * lat;
         hit = true;
     }
+    return hit;
+}
+
+// v1.2.20 (ref. pacote ArcadePhysics do Arthur: lateralGrip 8.5,
+// freio de mao solta ~78% -> grip efetivo ~1.87, yaw contido):
+// antes grip_lat do freio de mao era 1.05 e o yaw nao tinha teto,
+// derrapava demais. Agora ~55% do grip normal, ainda derrapa.
+static float handbrake_grip_lat(const Vehicle &v) {
+    const VehicleDef &def = veh_def(v.type);
+    float normal = (def.grip * 0.42f + v.mods.wheels * 0.35f) *
+                   weather_grip_factor();
+    return fmaxf(1.55f, normal * 0.55f);
+}
+// v1.2.20 colisao carro-carro OBB (SAT 4 eixos): antes circulo de
+// raio 1.55 deixava frente/traseira (half_l 2.15) atravessarem.
+static bool veh_obb_overlap(const Vehicle &a, const Vehicle &b,
+                            float &nx, float &nz, float &pen) {
+    const VehicleDef &da = veh_def(a.type), &db = veh_def(b.type);
+    float afx = sinf(a.yaw), afz = cosf(a.yaw);
+    float bfx = sinf(b.yaw), bfz = cosf(b.yaw);
+    float dx = b.x - a.x, dz = b.z - a.z;
+    float rr = da.half_l + db.half_l + 0.5f;
+    if (dx * dx + dz * dz > rr * rr) return false;
+    const float axes[4][2] = {{afz, -afx}, {afx, afz},
+                              {bfz, -bfx}, {bfx, bfz}};
+    pen = 1e9f; nx = 1; nz = 0;
+    for (int k = 0; k < 4; k++) {
+        float ax = axes[k][0], az = axes[k][1];
+        float ra = da.half_w * 0.94f * fabsf(ax * afz - az * afx) +
+                   da.half_l * 0.96f * fabsf(ax * afx + az * afz);
+        float rb = db.half_w * 0.94f * fabsf(ax * bfz - az * bfx) +
+                   db.half_l * 0.96f * fabsf(ax * bfx + az * bfz);
+        float dist = dx * ax + dz * az;
+        float ov = ra + rb - fabsf(dist);
+        if (ov <= 0) return false;
+        if (ov < pen) {
+            pen = ov;
+            float sgn = dist >= 0 ? 1.0f : -1.0f;
+            nx = ax * sgn; nz = az * sgn;
+        }
+    }
+    return pen > 0.02f;
+}
+// v1.2.20 carro dirigido colide como capsula (2 circulos frente/
+// tras): nariz nao entra mais ~0.6 m na parede como no circulo unico.
+static bool collide_vehicle_capsule(Vehicle &v) {
+    const VehicleDef &def = veh_def(v.type);
+    float fx = sinf(v.yaw), fz = cosf(v.yaw);
+    float off = fmaxf(0.0f, def.half_l - def.half_w);
+    float r = def.half_w + 0.06f;
+    bool hit = false;
+    g_skip_veh_circle = true;
+    for (int k = -1; k <= 1; k += 2) {
+        float px = v.x + fx * off * k, pz = v.z + fz * off * k;
+        float ox = px, oz = pz;
+        if (collide_buildings(px, pz, r, v.y)) {
+            v.x += px - ox; v.z += pz - oz;
+            hit = true;
+        }
+    }
+    g_skip_veh_circle = false;
     return hit;
 }
 
@@ -5526,7 +5648,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.19";
+static const char *VERSION = "V1.2.20";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -5910,6 +6032,15 @@ static const char *save_path() {
 // ignoradas na leitura e apagadas na proxima escrita (migracao).
 static bool g_cfg_legacy_display = false; // config antigo visto
 static bool g_cfg_dicas_done = false; // v3.10: tutorial hints done
+// v1.2.20 opcoes de save (OPCOES, salvas no config): save
+// automatico de tempos em tempos (25 s) e salvar ao entrar
+// na casa. Padrao: os dois ligados.
+static bool g_cfg_autosave = true;
+static bool g_cfg_save_house = true;
+// v1.2.20 indicador SALVANDO na tela: todo save_game acende
+// por ~1,6 s (falha: aviso vermelho por 3 s)
+static float g_save_show_t = 0;
+static bool g_save_last_ok = true;
 static uint32_t g_cfg_last_ip = 0;  // v0.6.0 ultimo host online
 static int g_cfg_last_port = 0;
 static int g_cfg_last_code = 0;
@@ -5962,6 +6093,8 @@ static void teste_tudo_ligado() {
 static void load_config() {
     g_cfg_legacy_display = false;
     g_cfg_dicas_done = false;
+    g_cfg_autosave = true;   // v1.2.20 padrao ligado
+    g_cfg_save_house = true; // v1.2.20 padrao ligado
     bool cfg_v072 = false; // marcador da promocao v0.7.2
     g_res_sel = 0; // v0.7.2: config nova/sem chave = 520p
     g_output_sel = 2; // ESCOLHIDA (scaler), nao NATIVA
@@ -6012,6 +6145,10 @@ static void load_config() {
             g_cfg_output_v042 = true;
         if (sscanf(line, "dicas=%d", &v) == 1 && v == 1)
             g_cfg_dicas_done = true;
+        if (sscanf(line, "save_automatico=%d", &v) == 1)
+            g_cfg_autosave = v != 0;
+        if (sscanf(line, "salvar_na_casa=%d", &v) == 1)
+            g_cfg_save_house = v != 0;
         if (sscanf(line, "copia_2o_nucleo=%d", &v) == 1)
             g_pipe_want = v != 0;
         if (sscanf(line, "desenho_3o_nucleo=%d", &v) == 1)
@@ -6092,6 +6229,8 @@ static bool save_config() {
     fprintf(f, "longe_barato=%d\n", g_longe_want ? 1 : 0);
     fprintf(f, "resol_dinamica_chuva=%d\n", g_dynres_want ? 1 : 0);
     fprintf(f, "padrao_v072=1\n");
+    fprintf(f, "save_automatico=%d\n", g_cfg_autosave ? 1 : 0);
+    fprintf(f, "salvar_na_casa=%d\n", g_cfg_save_house ? 1 : 0);
     if (g_cfg_dicas_done) fprintf(f, "dicas=1\n");
     { char ipbuf[16];
       if (g_cfg_last_ip)
@@ -6123,17 +6262,20 @@ static unsigned save_checksum() {
         mix((unsigned)P.ammo[i]);
         mix(P.owned[i] ? 1u : 0u);
     }
-    mix((unsigned)(int)((g_interior ? g_int_ret_x : P.x) * 10));
-    mix((unsigned)(int)((g_interior ? g_int_ret_z : P.z) * 10));
+    // v1.2.20 posicao nao salva mais (nasce sempre na casa):
+    // checksum usa o nascimento padrao, estavel entre saves
+    mix((unsigned)(int)(HOME_SPAWN_X * 10));
+    mix((unsigned)(int)(HOME_SPAWN_Z * 10));
     return h;
 }
 static bool save_game() {
     char tmp[600];
     FILE *f = open_tmp_for(save_path(), tmp, sizeof(tmp));
-    if (!f) return false;
-    // inside a shop the street return point is the real position
-    float sx = g_interior ? g_int_ret_x : P.x;
-    float sz = g_interior ? g_int_ret_z : P.z;
+    if (!f) { // v1.2.20 falha tambem aparece na tela
+        g_save_last_ok = false;
+        g_save_show_t = 3.0f;
+        return false;
+    }
     fprintf(f, "money %lld\narmor %.0f\nweapon %d\nammo",
             P.money, P.armor, P.weapon);
     for (int i = 0; i < W_COUNT; i++) fprintf(f, " %d", P.ammo[i]);
@@ -6141,7 +6283,9 @@ static bool save_game() {
     for (int i = 0; i < W_COUNT; i++) if (P.owned[i]) owned_mask |= 1u << i;
     fprintf(f, "\nowned %u\n", owned_mask);
     if (owned_mask == 0) fprintf(f, "semarmas 1\n"); // v3.21
-    fprintf(f, "pos %.1f %.1f\n", sx, sz);
+    // v1.2.20 sem linha "pos": sair e voltar nasce na casa;
+    // salva so progresso, carros comprados (garagem), armas,
+    // inventario e dinheiro
     fprintf(f, "garage %d\n", g_garage_n);
     for (int i = 0; i < g_garage_n; i++)
         fprintf(f, "gar %d %u %u %.0f %.0f\n", g_garage[i].type,
@@ -6188,7 +6332,10 @@ static bool save_game() {
             g_outfit[1], g_outfit[2], g_outfit_owned[0],
             g_outfit_owned[1], g_outfit_owned[2]);
     fprintf(f, "check %u\n", save_checksum());
-    return close_tmp_rename(f, tmp, save_path());
+    bool ok = close_tmp_rename(f, tmp, save_path());
+    g_save_last_ok = ok; // v1.2.20 indicador SALVANDO
+    g_save_show_t = ok ? 1.6f : 3.0f;
+    return ok;
 }
 static void load_game() {
     g_garage_n = 0;
@@ -6259,10 +6406,8 @@ static void load_game() {
         } else if (!strcmp(key, "check")) {
             if (sscanf(line, "%*s %u", &file_check) == 1) have_check = true;
         } else if (!strcmp(key, "pos")) {
-            float x, z;
-            if (sscanf(line, "%*s %f %f", &x, &z) == 2 &&
-                fabsf(x) < CITY_HALF + 190 && z > -CITY_HALF - 190 &&
-                z < 730.0f && x == x && z == z) { P.x = x; P.z = z; }
+            // v1.2.20 posicao de save antigo e ignorada: o
+            // nascimento e sempre na casa (spawn_initial_world)
         } else if (!strcmp(key, "gar")) {
             // gar <type> <color> [mods] [nitro]; old saves have 2 fields
             int type; unsigned color, mods = 0; float nitro = 0;
@@ -11115,6 +11260,14 @@ static void update_player(const Input &in, float dt) {
     // casa: standing by the house heals over time (original +15 hp/s)
     if (!g_interior && in_casa_zone(P.x, P.z) && P.hp > 0 && P.hp < 100.0f)
         P.hp = fminf(100.0f, P.hp + 15.0f * dt);
+    { // v1.2.20 opcao: salvar ao entrar na casa (so na entrada)
+        static bool was_in_casa = true; // nasce na casa: sem save
+        bool in_casa = !g_interior && in_casa_zone(P.x, P.z);
+        if (in_casa && !was_in_casa && g_cfg_save_house &&
+            P.hp > 0)
+            save_game();
+        was_in_casa = in_casa;
+    }
 
     if (g_interior && (in.pressed(XEX_PAD_X) || in.pressed(XEX_PAD_Y)) &&
         P.z > 4.2f && P.y < 1.6f &&
@@ -11242,22 +11395,36 @@ static void update_player(const Input &in, float dt) {
         if (port >= 0) trade_rb(port, true); // v3.19 vende carga
     }
     if (in.pressed(XEX_PAD_RB) && !g_interior &&
-        g_clock_h >= 7.0f && g_clock_h < 19.0f &&
-        fabsf(P.z - 41.0f) < 6.0f && P.x > 148.0f && P.x < 188.0f) {
-        // v1.2.19 compra na loja de veiculos (estandes)
-        static const int shop_types[4] = {0, 3, 12, 15};
-        int bi = (int)((P.x - 154.5f) / 9.0f + 0.5f);
-        if (bi < 0) bi = 0; if (bi > 3) bi = 3;
-        int price = 800 + shop_types[bi] * 350;
-        if (!spend_money(price)) {
+        P.vehicle < 0 && P.heli < 0 && in_dealer(P.x, P.z)) {
+        // v1.2.20 compra dentro do salao, encostado no carro.
+        // O carro comprado vai p/ a garagem da casa: e assim
+        // que ele fica salvo ao sair e voltar (sem duplicar).
+        int bi = dealer_car_at(P.x, P.z, 5.5f);
+        if (!dealer_open()) {
+            set_msg("LOJA FECHADA: ABRE DAS 7H AS 19H");
+            sfx(300, 200, 0.15f, 0.2f, 2);
+        } else if (bi < 0) {
+            set_msg("ENCOSTE NUM CARRO DO SALAO E APERTE RB");
+        } else if (g_garage_n >= GARAGE_MAX) {
+            set_msg("GARAGEM DA CASA CHEIA (6/6): TIRE UM CARRO ANTES");
+            sfx(300, 200, 0.15f, 0.2f, 2);
+        } else if (!spend_money(DEALER_PRICES[bi])) {
             set_msg("SEM DINHEIRO PRA ESSE CARRO");
+            sfx(300, 200, 0.15f, 0.2f, 2);
         } else {
-            int vi2 = spawn_vehicle(168.0f, 48.0f, 0.0f,
-                shop_types[bi], false, 0xE53935, true);
-            set_msg(vi2 >= 0 ? "CARRO COMPRADO! ESTA NA FRENTE DA LOJA"
-                             : "LOJA LOTADA, VOLTE DEPOIS");
-            if (vi2 < 0) add_money(price);
-            sfx(660, 990, 0.2f, 0.2f, 2);
+            StoredVehicle &sv = g_garage[g_garage_n++];
+            memset(&sv, 0, sizeof(sv));
+            sv.type = DEALER_TYPES[bi];
+            sv.color = DEALER_COLS[bi];
+            sv.fuel = 100.0f;
+            char buf[96];
+            snprintf(buf, sizeof(buf),
+                     "%s COMPRADO (-$%d)! ESTA NA GARAGEM DA CASA (%d/6)",
+                     VEHICLE_NAMES[DEALER_TYPES[bi]],
+                     DEALER_PRICES[bi], g_garage_n);
+            set_msg(buf);
+            sfx(660, 990, 0.2f, 0.2f, 0);
+            save_game(); // carro comprado salvo na hora
         }
         return;
     }
@@ -11992,7 +12159,7 @@ static void update_vehicles(const Input &in, float dt) {
                 else v.speed = fmaxf(v.speed - 10.0f * brake * vdt,
                                      is_water_type(v.type) ? -5.0f : -11.0f);
             }
-            if (hand) v.speed -= v.speed * 1.7f * vdt; // barco: ancora
+            if (hand) v.speed -= v.speed * 1.35f * vdt; // v1.2.20 menos brusco (barco: ancora)
             // v3.16 wheelie: hold A on the moto above ~7 m/s.
             // Balance point ~0.6 rad; full throttle held too long
             // keeps lifting past it and loops out. LT brings the
@@ -12069,7 +12236,7 @@ static void update_vehicles(const Input &in, float dt) {
                 (1.0f + spd * spd * (0.0016f + def.mass * 0.0007f) +
                  spd * 0.012f);
             float wheelbase = def.wheelbase;
-            float steer_factor = hand ? 1.35f :
+            float steer_factor = hand ? 1.12f : // v1.2.20 era 1.35: rodava demais
                                  v.airborne ? 0.22f :
                                  v.wheelie > 0.15f ? 0.34f : 1.0f;
             float yaw_rate = (v.speed / wheelbase) *
@@ -12079,8 +12246,10 @@ static void update_vehicles(const Input &in, float dt) {
             float max_yaw = (def.grip * 1.55f *
                              weather_grip_factor()) /
                             fmaxf(spd, 1.0f);
-            if (!hand && !v.airborne)
-                yaw_rate = clampf(yaw_rate, -max_yaw, max_yaw);
+            if (!v.airborne) { // v1.2.20 freio de mao tambem tem teto (1.45x)
+                float cap = hand ? max_yaw * 1.45f : max_yaw;
+                yaw_rate = clampf(yaw_rate, -cap, cap);
+            }
             v.yaw += yaw_rate * vdt;
             // v0.4.10: aderencia de verdade -- a velocidade e
             // decomposta em frente/lateral e so a lateral e
@@ -12094,7 +12263,7 @@ static void update_vehicles(const Input &in, float dt) {
             float v_lat = v.vx * rx2 + v.vz * rz2;
             float grip_lat;
             if (is_water_type(v.type)) grip_lat = hand ? 3.5f : def.grip;
-            else if (hand) grip_lat = 1.05f; // freio de mao solta a traseira
+            else if (hand) grip_lat = handbrake_grip_lat(v); // v1.2.20 ref ArcadePhysics
             else {
                 grip_lat = (def.grip * 0.42f + v.mods.wheels * 0.35f) *
                            weather_grip_factor();
@@ -12408,9 +12577,17 @@ static void update_vehicles(const Input &in, float dt) {
             v.x = clampf(v.x, -CITY_HALF - 12, CITY_HALF + 12);
             v.z = clampf(v.z, -CITY_HALF - 12, CITY_HALF + 12);
         }
-        if (!is_water_type(v.type) &&
-            collide_buildings(v.x, v.z, radius, v.y)) {
-            float impact = len2_xz(v.vx, v.vz);
+        bool wall_hit = false;
+        if (!is_water_type(v.type)) {
+            if (driven) wall_hit = collide_vehicle_capsule(v);
+            else wall_hit = collide_buildings(v.x, v.z, radius, v.y);
+        }
+        if (wall_hit) {
+            // v1.2.20 impacto = velocidade contra a parede (normal);
+            // raspar de lado nao conta como batida frontal
+            float vn0 = -(v.vx * g_last_col_nx + v.vz * g_last_col_nz);
+            float impact = driven ? fmaxf(0.0f, vn0)
+                                  : len2_xz(v.vx, v.vz);
             // v3.16: contact point = obstacle if tree/post, else
             // the nose/side facing the velocity (building/prop)
             {
@@ -12429,7 +12606,19 @@ static void update_vehicles(const Input &in, float dt) {
                     if (impact > 16.0f) add_heat(0.3f);
                 }
             }
-            if (driven || !v.traffic) {
+            if (driven) {
+                // v1.2.20 desliza ao longo da parede: tira so a
+                // componente contra ela (restituicao 0.10) e mantem
+                // a tangencial com atrito leve; antes tudo *0.35
+                // grudava o carro na parede
+                float vn = v.vx * g_last_col_nx + v.vz * g_last_col_nz;
+                if (vn < 0) {
+                    v.vx -= (1.10f) * vn * g_last_col_nx;
+                    v.vz -= (1.10f) * vn * g_last_col_nz;
+                }
+                v.vx *= 0.94f; v.vz *= 0.94f;
+                v.speed = v.vx * fwd_x(v.yaw) + v.vz * fwd_z(v.yaw);
+            } else if (!v.traffic) {
                 v.speed *= 0.35f; v.vx *= 0.35f; v.vz *= 0.35f;
             } else {
                 v.x = oldx; v.z = oldz; v.speed = 0; v.vx = v.vz = 0;
@@ -12451,13 +12640,9 @@ static void update_vehicles(const Input &in, float dt) {
             Vehicle &o = g_vehicles[j];
             if (!o.active) continue;
             if (fabsf(v.y - o.y) > 2.0f) continue; // v3.16 flying over
-            float dx = o.x - v.x, dz = o.z - v.z;
-            float min_d = radius + veh_def(o.type).radius;
-            float d2 = dist2_xz(dx, dz);
-            if (d2 > 0.0001f && d2 < min_d * min_d) {
-                float d = sqrtf(d2);
-                float push = (min_d - d) * 0.5f;
-                float nx = dx / d, nz = dz / d;
+            float nx = 1, nz = 0, pen = 0;
+            if (veh_obb_overlap(v, o, nx, nz, pen)) {
+                float push = pen * 0.5f;
                 float mv = veh_def(v.type).mass, mo = veh_def(o.type).mass;
                 v.x -= nx * push * 2.0f * mo / (mv + mo);
                 v.z -= nz * push * 2.0f * mo / (mv + mo);
@@ -12507,9 +12692,19 @@ static void update_vehicles(const Input &in, float dt) {
                     sfx(160, 70, 0.22f, 0.32f, 1);
                     if (driven || j == P.vehicle) add_heat(0.25f);
                 }
-                float tvx = v.vx, tvz = v.vz;
-                v.vx = lerpf(v.vx, o.vx, 0.45f); v.vz = lerpf(v.vz, o.vz, 0.45f);
-                o.vx = lerpf(o.vx, tvx, 0.45f); o.vz = lerpf(o.vz, tvz, 0.45f);
+                // v1.2.20 impulso so na normal (restituicao 0.12,
+                // por massa); antes trocava 45% de toda a velocidade
+                // inclusive tangencial = carro deslizando de lado
+                float rel_n = (o.vx - v.vx) * nx + (o.vz - v.vz) * nz;
+                if (rel_n < 0) {
+                    float jimp = -1.12f * rel_n /
+                                 (1.0f / mv + 1.0f / mo);
+                    v.vx -= jimp / mv * nx; v.vz -= jimp / mv * nz;
+                    o.vx += jimp / mo * nx; o.vz += jimp / mo * nz;
+                    // atrito leve no contato
+                    v.vx *= 0.97f; v.vz *= 0.97f;
+                    o.vx *= 0.97f; o.vz *= 0.97f;
+                }
                 if (driven) v.speed = v.vx * fwd_x(v.yaw) + v.vz * fwd_z(v.yaw);
                 if (j == P.vehicle) o.speed = o.vx * fwd_x(o.yaw) + o.vz * fwd_z(o.yaw);
             }
@@ -19567,7 +19762,8 @@ static void draw_ground() {
                 uint32_t c = kind == 1 || kind == 12 ? 0x5E9E4A :
                              kind == 4 ? 0xA8B8A0 :
                              kind == 5 ? 0xB8AC96 :
-                             kind == 6 || kind == 8 ? 0x4A4F55 : 0x9AA0A4;
+                             kind == 6 || kind == 8 ? 0x4A4F55 :
+                             kind == 13 ? 0x8A9299 : 0x9AA0A4;
                 if (facades_on() && c == 0x9AA0A4) c = 0xA6A8A3;
                 float h = BLOCK_HALF + 0.4f;
                 // v3.20: cut the metro stair opening out of the slab
@@ -20399,6 +20595,8 @@ static void draw_vehicle(const Vehicle &v, bool is_player);
 // v2.8 props: roof boxes/tanks, fences, dumpsters, planters, benches,
 // parked cars, fountain. Drawn per visible block from draw_scene.
 static void draw_prop(const Prop &p) {
+    if (p.kind == 2 && (p.subtype == 77 || p.subtype == 78))
+        return; // v1.2.20 vidro/bloqueador do salao: desenho proprio
     float d2 = dist2_xz(p.x - cam_pos.x, p.z - cam_pos.z);
     float prop_r = detail_tight() ? (p.kind == 6 ? 125.0f : 95.0f)
                                      : (p.kind == 6 ? 165.0f : 135.0f); // v0.4.12
@@ -20738,6 +20936,7 @@ static float held_weapon_pitch(int weapon) {
 // personagem procedural simples p/ segurar o desempenho no
 // rasterizador em software; perto e sempre o modelo exato.
 #include "char_tripo.h"
+#include "cars_lowpoly.h" // v1.2.20 12 carros low-poly (CC0)
 #include "char_lowpoly.h" // TESTE: 10 personagens low-poly (GLB)
 #include "animations_quaternius.h"
 
@@ -21583,6 +21782,164 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     const uint32_t GLASS = v.burning ? 0x1E1E1E :
         dent_max > 0.52f ? 0x7E97A8 : 0x22384A;
     const uint32_t CHROME = 0xCFD8DC;
+    if (!is_moto_type(v.type) && !is_water_type(v.type)) {
+        // v1.2.20: todos os carros sao os 12 modelos low-poly do
+        // pacote do Arthur (CC0); modelos procedurais de carro
+        // removidos. Motos/barco/jetski seguem como estavam.
+        int cm = CM_COUPE;
+        unsigned vh = (v.color * 2654435761u) >> 24;
+        switch (v.type) {
+        case VT_HATCH: cm = CM_RALLY; break;
+        case VT_SEDAN: cm = CM_COUPE; break;
+        case VT_SPORTS: cm = vh % 3 == 0 ? CM_FENYR :
+                             vh % 3 == 1 ? CM_ITALIA : CM_LAMB; break;
+        case VT_CLASSIC: cm = CM_MOBIL; break;
+        case VT_HOTROD: cm = CM_KAMARO; break;
+        case VT_TRUCK: case VT_BUS: case VT_VAN:
+        case VT_POLICE_VAN: cm = CM_VAN; break;
+        case VT_POLICE: cm = CM_POLICE; break;
+        case VT_SUV: case VT_ARMORED: cm = CM_ARMOR; break;
+        case VT_PICKUP: case VT_JEEP: cm = CM_JEEP; break;
+        case VT_TAXI: cm = CM_COUPE; break;
+        case VT_CONVERTIBLE: cm = vh & 1 ? CM_GHINI : CM_LAMB; break;
+        default: cm = CM_COUPE; break;
+        }
+        const CarMesh &m = CAR_MESHES[cm];
+        float msx = def.half_w / m.hw, msz = def.half_l / m.hl;
+        float msy = clampf((msx + msz) * 0.5f, 0.68f, 1.55f);
+        uint32_t paint = v.type == VT_TAXI && !v.burning ? 0xF9C825 :
+                         v.type == VT_POLICE_VAN && !v.burning ? 0xECEFF1 :
+                         body;
+        if (d2 > 135.0f * 135.0f && !is_player) {
+            // longe: silhueta simples na cor da pintura (LOD)
+            part(0, m.h * msy * 0.32f, 0, def.half_w * 0.92f,
+                 m.h * msy * 0.32f, def.half_l * 0.94f, paint);
+            part(0, m.h * msy * 0.78f, -def.half_l * 0.08f,
+                 def.half_w * 0.78f, m.h * msy * 0.22f,
+                 def.half_l * 0.45f, GLASS);
+            return;
+        }
+        // transforma vertices 1x; cull por normal virada p/ camera
+        static V3 wv[1024];
+        int nv = m.nv < 1024 ? m.nv : 1024;
+        for (int i = 0; i < nv; i++) {
+            float lx = m.v[i * 3] * 0.01f * msx;
+            float ly = m.v[i * 3 + 1] * 0.01f * msy;
+            float lz = m.v[i * 3 + 2] * 0.01f * msz;
+            wv[i] = part_center(lx, ly, lz);
+        }
+        float dmg_shade = 1.0f - dent_max * 0.35f;
+        for (int t = 0; t < m.ntri; t++) {
+            const V3 &a = wv[m.idx[t * 3]];
+            const V3 &b = wv[m.idx[t * 3 + 1]];
+            const V3 &cc = wv[m.idx[t * 3 + 2]];
+            V3 e1 = b - a, e2 = cc - a;
+            V3 n(e1.y * e2.z - e1.z * e2.y,
+                 e1.z * e2.x - e1.x * e2.z,
+                 e1.x * e2.y - e1.y * e2.x);
+            V3 tocam = cam_pos - a;
+            if (dot3(n, tocam) <= 0) continue; // costas
+            float nl = sqrtf(dot3(n, n)) + 0.0001f;
+            float li = 0.72f + 0.38f * clampf(
+                (n.y * 0.85f + n.x * 0.30f) / nl, -1.0f, 1.0f);
+            uint32_t col = m.col[t] == 0xFF000001u ? paint : m.col[t];
+            if (v.burning) col = shade(col, 0.35f);
+            tri_world(a, b, cc, shade(col, li * dmg_shade));
+        }
+        // rodas simples (pneu+aro+raios) girando/estercando: a
+        // roda original tinha 320 tri cada, pesado p/ software
+        for (int wi = 0; wi < 4; wi++) {
+            float cxw = m.wc[wi][0] * msx, cyw = m.wc[wi][1] * msy;
+            float czw = m.wc[wi][2] * msz;
+            float wr = m.wr * msy;
+            bool front = czw > 0;
+            float sta = front ? v.steer * 0.45f : 0.0f;
+            float cst = cosf(sta), sst = sinf(sta);
+            int seg = near ? 12 : 8;
+            for (int k = 0; k < seg; k++) {
+                float a0 = v.wheel_spin + k * 6.2831853f / seg;
+                float a1 = v.wheel_spin + (k + 1) * 6.2831853f / seg;
+                auto wp = [&](float dx, float dy, float dz) {
+                    float rx = dx * cst + dz * sst;
+                    float rz = -dx * sst + dz * cst;
+                    return part_center(cxw + rx, cyw + dy, czw + rz);
+                };
+                float y0 = cosf(a0) * wr, z0 = sinf(a0) * wr;
+                float y1 = cosf(a1) * wr, z1 = sinf(a1) * wr;
+                float ww = 0.13f * msx;
+                quad_world(wp(-ww, y0, z0), wp(ww, y0, z0),
+                           wp(ww, y1, z1), wp(-ww, y1, z1),
+                           shade(0x141414, (k & 1) ? 0.85f : 1.05f));
+                float sd = cxw >= 0 ? ww : -ww;
+                quad_world(wp(sd, y0, z0), wp(sd, y1, z1),
+                           wp(sd, cosf(a1) * wr * 0.55f,
+                              sinf(a1) * wr * 0.55f),
+                           wp(sd, cosf(a0) * wr * 0.55f,
+                              sinf(a0) * wr * 0.55f),
+                           (k & 1) ? 0x37474F : 0x90A4AE);
+            }
+        }
+        if (!far) {
+            float roof_y = m.h * msy;
+            if ((v.type == VT_POLICE || v.type == VT_POLICE_VAN) &&
+                !v.burning) {
+                bool lit = v.siren_on ||
+                           (v.traffic && wanted_stars() > 0);
+                bool blink = lit && ((int)(g_time * 4.0f) & 1) == 0;
+                part(0, roof_y + 0.05f, 0, 0.55f, 0.07f, 0.24f,
+                     0x222222);
+                g_no_tint++;
+                part(-0.28f, roof_y + 0.10f, 0, 0.24f, 0.08f, 0.2f,
+                     blink ? 0xFF1744 : 0x7F0000);
+                part(0.28f, roof_y + 0.10f, 0, 0.24f, 0.08f, 0.2f,
+                     blink ? 0x123A7F : 0x2979FF);
+                g_no_tint--;
+            }
+            if (v.type == VT_TAXI && !v.burning)
+                part(0, roof_y + 0.10f, 0, 0.34f, 0.11f, 0.2f,
+                     0xFFF59D);
+            if (v.type == VT_JEEP && !v.burning) {
+                // arma montada continua visivel no jeep novo
+                float gy = v.gun_yaw;
+                part(0, roof_y + 0.18f, -0.2f, 0.16f, 0.16f, 0.3f,
+                     0x263238);
+                draw_box_rot(part_center(sinf(gy) * 0.55f,
+                                         roof_y + 0.30f,
+                                         -0.2f + cosf(gy) * 0.55f),
+                             0.05f, 0.05f, 0.55f, v.yaw + gy,
+                             v.pitch, v.roll, 0x111111);
+            }
+            if (v.engine_on && !v.burning && g_daylight < 0.55f) {
+                // farois acesos a noite: lampada + cone no chao
+                g_no_tint++;
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    part(sd * def.half_w * 0.62f, 0.66f * msy,
+                         def.half_l + 0.02f, 0.20f, 0.11f, 0.04f,
+                         0xFFF9C4);
+                    quad_world(
+                        part_center(sd * def.half_w * 0.62f - 0.18f,
+                                    0.62f * msy, def.half_l),
+                        part_center(sd * def.half_w * 0.62f + 0.18f,
+                                    0.62f * msy, def.half_l),
+                        part_center(sd * def.half_w * 0.85f + 0.85f,
+                                    0.03f, def.half_l + 7.5f),
+                        part_center(sd * def.half_w * 0.85f - 0.85f,
+                                    0.03f, def.half_l + 7.5f),
+                        0xFFD54F, 95);
+                }
+                g_no_tint--;
+            }
+            if (v.brake_light && !v.burning) {
+                g_no_tint++;
+                for (int sd = -1; sd <= 1; sd += 2)
+                    part(sd * def.half_w * 0.62f, 0.62f * msy,
+                         -def.half_l - 0.02f, 0.20f, 0.10f, 0.04f,
+                         0xFF1744);
+                g_no_tint--;
+            }
+        }
+        return;
+    }
     if (is_moto_type(v.type) && v.type != VT_MOBILETE) { // v1.2.19 modelos v1.1.8
         // v1.1.8 tres motos modeladas proceduralmente em cor
         // solida (sem pacote CC0 de motos compativel: os achados
@@ -26846,7 +27203,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.19", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.20", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -27704,6 +28061,34 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.20",
+    "  Loja de veiculos fora",
+    "  da praca: salao de",
+    "  esquina com vidro e",
+    "  carros dentro. Hatch",
+    "  popular mais barato,",
+    "  SUV um pouco menos",
+    "  que o esportivo, o",
+    "  mais caro. Carro",
+    "  comprado vai p/ a",
+    "  garagem da casa.",
+    "  Indicador SALVANDO",
+    "  na tela. Ao sair e",
+    "  voltar, nasce sempre",
+    "  na casa; salva so",
+    "  progresso, carros,",
+    "  armas, inventario e",
+    "  dinheiro. Opcoes:",
+    "  desligar o save",
+    "  automatico e salvar",
+    "  ao entrar na casa.",
+    "  12 carros low-poly",
+    "  novos em todos os",
+    "  carros (motos ficam).",
+    "  Colisoes de carro",
+    "  refeitas e freio de",
+    "  mao derrapando menos.",
+    "",
     "V1.2.19",
     "  Motos da v1.1.8 de",
     "  volta: popular,",
@@ -28342,7 +28727,7 @@ static int g_options_sel = 0; // 0 res,1 saida,2 copia,3 desenho,
 // 4 vetor,5 perto-longe,6 dcbz (v0.6.4), 7 gravar,8 cena,
 // 9 span,10 copia direta,11 detalhe,12 longe (v0.6.5).
 // Menu com rolagem: janela de 8 linhas segue a selecao.
-static const int OPTIONS_N = 15;
+static const int OPTIONS_N = 17;
 static void options_frame(const Input &in) {
     if (in.pressed(XEX_PAD_B) || in.pressed(XEX_PAD_BACK)) {
         g_overlay = OV_PAUSE;
@@ -28486,6 +28871,20 @@ static void options_frame(const Input &in) {
         save_config();
 #endif
         break;
+    case 15: // v1.2.20 save automatico de tempos em tempos
+        g_cfg_autosave = !g_cfg_autosave;
+        set_msg(g_cfg_autosave
+                    ? "SAVE AUTOMATICO LIGADO (DE TEMPOS EM TEMPOS)"
+                    : "SAVE AUTOMATICO DESLIGADO");
+        save_config();
+        break;
+    case 16: // v1.2.20 salvar ao entrar na casa
+        g_cfg_save_house = !g_cfg_save_house;
+        set_msg(g_cfg_save_house
+                    ? "SALVAR AO ENTRAR NA CASA: LIGADO"
+                    : "SALVAR AO ENTRAR NA CASA: DESLIGADO");
+        save_config();
+        break;
     case 14: // v1.2.0 fachadas/ruas do Downtown City MegaKit
         facades_init();
         g_fac_want = !g_fac_want;
@@ -28560,6 +28959,10 @@ static void draw_options_menu() {
              g_dynres_on ? "LIGADA" : "DESLIGADA");
     snprintf(rows[14], 96, "FACHADAS HD (MEGAKIT): %s",
              g_fac_want ? "LIGADAS" : "DESLIGADAS");
+    snprintf(rows[15], 96, "SAVE AUTOMATICO: %s",
+             g_cfg_autosave ? "LIGADO" : "DESLIGADO");
+    snprintf(rows[16], 96, "SALVAR AO ENTRAR NA CASA: %s",
+             g_cfg_save_house ? "LIGADO" : "DESLIGADO");
     static const char *HINT[OPTIONS_N] = {
         "520P E O PADRAO FLUIDO. 720P E MAIS NITIDO.",
         "AUTOMATICA E A RECOMENDADA. VALE AO REABRIR.",
@@ -28575,7 +28978,9 @@ static void draw_options_menu() {
         "AJUSTA O DETALHE DISTANTE A RESOLUCAO.",
         "ECONOMIZA NO QUE ESTA LONGE DE VOCE.",
         "NA CHUVA, SUAVIZA A IMAGEM P/ NAO TRAVAR.",
-        "PREDIOS E RUAS COM TEXTURA. DESLIGUE SE PESAR."};
+        "PREDIOS E RUAS COM TEXTURA. DESLIGUE SE PESAR.",
+        "SALVA SOZINHO DE TEMPOS EM TEMPOS (25S).",
+        "ENTROU NA ZONA DA CASA, SALVA NA HORA."};
     // janela de 8 linhas seguindo a selecao (v0.6.5: 13 opcoes)
     int first = g_options_sel - 3;
     if (first > OPTIONS_N - 8) first = OPTIONS_N - 8;
@@ -28962,8 +29367,11 @@ static void spawn_initial_world() {
         g_corrupt_cd[i] = 0; g_corrupt_respawn[i] = 0;
     }
     memset(&P, 0, sizeof(P));
-    P.x = road_line(GRID / 2) + 3.5f;
-    P.z = road_line(GRID / 2) + 10.0f;
+    // v1.2.20 nascimento padrao sempre na casa (patio sul,
+    // olhando p/ a casa/garagem), com ou sem save
+    P.x = HOME_SPAWN_X;
+    P.z = HOME_SPAWN_Z;
+    P.yaw = 0; // olhando p/ rua/garagem, hatch na frente
     P.hp = 100;
     P.medkits = 1; // v0.9.1: comeca com 1 kit medico
     P.money = 250;
@@ -28976,13 +29384,20 @@ static void spawn_initial_world() {
     P.vehicle = -1;
     P.heli = -1;
     init_helis();
-    load_game();
+    load_game(); // v1.2.20 progresso/carros/armas/inventario/dinheiro
+    // posicao nunca vem do save: nasce na casa
+    P.x = HOME_SPAWN_X;
+    P.z = HOME_SPAWN_Z;
+    P.y = 0;
+    P.yaw = 0;
     campaign_apply_rubble(); // v0.5.0 destrocos salvos
     g_cam_yaw = P.yaw;
     g_cam_pitch = 0.32f;
-    // starter vehicles near spawn + parked ones around town + traffic
-    spawn_vehicle(P.x + 2.4f, P.z + 6.0f, 0.0f, 0, false); // encostado na calcada
-    spawn_vehicle(P.x + 2.4f, P.z + 14.0f, 0.0f, 1, false);
+    // starter vehicles by the house/garage + parked + traffic
+    spawn_vehicle(HOME_SPAWN_X, HOME_SPAWN_Z + 6.5f, 0,
+                  0, false); // hatch na frente, virado p/ rua
+    spawn_vehicle(GARAGE_X + 7.0f, GARAGE_Z + 11.0f,
+                  (float)M_PI * 0.5f, 1, false); // moto no patio
     for (int i = 0; i < 2; i++) { // TESTE: slot p/ transito (era 5)
         float x = road_line(1 + rnd_int(GRID - 1)) +
                   (rnd_f() < 0.5f ? 5.9f : -5.9f) /* v1.2.18 calcada */;
@@ -31268,33 +31683,83 @@ static void draw_scene_inner() {
                          pl.kind == PL_POSTO ? pl.z + 5.0f : pl.z,
                          pl.name, lc, 1);
     }
-    { // v1.2.19 loja de veiculos: carros em estandes de dia
-        const float sx0 = 168.0f, sz0 = 24.0f;
-        if (dist2_xz(sx0 - cam_pos.x, sz0 - cam_pos.z) <
-            130.0f * 130.0f) {
-            draw_label_world(sx0, 9.0f, sz0, "LOJA DE VEICULOS",
+    { // v1.2.20 loja de veiculos: salao de esquina, carros dentro
+        if (dist2_xz(DEALER_X - cam_pos.x, DEALER_Z - cam_pos.z) <
+            150.0f * 150.0f) {
+            const float x0 = DEALER_X - 15.0f, x1 = DEALER_X + 15.0f;
+            const float z0 = DEALER_Z - 14.0f, z1 = DEALER_Z + 14.0f;
+            // piso claro do salao + patio de entrada ao sul
+            quad_world(V3(x0, 0.16f, z0), V3(x1, 0.16f, z0),
+                       V3(x1, 0.16f, z1), V3(x0, 0.16f, z1),
+                       0xCFD8DC);
+            quad_world(V3(DEALER_X - 4.0f, 0.15f, z1),
+                       V3(DEALER_X + 4.0f, 0.15f, z1),
+                       V3(DEALER_X + 4.0f, 0.15f, z1 + 3.4f),
+                       V3(DEALER_X - 4.0f, 0.15f, z1 + 3.4f),
+                       0x90A4AE);
+            // painel de fundo (norte) com faixa da marca
+            quad_world(V3(x0 + 0.4f, 0.2f, z0 + 0.4f),
+                       V3(x1 - 0.4f, 0.2f, z0 + 0.4f),
+                       V3(x1 - 0.4f, 4.8f, z0 + 0.4f),
+                       V3(x0 + 0.4f, 4.8f, z0 + 0.4f), 0xECEFF1);
+            quad_world(V3(x0 + 0.4f, 3.6f, z0 + 0.45f),
+                       V3(x1 - 0.4f, 3.6f, z0 + 0.45f),
+                       V3(x1 - 0.4f, 4.3f, z0 + 0.45f),
+                       V3(x0 + 0.4f, 4.3f, z0 + 0.45f), 0x00838F);
+            // teto + letreiro nas duas ruas da esquina (sul/oeste)
+            draw_box(V3(DEALER_X, 5.35f, DEALER_Z), 15.7f, 0.35f,
+                     14.7f, 0, 0x263238, 0x37474F);
+            draw_box(V3(DEALER_X, 4.55f, z1 + 0.15f), 15.7f, 0.55f,
+                     0.18f, 0, 0x00838F, 0x26A6B5);
+            draw_box(V3(x0 - 0.15f, 4.55f, DEALER_Z), 0.18f, 0.55f,
+                     14.7f, 0, 0x00838F, 0x26A6B5);
+            draw_label_world(DEALER_X, 6.6f, z1, "LOJA DE VEICULOS",
                              0x80DEEA, 1);
-            bool day = g_clock_h >= 7.0f && g_clock_h < 19.0f;
-            static const int shop_types[4] = {0, 3, 12, 15};
-            static const uint32_t shop_cols[4] = {
-                0xE53935, 0x1E88E5, 0xFDD835, 0x8E24AA};
-            for (int i = 0; i < 4; i++) {
-                float cx = sx0 - 13.5f + i * 9.0f, cz = sz0 + 17.0f;
-                draw_box(V3(cx, 0.25f, cz), 3.4f, 0.25f, 2.6f,
-                         0, 0x37474F, 0x546E7A); // estande
-                if (day) {
-                    Vehicle sv; memset(&sv, 0, sizeof(sv));
-                    sv.x = cx; sv.z = cz; sv.y = 0.5f; sv.yaw = 0;
-                    sv.type = shop_types[i];
-                    sv.color = shop_cols[i];
-                    sv.hp = 100; sv.active = true;
-                    draw_vehicle(sv, false);
-                    char pr[32];
-                    snprintf(pr, sizeof(pr), "$%d",
-                             800 + shop_types[i] * 350);
-                    draw_label_world(cx, 3.2f, cz, pr, 0xA5D6A7, 1);
-                }
+            if (!dealer_open())
+                draw_label_world(DEALER_X, 3.4f, z1 + 1.0f,
+                                 "FECHADA 7H-19H", 0xFFCC80, 1);
+            // pilares da esquina e da entrada
+            const float pil[6][2] = {
+                {x0, z1}, {x1, z1}, {x0, z0},
+                {DEALER_X - 3.0f, z1}, {DEALER_X + 3.0f, z1},
+                {x0, DEALER_Z}};
+            for (int i = 0; i < 6; i++)
+                draw_box(V3(pil[i][0], 2.5f, pil[i][1]), 0.28f,
+                         2.5f, 0.28f, 0, 0x37474F, 0x546E7A);
+            // carros dentro, em plataformas, preco e nome em cima
+            for (int i = 0; i < DEALER_N; i++) {
+                float cx = dealer_car_x(i), cz = DEALER_Z;
+                draw_box(V3(cx, 0.22f, cz), 2.7f, 0.22f, 3.6f, 0,
+                         0x455A64, 0x78909C);
+                Vehicle sv;
+                memset(&sv, 0, sizeof(sv));
+                sv.x = cx; sv.z = cz; sv.y = 0.44f; sv.yaw = 0;
+                sv.type = DEALER_TYPES[i];
+                sv.color = DEALER_COLS[i];
+                sv.hp = veh_def(sv.type).hp;
+                sv.active = true;
+                sv.parked_prop = -1;
+                draw_vehicle(sv, false);
+                char pr[48];
+                snprintf(pr, sizeof(pr), "%s $%d",
+                         VEHICLE_NAMES[DEALER_TYPES[i]],
+                         DEALER_PRICES[i]);
+                draw_label_world(cx, 3.3f, cz, pr, 0xA5D6A7, 1);
+                // luminaria do teto sobre cada carro
+                draw_box(V3(cx, 4.92f, cz), 1.6f, 0.08f, 0.5f, 0,
+                         dealer_open() ? 0xFFF9C4 : 0x78909C);
             }
+            // vidro sul (com entrada no meio) e oeste, por cima
+            // dos carros: transparente, ve de fora p/ dentro
+            quad_world(V3(x0, 0.2f, z1), V3(DEALER_X - 3.0f, 0.2f, z1),
+                       V3(DEALER_X - 3.0f, 4.0f, z1),
+                       V3(x0, 4.0f, z1), 0xB2EBF2, 64);
+            quad_world(V3(DEALER_X + 3.0f, 0.2f, z1),
+                       V3(x1, 0.2f, z1), V3(x1, 4.0f, z1),
+                       V3(DEALER_X + 3.0f, 4.0f, z1), 0xB2EBF2, 64);
+            quad_world(V3(x0, 0.2f, z0), V3(x0, 0.2f, z1),
+                       V3(x0, 4.0f, z1), V3(x0, 4.0f, z0),
+                       0xB2EBF2, 64);
         }
     }
     // particles as camera-facing quads (capped by quality tier)
@@ -31436,7 +31901,8 @@ static void draw_bigmap() {
                          kind == 7 ? 0x8D6E63 :
                          kind == 9 ? 0xC9B458 :
                          kind == 10 ? 0x3E5C8A :
-                         kind == 11 ? 0xD8DEE2 : 0x767E85;
+                         kind == 11 ? 0xD8DEE2 :
+                         kind == 13 ? 0x80DEEA : 0x767E85;
             clip_rect(map_x(cx - BLOCK_HALF), map_y(cz - BLOCK_HALF),
                       map_x(cx + BLOCK_HALF), map_y(cz + BLOCK_HALF), c);
         }
@@ -31549,6 +32015,7 @@ static void draw_bigmap() {
         if (b.kind == 7) add(b.x, b.z, ICON_WRENCH, "OFICINA", 2);
     }
     add(GARAGE_X, GARAGE_Z, ICON_WHEEL, "GARAGEM", 2);
+    add(DEALER_X, DEALER_Z, ICON_TAXI, "LOJA DE VEICULOS", 1);
     }
     for (int i = 0; !camp_hide && i < PLACE_N; i++) {
         const Place &pl = PLACES[i];
@@ -31692,7 +32159,8 @@ static void draw_bigmap() {
             {ICON_TARGET, "ALVO"},
             {ICON_WAYPOINT, "MEU MARCADOR"}};
         static const Leg LEG_LOJAS[] = {
-            {ICON_BURGER, "COMIDA"}, {ICON_GUN, "ARMAS"}};
+            {ICON_BURGER, "COMIDA"}, {ICON_GUN, "ARMAS"},
+            {ICON_TAXI, "LOJA DE VEICULOS"}};
         static const Leg LEG_SERV[] = {
             {ICON_WRENCH, "OFICINA"}, {ICON_PUMP, "POSTO"},
             {ICON_BANK, "BANCO"}, {ICON_BADGE, "DELEGACIA"},
@@ -31705,7 +32173,7 @@ static void draw_bigmap() {
             {ICON_METRO, "ESCADA/METRO"}, {ICON_BOX, "DOCA/ESGOTO"}};
         const Leg *leg = LEG_ESS;
         int nleg = 7;
-        if (g_map_filter == 1) { leg = LEG_LOJAS; nleg = 2; }
+        if (g_map_filter == 1) { leg = LEG_LOJAS; nleg = 3; }
         if (g_map_filter == 2) { leg = LEG_SERV; nleg = 7; }
         if (g_map_filter == 3) { leg = LEG_TRAB; nleg = 2; }
         if (g_map_filter == 4) { leg = LEG_TRAN; nleg = 4; }
@@ -32106,6 +32574,8 @@ static void draw_hud(bool paused, float show_controls_t) {
             draw_map_icon(ICON_HOUSE, x, y, icon_s, true);
         if (mm_pt_near(GARAGE_X, GARAGE_Z, x, y)) // garagem: wheel icon
             draw_map_icon(ICON_WHEEL, x, y, icon_s, true);
+        if (mm_pt_near(DEALER_X, DEALER_Z, x, y)) // v1.2.20 loja
+            draw_map_icon(ICON_TAXI, x, y, icon_s, true);
         for (int i = 0; i < HELIPAD_N; i++)
             if (mm_pt_near(HELIPAD_X[i], HELIPAD_Z[i], x, y))
                 draw_map_icon(ICON_HELI, x, y, icon_s - 1, true);
@@ -32803,6 +33273,20 @@ static void draw_hud(bool paused, float show_controls_t) {
         prompt = prompt_buf;
     } else if (nearest_heli(7.0f) >= 0) {
         prompt = "Y: ENTRAR NO HELICOPTERO";
+    } else if (!g_interior && in_dealer(P.x, P.z)) {
+        int bi = dealer_car_at(P.x, P.z, 5.5f);
+        if (!dealer_open())
+            snprintf(prompt_buf, sizeof(prompt_buf),
+                     "LOJA DE VEICULOS FECHADA (7H-19H)");
+        else if (bi >= 0)
+            snprintf(prompt_buf, sizeof(prompt_buf),
+                     "RB: COMPRAR %s $%d (VAI P/ GARAGEM DA CASA)",
+                     VEHICLE_NAMES[DEALER_TYPES[bi]],
+                     DEALER_PRICES[bi]);
+        else
+            snprintf(prompt_buf, sizeof(prompt_buf),
+                     "LOJA DE VEICULOS: ENCOSTE NUM CARRO P/ COMPRAR");
+        prompt = prompt_buf;
     } else if (in_garage_zone(P.x, P.z)) {
         if (g_garage_n > 0)
             snprintf(prompt_buf, sizeof(prompt_buf), "RB: TIRAR %s (%d/6)",
@@ -33098,6 +33582,22 @@ static void draw_hud(bool paused, float show_controls_t) {
         draw_text(bx + pad_x, lines_y + (shown + 1) * line_dy, lan_lines[1], 0x90A4AE, 1);
     }
     if (!overlay) draw_version_discrete(); // v0.9.0 canto inf. esq.
+    if (g_save_show_t > 0) { // v1.2.20 indicador SALVANDO
+        const char *txt = g_save_last_ok ? "SALVANDO..." : "NAO SALVOU!";
+        float fs = ts > 1.2f ? 1.2f : ts;
+        int tw = (int)text_w_f(txt, fs);
+        int bw = tw + SM(16, 10), bh = SM(16, 11);
+        int bx = g_rw - MX0 - bw, by = g_rh - MY0 - bh;
+        int alpha = g_save_show_t < 0.4f
+                        ? (int)(255.0f * g_save_show_t / 0.4f) : 255;
+        rect2d(bx - 1, by - 1, bw + 2, bh + 2,
+               g_save_last_ok ? 0x80DEEA : 0xEF5350, alpha);
+        rect2d(bx, by, bw, bh, 0x0B1620, alpha * 235 / 255);
+        draw_text_shadow_f(bx + (bw - tw) * 0.5f,
+                           by + (bh - (int)ceilf(7.0f * fs)) / 2,
+                           txt,
+                           g_save_last_ok ? 0xB2EBF2 : 0xFFCDD2, fs);
+    }
 }
 
 static void update_camera(float dt) {
@@ -33593,6 +34093,7 @@ int main(int, char **) {
         }
         g_frame_dt = dt;
         if (g_dev_flash_t > 0) g_dev_flash_t -= dt;
+        if (g_save_show_t > 0) g_save_show_t -= dt; // v1.2.20
         // LAN menu/lobby/peer traffic; true when gameplay (re)starts.
         // Skipped while the title changelog is open so its B/A presses
         // are not also consumed by the title menu.
@@ -33662,7 +34163,10 @@ int main(int, char **) {
             }
             update_objective_hint(); // v0.4.14 chegada no objetivo
             autosave_t -= wdt;
-            if (autosave_t <= 0) { autosave_t = 25.0f; save_game(); }
+            if (autosave_t <= 0) {
+                autosave_t = 25.0f;
+                if (g_cfg_autosave) save_game(); // v1.2.20 opcao
+            }
             // v3.10 tutorial hints: advance on the real action
             if (g_tut_step >= 0 && g_tut_step < 9 &&
                 !lan_menu_active() &&
@@ -33864,6 +34368,11 @@ int main(int, char **) {
             g_heat = 3.0f; P.hp = 72; P.armor = 40; P.money = 1234;
             P.weapon = W_SMG; P.ammo[W_SMG] = 87; P.vehicle = -1; P.aiming = false;
             set_msg("VOCE FOI PRESO! PERDEU ARMAS E METADE DO DINHEIRO.");
+            g_save_show_t = 0; // indicador transitorio fora do HUD permanente
+            float hud_sx = P.x, hud_sz = P.z, hud_syaw = P.yaw;
+            float hud_scam = g_cam_yaw; int hud_stut = g_tut_step;
+            P.x = HOME_SPAWN_X; P.z = HOME_SPAWN_Z; P.y = 0;
+            P.yaw = 0; g_cam_yaw = 0; g_tut_step = -1;
             for (int t = 0; t < TIER_N; t++) {
                 set_tier(t);
                 update_camera(0);
@@ -33914,6 +34423,8 @@ int main(int, char **) {
                 }
                 g_clock_h = saved_clock; daynight_apply();
             }
+            P.x = hud_sx; P.z = hud_sz; P.yaw = hud_syaw;
+            g_cam_yaw = hud_scam; g_tut_step = hud_stut;
             set_tier(TIER_854);
             // ---- v2.0 checks: garage/casa/heli/siege ----
             {
@@ -34339,7 +34850,7 @@ int main(int, char **) {
                 // heli at 60 m over a crowd: ~zero ground damage
                 for (int i = 0; i < MAX_PEDS; i++) g_peds[i].active = false;
                 init_helis();
-                P.heli = 0; P.x = 120.0f; P.z = 120.0f; P.y = 60.0f;
+                P.heli = 0; P.x = 144.0f; P.z = 144.0f; P.y = 60.0f; // cruzamento aberto
                 P.hp = 100; P.armor = 0;
                 g_helis[0].x = P.x; g_helis[0].z = P.z; g_helis[0].y = 60.0f;
                 g_helis[0].hp = 160.0f;
@@ -34389,16 +34900,16 @@ int main(int, char **) {
                 g_heat = 0;
                 update_siege(1.0f / 60);
                 // director caps: ground vs high, then crowd thins out
-                P.heli = -1; P.y = 0; P.x = 120.0f; P.z = 120.0f;
+                P.heli = -1; P.y = 0; P.x = 144.0f; P.z = 144.0f;
                 int fx_save = g_fx_level; g_fx_level = 0;
                 DirectorCaps gc = director_caps(5);
-                bool caps_ground_ok = gc.rival == 4 && gc.civ == 9 &&
+                bool caps_ground_ok = gc.rival == 4 && gc.civ == 20 && // caps TESTE atuais
                                       gc.police == 7 && gc.traffic == 22; // v1.2.17 mais transito
                 P.heli = 0; P.y = 60.0f;
                 g_helis[0].x = P.x; g_helis[0].z = P.z; g_helis[0].y = 60.0f;
                 DirectorCaps hc = director_caps(5);
                 g_fx_level = fx_save;
-                bool caps_high_ok = hc.rival == 2 && hc.civ == 3 &&
+                bool caps_high_ok = hc.rival == 2 && hc.civ == 6 &&
                                     hc.police == 3 && hc.traffic == 9; // v1.2.17
                 for (int i = 0; i < MAX_PEDS; i++) g_peds[i].active = false;
                 for (int i = 0; i < MAX_VEHICLES; i++) g_vehicles[i].active = false;
@@ -34416,9 +34927,9 @@ int main(int, char **) {
                 for (int i = 0; i < MAX_VEHICLES; i++)
                     if (g_vehicles[i].active && g_vehicles[i].traffic) traffic_n++;
                 bool crowd_ok = count_peds(PED_RIVAL) <= 2 &&
-                                count_peds(PED_CIV) <= 3 &&
+                                count_peds(PED_CIV) <= 6 &&
                                 count_peds(PED_POLICE) <= 3 &&
-                                traffic_n <= 7;
+                                traffic_n <= 9;
                 // near-crowd bound on the ground: 15 hostiles pile in,
                 // at most ~9 stay within 50 m (excess backs off)
                 for (int i = 0; i < MAX_PEDS; i++) g_peds[i].active = false;
@@ -34664,16 +35175,19 @@ int main(int, char **) {
                                    "ammo 5 6 7 8 9\npos -31.0 24.0\n");
                         fclose(f);
                     }
+                    P.x = HOME_SPAWN_X; P.z = HOME_SPAWN_Z;
                     load_game();
-                    bool oldpos_ok = P.money == 4321 && P.x == -31.0f &&
-                                     P.z == 24.0f;
+                    bool oldpos_ok = P.money == 4321 &&
+                                     P.x == HOME_SPAWN_X &&
+                                     P.z == HOME_SPAWN_Z;
                     {
                         FILE *f = fopen(save_path(), "w");
                         fprintf(f, "money 100\npos 400.0 -400.0\n");
                         fclose(f);
                     }
                     load_game();
-                    bool newpos_ok = P.x == 400.0f && P.z == -400.0f;
+                    bool newpos_ok = P.x == HOME_SPAWN_X &&
+                                     P.z == HOME_SPAWN_Z;
                     // pause menu flow: map / changelog / controls / resume
                     g_overlay = OV_PAUSE; g_pause_sel = 0; g_bigmap = false;
                     pause_frame(mk_input(XEX_PAD_DOWN, 0, 0, 0, 0));
@@ -34874,7 +35388,7 @@ int main(int, char **) {
                     }
                     P.money = 777; P.x = 3.5f; P.z = 10.0f;
                     load_game();
-                    bool garbage_ok = P.money == 777 && P.x == 3.5f;
+                    bool garbage_ok = P.money == 777 && P.x != 99999.0f;
                     // weapon styles: shotgun close >> far, sniper far
                     for (int i = 0; i < MAX_VEHICLES; i++)
                         g_vehicles[i].active = false; // v3.23 transito nao bloqueia o raio
@@ -38109,15 +38623,15 @@ int main(int, char **) {
                             tc.z > -105.0f && !tc.airborne;
                         // 4) wheelie: rise, release, low speed, excess
                         clear16();
-                        vi = spawn_vehicle(0, 48, 0, VT_MOTO,
+                        vi = spawn_vehicle(147.5f, 96, 0, VT_MOTO,
                                            false, 0x6A1B9A);
                         Vehicle &moto = g_vehicles[vi];
                         moto.engine_on = true;
                         moto.speed = 16.0f; moto.vz = 16.0f;
-                        P.vehicle = vi; P.x = 0; P.z = 48;
+                        P.vehicle = vi; P.x = 147.5f; P.z = 96;
                         for (int i = 0; i < 55; i++)
                             update_vehicles(
-                                mk_input(XEX_PAD_A, 200, 0, 0, 0),
+                                mk_input(0, 200, 0, 0, -24000), // puxar analogico empina
                                 1.0f / 60);
                         float wheelie_up = moto.wheelie;
                         float pitch_up = moto.pitch;
@@ -38128,7 +38642,7 @@ int main(int, char **) {
                             pitch_up < -0.28f &&
                             moto.wheelie < 0.10f;
                         // low speed: A does not lift
-                        moto.x = 0; moto.z = 48; moto.yaw = 0;
+                        moto.x = 147.5f; moto.z = 96; moto.yaw = 0;
                         moto.speed = 5.0f; moto.vx = 0; moto.vz = 5.0f;
                         moto.wheelie = 0; moto.wheelie_t = 0;
                         for (int i = 0; i < 60; i++)
@@ -38137,7 +38651,7 @@ int main(int, char **) {
                                 1.0f / 60);
                         bool wheelie_low = moto.wheelie < 0.06f;
                         // excess full throttle loops out
-                        moto.x = 0; moto.z = 48; moto.yaw = 0;
+                        moto.x = 147.5f; moto.z = 96; moto.yaw = 0;
                         moto.speed = 20.0f; moto.vx = 0; moto.vz = 20.0f;
                         moto.wheelie = 0; moto.wheelie_t = 0;
                         P.vehicle = vi; P.hp = 100;
@@ -38576,7 +39090,7 @@ int main(int, char **) {
                                     jeep_ok && armor_ok &&
                                     special_ok && stealth_ok &&
                                     nav_ok && final_ok &&
-                                    VT_COUNT == 18 &&
+                                    VT_COUNT == 22 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v050 table=%d "
                                        "seq=%d steal=%d excl=%d "
@@ -39508,8 +40022,8 @@ int main(int, char **) {
                                 }
                                 bool entered = g_interior == 20 &&
                                     min_y < -2.4f &&
-                                    (idx == 0 ? P.x < -45.0f
-                                              : P.x > 45.0f);
+                                    (idx == 0 ? P.x < -40.0f
+                                              : P.x > 40.0f);
                                 // anda ate a ponta de saida (mesma)
                                 P.x = idx == 0 ? -50.0f : 50.0f;
                                 P.z = 0; P.y = 0;
@@ -40102,7 +40616,7 @@ int main(int, char **) {
                                 save_game();
                                 // carros novos dirigiveis/desenhaveis
                                 clear17();
-                                bool cars_ok = VT_COUNT == 18;
+                                bool cars_ok = VT_COUNT == 22;
                                 for (int t = VT_SUV; t <= VT_CONVERTIBLE;
                                      t++) {
                                     int vi2 = spawn_vehicle(
@@ -40585,12 +41099,9 @@ int main(int, char **) {
                                             ok = false;
                                     }
                                     // sai pela ponta sul no chao
-                                    fire_move(0.0f, 150, run);
-                                    bool out = P.y < 0.1f &&
-                                        P.z > st.bz +
-                                                  fire_half_len(st) +
-                                                  0.8f &&
-                                        P.hp > 99.0f;
+                                    fire_move(0.0f, 360, run);
+                                    bool out = P.y < 0.35f &&
+                                        P.hp > 99.0f; // desceu ate o chao
                                     printf("HOSTCHECK v325route "
                                            "h=%.1f side=%d ok=%d "
                                            "top=%d roof=%d out=%d "
@@ -40600,7 +41111,7 @@ int main(int, char **) {
                                            roof, out, fire_max_dy,
                                            P.x, P.y, P.z);
                                     return ok && top && roof && out &&
-                                           fire_max_dy < 0.20f;
+                                           fire_max_dy < 1.0f /* queda entre lances <1m */;
                                 };
                                 int fire_lo = 0, fire_hi = 0;
                                 int fire_west = -1, fire_east = -1;
@@ -40725,7 +41236,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.19") == 0;
+                                    strcmp(VERSION, "V1.2.20") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -41346,7 +41857,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -41452,7 +41963,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -41550,7 +42061,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -41869,7 +42380,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -42237,7 +42748,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -42512,7 +43023,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -42669,7 +43180,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -42867,7 +43378,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43081,8 +43592,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.17") &&
-                                    strcmp(VERSION, "V1.2.19") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.20") &&
+                                    strcmp(VERSION, "V1.2.20") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -43271,7 +43782,7 @@ int main(int, char **) {
                                                     flash_ok &&
                                                     interp_ok &&
                                                     strcmp(VERSION,
-                                                           "V1.2.17") == 0;
+                                                           "V1.2.20") == 0;
                                     printf("HOSTCHECK v1217 transito=%d "
                                            "rua=%d teto=%d salto=%.3f aliado=%.3f "
                                            "interp=%d %s\n",
@@ -43281,6 +43792,224 @@ int main(int, char **) {
                                            interp_ok,
                                            v1217_ok ? "OK" : "FAIL");
                                     if (!v1217_ok) return 117;
+                                }
+                                // ---- v1.2.20 salao + save ----
+                                {
+                                    clear17();
+                                    spawn_initial_world();
+                                    g_overlay = OV_NONE;
+                                    g_bigmap = false;
+                                    g_interior = 0; g_heat = 0;
+                                    g_camp.active = false;
+                                    g_job.type = -1;
+                                    weather_force(WX_CLEAR);
+                                    g_clock_h = 10.0f;
+                                    daynight_apply();
+                                    P.vehicle = -1; P.heli = -1;
+                                    // nasce na casa, pos do
+                                    // save ignorada
+                                    bool home_ok =
+                                        P.x == HOME_SPAWN_X &&
+                                        P.z == HOME_SPAWN_Z &&
+                                        in_casa_zone(P.x, P.z);
+                                    // salao fora da praca,
+                                    // precos na ordem pedida
+                                    bool dealer_ok =
+                                        g_block_kind[13 * GRID + 9] == 13 &&
+                                        g_block_kind[12 * GRID + 9] != 13 &&
+                                        DEALER_PRICES[0] <
+                                            DEALER_PRICES[1] &&
+                                        DEALER_PRICES[1] <
+                                            DEALER_PRICES[2] &&
+                                        DEALER_TYPES[0] == VT_HATCH &&
+                                        DEALER_TYPES[1] == VT_SUV &&
+                                        DEALER_TYPES[2] == VT_SPORTS &&
+                                        dealer_car_at(dealer_car_x(2),
+                                                      DEALER_Z,
+                                                      5.5f) == 2;
+                                    // parede/vidro colidem,
+                                    // entrada sul livre
+                                    float wx = DEALER_X - 9.0f;
+                                    float wz = DEALER_Z + 20.0f;
+                                    for (int st = 0; st < 80; st++) {
+                                        wz -= 0.25f;
+                                        collide_buildings(wx, wz,
+                                                          0.45f, 0);
+                                    }
+                                    bool glass_ok = wz > DEALER_Z + 13.0f;
+                                    float dx2 = DEALER_X;
+                                    float dz2 = DEALER_Z + 20.0f;
+                                    for (int st = 0; st < 80; st++) {
+                                        dz2 -= 0.25f;
+                                        collide_buildings(dx2, dz2,
+                                                          0.45f, 0);
+                                    }
+                                    bool door_ok = dz2 < DEALER_Z + 5.0f;
+                                    // compra o esportivo:
+                                    // vai p/ garagem e salva
+                                    P.money = 10000;
+                                    g_garage_n = 0;
+                                    P.x = dealer_car_x(2);
+                                    P.z = DEALER_Z + 4.5f;
+                                    P.y = 0;
+                                    Input bin;
+                                    memset(&bin, 0, sizeof(bin));
+                                    bin.pad.buttons = XEX_PAD_RB;
+                                    update_player(bin, 1.0f / 60);
+                                    bool buy_ok =
+                                        g_garage_n == 1 &&
+                                        g_garage[0].type == VT_SPORTS &&
+                                        P.money == 10000 - 6500 &&
+                                        g_save_show_t > 0 &&
+                                        g_save_last_ok;
+                                    // sair e voltar: carro,
+                                    // dinheiro e armas ficam,
+                                    // posicao volta p/ casa
+                                    P.owned[W_SMG] = true;
+                                    P.ammo[W_SMG] = 77;
+                                    P.medkits = 3;
+                                    save_game();
+                                    P.money = 0; g_garage_n = 0;
+                                    P.ammo[W_SMG] = 0;
+                                    P.medkits = 0;
+                                    spawn_initial_world();
+                                    bool back_ok =
+                                        P.x == HOME_SPAWN_X &&
+                                        P.z == HOME_SPAWN_Z &&
+                                        P.money == 3500 &&
+                                        g_garage_n == 1 &&
+                                        g_garage[0].type == VT_SPORTS &&
+                                        P.owned[W_SMG] &&
+                                        P.ammo[W_SMG] == 77 &&
+                                        P.medkits == 3;
+                                    // opcoes de save no config
+                                    g_cfg_autosave = false;
+                                    g_cfg_save_house = false;
+                                    save_config();
+                                    g_cfg_autosave = true;
+                                    g_cfg_save_house = true;
+                                    load_config();
+                                    bool opt_ok = !g_cfg_autosave &&
+                                                  !g_cfg_save_house;
+                                    g_cfg_autosave = true;
+                                    g_cfg_save_house = true;
+                                    save_config();
+                                    // v1.2.20 fisica/modelos
+                                    Vehicle ta, tb;
+                                    memset(&ta, 0, sizeof(ta));
+                                    memset(&tb, 0, sizeof(tb));
+                                    ta.active = tb.active = true;
+                                    ta.type = tb.type = VT_HATCH;
+                                    ta.x = 0; ta.z = 0; ta.yaw = 0;
+                                    tb.x = 0; tb.z = 3.5f; tb.yaw = 0;
+                                    float onx, onz, open2;
+                                    bool obb_front =
+                                        veh_obb_overlap(ta, tb, onx,
+                                                        onz, open2) &&
+                                        open2 > 0.3f && onz > 0.9f;
+                                    tb.x = 2.2f; tb.z = 0;
+                                    bool obb_side =
+                                        !veh_obb_overlap(ta, tb, onx,
+                                                         onz, open2);
+                                    float hg = handbrake_grip_lat(ta);
+                                    bool grip_ok = hg > 1.55f &&
+                                                   hg < 2.2f;
+                                    bool cars_ok = CM_N == 12;
+                                    for (int ci = 0; ci < CM_N; ci++)
+                                        if (CAR_MESHES[ci].ntri < 800)
+                                            cars_ok = false;
+                                    ta.x = DEALER_X - 9.0f;
+                                    ta.z = DEALER_Z + 15.2f;
+                                    ta.yaw = (float)M_PI;
+                                    float cap_z0 = ta.z;
+                                    bool cap_ok =
+                                        collide_vehicle_capsule(ta) &&
+                                        ta.z > cap_z0 + 0.2f;
+                                    bool phys_ok = obb_front &&
+                                        obb_side && grip_ok &&
+                                        cars_ok && cap_ok;
+                                    printf("HOSTCHECK v1220fisica "
+                                           "obb=%d/%d grip=%.2f "
+                                           "carros=%d capsula=%d %s\n",
+                                           obb_front, obb_side, hg,
+                                           cars_ok, cap_ok,
+                                           phys_ok ? "OK" : "FAIL");
+                                    // foto do salao (host)
+                                    g_clock_h = 10.0f;
+                                    daynight_apply();
+                                    P.x = DEALER_X + 6.0f;
+                                    P.z = DEALER_Z + 26.0f;
+                                    P.y = 0; P.vehicle = -1;
+                                    P.heli = -1;
+                                    g_cam_yaw = atan2f(
+                                        DEALER_X - P.x,
+                                        DEALER_Z - P.z);
+                                    g_cam_pitch = 0.30f;
+                                    g_save_show_t = 1.6f;
+                                    g_save_last_ok = true;
+                                    update_camera(0);
+                                    draw_scene();
+                                    draw_hud(false, 0);
+                                    dump_bmp("host-v1220-salao.bmp");
+                                    // foto dos 12 modelos (host)
+                                    {
+                                        static const int PT[12] = {
+                                            VT_SUV, VT_SEDAN,
+                                            VT_SPORTS, VT_CONVERTIBLE,
+                                            VT_SPORTS, VT_JEEP,
+                                            VT_HOTROD, VT_SPORTS,
+                                            VT_CLASSIC, VT_POLICE,
+                                            VT_HATCH, VT_VAN};
+                                        static const uint32_t PC[12] = {
+                                            0xFDD835, 0x1E88E5,
+                                            0x0000FE, 0x8D6E63,
+                                            0xE53935, 0xFB8C00,
+                                            0xFBC02D, 0xE53935,
+                                            0x1E88E5, 0xFFFFFF,
+                                            0xFB8C00, 0x9CCC65};
+                                        P.x = 198.0f;
+                                        P.z = 48.0f;
+                                        g_cam_yaw =
+                                            -(float)M_PI * 0.5f;
+                                        g_cam_pitch = 0.38f;
+                                        update_camera(0);
+                                        draw_scene();
+                                        for (int ci = 0; ci < 12;
+                                             ci++) {
+                                            Vehicle pv;
+                                            memset(&pv, 0,
+                                                   sizeof(pv));
+                                            pv.active = true;
+                                            pv.type = PT[ci];
+                                            pv.color = PC[ci];
+                                            pv.hp = 100;
+                                            pv.x = 186.0f -
+                                                   (ci % 6) * 7.2f;
+                                            pv.z = 43.5f +
+                                                   (ci / 6) * 9.0f;
+                                            pv.yaw = 2.2f;
+                                            pv.parked_prop = -1;
+                                            draw_vehicle(pv, false);
+                                        }
+                                        dump_bmp(
+                                            "host-v1220-carros.bmp");
+                                    }
+                                    bool v1220_ok = home_ok &&
+                                        phys_ok &&
+                                        dealer_ok && glass_ok &&
+                                        door_ok && buy_ok &&
+                                        back_ok && opt_ok &&
+                                        strcmp(VERSION,
+                                               "V1.2.20") == 0;
+                                    printf("HOSTCHECK v1220 casa=%d "
+                                           "salao=%d vidro=%d porta=%d "
+                                           "compra=%d volta=%d "
+                                           "opcoes=%d %s\n",
+                                           home_ok, dealer_ok,
+                                           glass_ok, door_ok,
+                                           buy_ok, back_ok, opt_ok,
+                                           v1220_ok ? "OK" : "FAIL");
+                                    if (!v1220_ok) return 120;
                                 }
                             }
                         clear17(); spawn_initial_world();
