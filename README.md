@@ -9,302 +9,7 @@ Xbox 360 com RGH, gerando um `default.xex` com o [xexkit](xexkit/) (sem o XDK
 da Microsoft). É um título homebrew: **só roda em console desbloqueado
 (RGH/JTAG) ou em emulador**, não em Xbox 360 original.
 
-> **Estado:** **v1.2.14** (31/12/2026) — jogo todo em HD
-> (Xbox 1280x720 e APK 1920x1080 ja no padrao, com
-> migracao unica do config; baixar nas OPCOES continua
-> possivel e fica salvo), objetos/texturas renderizando
-> mais longe do jogador (prop/arvore/poste/spawn/fog,
-> sem pop-in perto) e personagem refeito bem definido
-> (anel de 12 lados de perto, tronco com cintura/
-> barriga/peitoral, ombro, panturrilha, cabeca com
-> queixo/mandibula/macas/tempora, cabelo com volume e
-> mechas, roupa com dobra/costura; NPCs no mesmo
-> padrao). Textura em HD ate ~88 m (720p) / ~104 m
-> (1080p) com a distancia padrao; nivel de efeitos alto
-> ainda corta detalhe p/ segurar o FPS, e a resolucao
-> nao cai sozinha (CHUVA FLUIDA virou opcao desligada).
-> Pacote `free-city-v1.2.14-xbox.zip` +
-> `FreeCity-1.2.14.apk` (versionCode 1214). Rollback:
-> v1.2.13. Auto-update ainda NAO provado de ponta a
-> ponta (baixar, instalar, reabrir).
->
-> Antes, **v1.2.13** (31/12/2026) — salto visual
-> pedido pelo Arthur (sem cara de bloco de cor solida):
-> 12 texturas procedurais geradas no jogo (asfalto com
-> remendo/rachadura, calcada de lajes, grama, tijolo
-> aparente em 3 tons, reboco, concreto, telha, terra,
-> areia e pedra de praca), fachada por distrito, telhado
-> de telha, personagem/NPC com rosto (sobrancelha, boca,
-> cabelo variado), maos, tenis com cadarco e carro com
-> reflexo no vidro, raio de roda girando e farol
-> segmentado. Textura so de perto (38 m no 520p/APK,
-> 54 m no resto); longe volta a cor media da textura,
-> sem pipocar. Pacote `free-city-v1.2.13-xbox.zip` +
-> `FreeCity-1.2.13.apk` (versionCode 1213). Rollback:
-> v1.2.12. Auto-update ainda NAO provado de ponta a
-> ponta (baixar, instalar, reabrir).
->
-> Antes, **v1.2.12** (31/12/2026) — transporte
-> aquatico novo (jetski agil, lancha rapida, barco de pesca
-> resistente nos piers/docas), barcos rivais com arma
-> montada patrulhando as 3 ilhas (atiram em quem chega
-> perto; afundar rende $500) e tomada de territorio bem
-> mais dificil: ponto bem no centro de cada area e ondas
-> de inimigos preparados (SMG/escopeta) defendendo, ate
-> chegando perto ja chama a onda. Pacote
-> `free-city-v1.2.12-xbox.zip` + `FreeCity-1.2.12.apk`
-> (versionCode 1212). Rollback: v1.2.11. Auto-update ainda
-> NAO provado de ponta a ponta (baixar, instalar, reabrir).
->
-> Antes, **v1.2.11** (30/12/2026) — esgoto novo, no
-> estilo da foto de referencia do Arthur: tunel arqueado de
-> pedra escura, canal de agua suja no meio (correndo, com
-> filetes), passarelas dos dois lados mais altas, cano grande
-> correndo na parede direita (com suportes e flanges), cano
-> menor na esquerda e bicas saindo da abobada derramando agua
-> suja de cima no canal, com cortina, filetes animados,
-> respingo e espuma. Sem a faixa azul do tubo antigo.
-> Jogador/NPCs/vendor/loot pisam na passarela; da p/ descer
-> no canal e pular de volta. Pacote
-> `free-city-v1.2.11-xbox.zip` + `FreeCity-1.2.11.apk`
-> (versionCode 1211). Rollback: v1.2.10. Auto-update ainda
-> NAO provado de ponta a ponta (baixar, instalar, reabrir).
->
-> Antes, **v1.2.10** (30/12/2026) — metro de verdade:
-> trem de 4 vagoes passando nos trilhos a cada ~42 s, ao
-> lado da plataforma; plataforma alta (pedestres) e trilhos
-> mais baixos; escada das pontas virada, subindo da
-> plataforma ate a saida (antes subia ao contrario, foto do
-> Arthur no metro). Ficar nos trilhos na passagem machuca e
-> joga o jogador p/ a plataforma. Pulo liberado no metro p/
-> voltar do leito. Pacote `free-city-v1.2.10-xbox.zip` +
-> `FreeCity-1.2.10.apk` (versionCode 1210). Rollback:
-> v1.2.9. Auto-update ainda NAO provado de ponta a ponta
-> (baixar, instalar, reabrir).
->
-> Antes, **v1.2.9** (30/12/2026) — janelas de baixo:
-> as de cima firmaram na v1.2.8, mas as do terreo ainda
-> piscavam (Arthur, video v1.2.8): a cruzeta de 4 cm caia
-> exata no plano da frente da vitrine da loja (0,20 m da
-> parede), que cobre o vidro da janela do terreo (0,16 m).
-> Agora a face com vitrine nao desenha a janela do terreo
-> por tras dela. Hostcheck v129 + v128 + v127 (faixa) OK.
-> Pacote `free-city-v1.2.9-xbox.zip` + `FreeCity-1.2.9.apk`
-> (versionCode 1209). Rollback: v1.2.8. Auto-update ainda
-> NAO provado de ponta a ponta (baixar, instalar, reabrir).
->
-> Antes, **v1.2.8** (30/12/2026) — janelas firmes:
-> a cruzeta/peitoril das janelas era desenhada no mesmo
-> plano do vidro (z-fighting): sumia e voltava entre
-> quadros com a camera andando (video do Arthur no APK,
-> Porto Sul, v1.2.7). Agora fica 4 cm p/ fora do vidro.
-> No touch, o botao ARMAS foi p/ esquerda (segurar com
-> um dedo e girar o analogico direito com o outro).
-> Hostcheck v128 + v127 (faixa) OK. Pacote
-> `free-city-v1.2.8-xbox.zip` + `FreeCity-1.2.8.apk`
-> (versionCode 1208). Rollback: v1.2.7. Auto-update ainda
-> NAO provado de ponta a ponta (baixar, instalar, reabrir).
->
-> Antes, **v1.2.7** (30/12/2026) — faixa no chao 2:
-> a faixa escura larga na rua (foto v1.2.6, Porto Sul
-> 08:57; Arthur: em todo o jogo, qualquer horario, ha
-> algumas versoes) nao era geometria nem sombra: era o
-> sharpen da copia p/ a tela (preconvert_source, fx=0).
-> O 1o pixel de cada corrida plana e borda (sharpen
-> contra o vizinho: calcada clara escurecia o asfalto
-> p/ (39,45,51), personagem/sombra clareava p/
-> (57,63,69)) e o atalho de corrida plana copiava esse
-> pixel p/ a corrida inteira = faixa horizontal.
-> Reproduzido no host no mesmo lugar/horario e em
-> Centro 12:00, Leste 18:30, Norte 22:00 e chuva;
-> corrigido: interior plano e contraste puro (cache da
-> ultima cor plana), sharpen so nos pixels de borda.
-> Hostcheck v127 cobre a regressao (oeste==leste).
-> Pacote `free-city-v1.2.7-xbox.zip` + `FreeCity-1.2.7.apk`
-> (versionCode 1207). Rollback: v1.2.6. Auto-update ainda
-> NAO provado de ponta a ponta (baixar, instalar, reabrir).
->
-> Antes, **v1.2.6** (30/12/2026) — versao unica:
-> o numero no canto estava fixo em v1.1.9 desde aquela
-> versao e confundia com a tela de atualizacao (foto do
-> Arthur: canto v1.1.9, atualizador dizendo v1.2.5, que
-> era a instalada de verdade). Agora canto, VERSION e
-> UPD_CURRENT saem da mesma fonte, e a comparacao
-> instalada x release e testada no host
-> (1.1.9 -> 1.2.5 oferece; igual/menor nao).
-> Pacote `free-city-v1.2.6-xbox.zip` + `FreeCity-1.2.6.apk`
-> (versionCode 1206). Rollback: v1.2.5. Auto-update ainda
-> NAO provado de ponta a ponta (baixar, instalar, reabrir).
->
-> Antes, **v1.2.5** (30/12/2026) — pedidos do Arthur:
-> SALVAR JOGO no pause; fisica de capotamento (aceleracao
-> lateral alem do limite por centro de massa + impulso de
-> batida lateral; de teto, parado desvira devagar); motos
-> iniciais estacionadas fora da via e nenhum carro nasce na
-> frente da garagem; garagem recuada p/ dentro do quarteirao
-> (GARAGE_X -15) e pier comecando na areia, sem invadir a
-> rua; HP das motos ~2x; combustivel ~4x mais lento.
-> Pacote `free-city-v1.2.5-xbox.zip` + `FreeCity-1.2.5.apk`
-> (versionCode 1205). Rollback: v1.2.4. Auto-update ainda
-> NAO provado de ponta a ponta no console.
->
-> Antes, **v1.2.4** (30/12/2026) — faixa escura no chao
-> corrigida (foto do Arthur no APK, Porto Sul 18:44): era o
-> ceu do por do sol aparecendo num anel sem chao entre a
-> laje perto (corta em 105 m no detail_tight) e o tile de
-> asfalto longe (so entrava com centro >185 m), somado a
-> sombra/poca e pad de objetivo alpha perto da camera
-> projetando faixa. Agora o tile e base de asfalto da
-> cidade inteira e o alpha de chao/pilar some com a
-> camera perto (fade pela borda, nao pelo centro). Pacote
-> `free-city-v1.2.4-xbox.zip` + `FreeCity-1.2.4.apk`
-> (versionCode 1204). Rollback: v1.2.3. Auto-update ainda
-> NAO provado de ponta a ponta no console.
->
-> Antes, **v1.2.3** (30/12/2026) — auto-update corrigido
-> (Arthur testou no Xbox: baixou a v1.2.2 do GitHub, 75%
-> 5.2/7.0 MB, mas "NAO DEU P/ INSTALAR"). Causa: rename() do
-> runtime xexkit era stub ENOSYS, a troca do default.xex sempre
-> falhava. Agora rename real (NtSetInformationFile), instalacao
-> com conferencia do arquivo novo, backup, fallbacks e tela
-> dizendo a etapa da falha; UPD_CURRENT estava preso em 1.1.5.
-> Hostcheck v123 instala o zip real da release v1.2.2.
-> Pacote `free-city-v1.2.3-xbox.zip` + `FreeCity-1.2.3.apk`
-> (versionCode 1203). Rollback: v1.2.2. Auto-update ainda NAO
-> provado de ponta a ponta no console.
->
-> Antes, **v1.2.2** (30/12/2026) — layout touch do APK
-> estilo GTA Android (pedido do Arthur, so APK; Xbox sem
-> mudanca de gameplay): dirigindo, ACELERAR/FREIO grandes a
-> direita, FREIO MAO (DERRA na moto) acima do acelerador,
-> SAIR/ENTRAR a direita, analogico esquerdo ou setas
-> (OPCOES > TOUCH ESQUERDO, salvo em touch_botoes), botao
-> CEL miniatura abaixo do minimapa (D-pad cima/celular), a
-> pe botoes contextuais ATIRAR/MIRAR/PULAR/CORRER/ARMAS.
-> Multitouch e gamepad Bluetooth escondendo touch mantidos.
-> Pacote `free-city-v1.2.2-xbox.zip` + `FreeCity-1.2.2.apk`
-> (versionCode 1202). Rollback: v1.2.1.
->
-> Antes, **v1.2.1** (30/12/2026) — colisoes corrigidas
-> (Arthur, fotos do APK v1.1.9: personagem dentro do capo,
-> motos atravessando objetos): jogador/NPC agora colidem com
-> a caixa orientada real de carro/moto (antes so predio/prop
-> barravam), teto/capo pisavel pulando, veiculo x veiculo por
-> SAT caixa x caixa (circulo deixava focinho/traseira penetrar),
-> veiculo x predio/prop/arvore/poste como capsula ao longo do
-> eixo, banco/plantador solidos, transito devagar empurra sem
-> dano (rapido atropela como antes). Icone do APK = capa do
-> jogo (`art/capa.png`, recorte quadrado) em todas as
-> densidades, mesmo pacote/assinatura. Hostcheck v121 mede
-> penetracao final ~0 andando contra lateral/frente do carro.
-> Pacote `free-city-v1.2.1-xbox.zip` + `FreeCity-1.2.1.apk`
-> (versionCode 1201). Rollback: v1.2.0.
->
-> Antes, **v1.2.0** (30/12/2026) — arvores exatas do
-> **Stylized Tree Pack do Quaternius** (CC0; link enviado pelo
-> Arthur; Drive do pacote com cota estourada, baixado o mesmo
-> pacote de 45 modelos pelo itch.io Textured LowPoly Trees):
-> 16 modelos importados sem simplificar (Tree/Birch/Pine/
-> DeadTree/DeadBirch, 444-1662 tris por arvore) via
-> `quaternius/convert_trees.py`, cor por face amostrada das
-> texturas originais. De perto (<62 m) modelo inteiro; longe
-> LOD leve procedural. Distribuicao por bairro: norte
-> pinheiro/birch, oeste birch/morta esparsa, leste comum/
-> birch, centro comum/birch, porto/ilhas comum/pinheiro +
-> palmeira procedural (o pacote nao tem palmeira). Colisao,
-> save/config e protocolo iguais. Postura das animacoes
-> corrigida (Arthur: "pescoco muito pra dentro, meio
-> cacunda"): pescoco/cabeca levantados e tronco endireitado
-> no retarget, sem mudar os movimentos. Hostcheck v120.
-> Pacote `free-city-v1.2.0-xbox.zip` + `FreeCity-1.2.0.apk`
-> (versionCode 1200). Rollback: v1.1.9.
->
-> Antes, **v1.1.9** (30/12/2026) — animacoes da
-> **Universal Animation Library Standard do Quaternius**
-> (pacote enviado pelo Arthur; License.txt = CC0 1.0, modelos
-> de @Quaternius). O GLB sem root motion foi amostrado por
-> `quaternius/convert_ual.py` (curvas reais de 18 juntas,
-> int16 em mm, ~45,6 KB de dados em
-> `src/animations_quaternius.h`) e retargetado p/ os
-> personagens procedurais de cor solida (sem importar o
-> manequim nem texturas): 29 clipes — Idle/Talking, Walk,
-> Jog, Sprint, Crouch idle/fwd, Jump start/loop/land,
-> Punch jab/cross, Pistol idle/aim down-neutral-up/shoot/
-> reload, Driving, Sitting idle/enter/exit, Death01,
-> Hit chest/head, Swim fwd/idle, Roll e Interact. Vale p/
-> jogador, civis, policia, rivais, aliados, guardas, caixa/
-> atendente, atirador da patrulha, piloto de moto (tronco
-> Driving; maos/pernas na posicao de cada moto) e peer LAN
-> (velocidade estimada da phase; protocolo v7 igual).
-> Tronco/braco de mirar/atirar/recarregar/soco/levar tiro
-> entra como overlay sobre as pernas andando/correndo, com a
-> mao direita levada ate o ponto da arma de sempre. Morte de
-> NPC mostra Death01 num corpo so visual por ~2,7 s (loot/
-> recompensa/rede no mesmo instante de antes). Entrar/sair
-> de veiculo mostra Sitting_Enter/Exit so visual, sem
-> atrasar o controle. Sem equivalente no pacote: chute
-> (procedural), faca/bastao (braco do soco + lamina),
-> rifle/escopeta/sniper/RPG/minigun (tronco adaptado da
-> pistola), entrar/sair de carro como transicao de gameplay
-> (nao existe; motorista de carro fechado nao e desenhado).
-> Dance/Push/Spell/Sword/Fixing/PickUp/Torch/Formal/Talking
-> sentado nao entraram (sem estado no jogo). So visual:
-> hitbox, velocidade, dano, controles, save/config e
-> protocolo inalterados. Hostcheck v119 cobre clipes/
-> limites/selecao/mao na arma/poses/estados/corpo/desenho e
-> gera fotos + GIF no PC. Pacote
-> `free-city-v1.1.9-xbox.zip` + `FreeCity-1.1.9.apk`
-> (versionCode 1109). Rollback: v1.1.8.
->
-> Antes, **v1.1.8** (30/12/2026) — tres motos detalhadas
-> modeladas proceduralmente em cor solida (nao ha pacote Quaternius
-> de motos; os modelos CC0 achados eram pesados/texturizados, entao
-> NAO sao modelos prontos importados): **MOTO POPULAR** (id 1, o
-> antigo VT_MOTO; tanque, banco reto, bagageiro, farol redondo,
-> escape baixo; equilibrada e barata, valor $1800), **MOTO
-> CHOPPER** (id 18 anexado; garfo longo, guido ape-hanger, tanque
-> gota, banco solo baixo, escape cromado longo, pneu traseiro
-> largo, motor em V; pesada/torque/curva larga, $6500) e **MOTO
-> ESPORTIVA** (id 19 anexado; carenagem, bolha, rabeta alta
-> pontuda, escape lateral alto, farol duplo, pedaleiras recuadas;
-> rapida/agil, $9000). Rodas com raios girando pelo spin,
-> dianteira esterçando com o steer, LOD longe leve, piloto ereto/
-> reclinado/inclinado com maos nos punhos. As tres no transito
-> (popular 3/36, chopper 1/36, esportiva 1/36), estacionadas nos
-> estacionamentos, uma de cada perto do spawn, garagem/oficina
-> normais (reparo de moto proporcional ao valor). Save antigo
-> intacto (id 1 continua a moto do save, agora popular); LAN
-> protocolo v7 igual, decode aceita tipo <20 (peer antigo clampa
-> p/ hatch). **Empinar so no analogico** (puxar p/ baixo;
-> esportiva mais facil, chopper mais dificil); **botao A nao
-> empina mais: A derrapar a moto** em curva (freio traseiro,
-> fumaca na roda). Hostcheck v118 cobre tipos/defs/mix/spawn/
-> garagem/LAN/wheelie analogico/A sem empinar/A derrapando e
-> gera fotos das tres. Pacote da epoca `free-city-v1.1.8-xbox.zip` +
-> `FreeCity-1.1.8.apk` (versionCode 1108).
->
-> Antes, **v1.1.7** (29/12/2026) — correcoes: carro/arma
-> Quaternius opacos (backface com sinal corrigido) e NPC sem
-> flash/teleporte. Rollback da epoca: v1.1.6.
->
-> Antes, **v1.1.6** (29/12/2026) — carros do Quaternius
-> exatamente como no pacote (Arthur: "exatamente igual, nenhuma
-> diferenca a mais ou a menos"): hatch, seda, esportivo (2
-> modelos), SUV, taxi e viatura usam os meshes reais do
-> Realistic Car Pack (CC0, quaternius.itch.io/lowpoly-cars),
-> sem simplificacao nem redesenho, cores originais dos
-> materiais, rodas girando/estercando. Perto (<62 m ou jogador)
-> modelo exato inteiro (~2.954-3.294 triangulos por carro);
-> longe LOD leve de caixas como antes. Moto, classico, hot rod,
-> caminhao, van, onibus, barco, picape, conversivel, jeep e
-> blindado seguem procedurais (pacote nao tem esses modelos).
-> Conversor em quaternius/convert_cars.py gera
-> src/cars_quaternius.h. Pacote `free-city-v1.1.6-xbox.zip` +
-> `FreeCity-1.1.6.apk` (versionCode 1106). Rollback: v1.1.5.
->
-> Antes, **v1.1.5** — camera e visao (ver historico).
-> Antes, **v1.1.4** — modelos melhorados (ver historico).
-> Antes, **v1.1.3** (28/12/2026) — atualizador: handshake
+> **Estado:** **v1.1.3** (28/12/2026) — atualizador: handshake
 > restrito a secp256r1+SHA-256 (a v1.1.1 validou o certificado no
 > Xbox real mas falhou a assinatura do ServerKeyExchange, código
 > 27, com o perfil largo X25519/P-384/SHA-384 negociável; varredura
@@ -353,6 +58,32 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.15
+
+- Removidas todas as novidades da v1.1.3 pra cá.
+- Metrô com trem passando, esgoto novo e território mais difícil, exatamente como tinham sido feitos nas versões anteriores.
+
+## Novidades v1.2.0 — cidade do Downtown City MegaKit
+
+Prédios e ruas no visual do pacote **Downtown City MegaKit**
+(Quaternius, CC0). Os modelos originais têm de 18 mil a 45 mil
+triângulos por prédio, pesado demais para o rasterizador em
+software; por isso cada fachada foi "fotografada" dos próprios
+modelos e vira textura de 8 bits em poucos quads.
+
+- 7 estilos por bairro (tijolo, colunas escuras, tijolo e pedra,
+  calcário, arcos, vidro e aço, quinas), com térreo com loja,
+  cornija saliente, quinas e janelas acesas à noite.
+- Ruas: setas, STOP, ONLY, SLOW, ciclista, bueiros, ralos,
+  balizadores, canteiros nas árvores e ar-condicionado.
+- Faixas de parada movidas para o lado de quem chega (antes
+  ficavam no lado contrário ao do trânsito).
+- **OPÇÕES → FACHADAS HD** volta ao desenho antigo se pesar.
+  Com elas ligadas, o filtro de nitidez do blit fica desligado.
+- Texturas refeitas com `python3 tools/bake_facades.py <pasta do
+  kit>`; capturas no PC com `host/shot-city.cpp`.
+- O FPS no console ainda não foi medido com esta versão.
+
 ## Convenção de release (atualizador)
 
 Para o atualizador do jogo encontrar as próximas versões, cada

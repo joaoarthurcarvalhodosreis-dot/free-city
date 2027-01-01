@@ -1,4 +1,4 @@
-// Free City v1.1.3 -- atualizacao pelo GitHub: logica pura (sem sockets).
+// Free City v1.2.0 -- atualizacao pelo GitHub: logica pura (sem sockets).
 //
 // Comparacao de versao e leitura da resposta da API do GitHub
 // (GET /repos/joaoarthurcarvalhodosreis-dot/free-city/releases/latest).
@@ -14,7 +14,7 @@
 #define UPD_REPO_API \
     "https://api.github.com/repos/joaoarthurcarvalhodosreis-dot/" \
     "free-city/releases/latest"
-#define UPD_CURRENT "1.2.14"
+#define UPD_CURRENT "1.2.15"
 
 struct UpdVersion { int major, minor, patch; };
 
@@ -196,17 +196,11 @@ static inline const UpdAsset *upd_pick_asset(const UpdRelease &rel,
     return fallback;
 }
 
-// true se a release e mais nova que a versao instalada dada.
-// v1.2.6: comparacao explicita instalada x release, testavel no
-// host (1.1.9 -> 1.2.5 oferece; igual/menor nao oferece).
-static inline bool upd_is_newer_than(const UpdRelease &rel,
-                                     const char *installed) {
-    UpdVersion cur;
-    if (!upd_parse_version(installed, cur)) return false;
-    return upd_version_cmp(rel.version, cur) > 0;
-}
+// true se a release e mais nova que a versao atual embutida.
 static inline bool upd_is_newer(const UpdRelease &rel) {
-    return upd_is_newer_than(rel, UPD_CURRENT);
+    UpdVersion cur;
+    if (!upd_parse_version(UPD_CURRENT, cur)) return false;
+    return upd_version_cmp(rel.version, cur) > 0;
 }
 
 #endif // UPDATE_H

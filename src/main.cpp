@@ -119,7 +119,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #ifdef HOST_TEST
@@ -134,10 +133,6 @@
 #include "lan_net.h"
 #include "online.h" // v0.6.0 STUN/UPnP/NAT-PMP/PCP + entrada IP
 #include "update.h" // v1.1.0 atualizacao pelo GitHub (logica pura)
-#include "cars_quaternius.h" // v1.1.6 carros Quaternius CC0
-#include "guns_quaternius.h" // v1.1.6 armas Quaternius CC0
-#include "animations_quaternius.h" // v1.1.9 animacoes UAL CC0
-#include "trees_quaternius.h" // v1.2.0 arvores Quaternius CC0
 static void upd_start_selftest(); // v1.1.2, definido junto do atualizador
 #ifndef ANDROID
 #include "upd_transport.h" // HTTPS BearSSL (Xbox/host)
@@ -171,7 +166,6 @@ extern "C" int cl_touch_holster_pop(); // queued GUARDAR/SACAR taps
 extern "C" int cl_touch_holstered;     // engine -> button label
 extern "C" int cl_touch_mode;          // 0 foot, 1 vehicle, 2 heli, 3 moto
 extern "C" int cl_touch_assist_held;   // v0.9.1 botao ASSIST segurado
-extern "C" int cl_touch_buttons;       // v1.2.2 0 analogico 1 setas
 #endif
 static void upd_start_check(bool manual); // v1.1.0 definido abaixo
 
@@ -317,7 +311,6 @@ static void weather_reset() {
 // rebuilds when they move enough. Declared here: daynight_apply
 // (next) recomputes them from the cloud cover.
 static float g_fog_near = 65.0f, g_fog_far = 185.0f;
-static int g_view_sel; // v1.1.5 definido junto do HUD (abaixo)
 static float g_sea_fog = 0; // v3.19 storm at sea pulls fog in
 static bool g_fog_lut_ready = false;
 static float g_clock_h = 8.0f;              // game hour 0..24
@@ -378,10 +371,7 @@ static void daynight_apply() {
         g_amb_g = clampf(g_amb_g + fl * 0.88f, 0, 1.25f);
         g_amb_b = clampf(g_amb_b + fl * 0.95f, 0, 1.3f);
     }
-    float vm115 = g_view_sel == 2 ? 1.55f :
-                  g_view_sel == 1 ? 1.30f : 1.0f;
-    float want_near = (65.0f - 32.0f * cl) * vm115;
-    float want_far = (185.0f - 78.0f * cl) * vm115;
+    float want_near = 65.0f - 32.0f * cl, want_far = 185.0f - 78.0f * cl;
     want_near *= 1.0f - 0.35f * g_sea_fog; // v3.19 mar em tempestade
     want_far *= 1.0f - 0.45f * g_sea_fog;
     if (fabsf(want_near - g_fog_near) > 1.5f ||
@@ -426,11 +416,7 @@ static uint32_t tint_ambient(uint32_t c) {
 // jogador escolhe e a escolhida fica FIXA (quem cede sob carga
 // sao os efeitos, nunca a resolucao). Buffers pre-alocados p/
 // o maximo 1280x720 (fb+zb+dst ~= 11 MB dos 512 MB).
-#if defined(ANDROID)
-static const int MAXRW = 1920, MAXRH = 1080; // v1.2.2 opcao 1080p
-#else
 static const int MAXRW = 1280, MAXRH = 720;
-#endif
 static const int FB_STRIDE = MAXRW;
 // v0.6.2: dois framebuffers. No modo normal so o [0] e usado;
 // com a COPIA 2O NUCLEO ligada a thread de present copia um
@@ -441,35 +427,24 @@ alignas(128) static uint32_t g_fb_store[2][MAXRW * MAXRH]; // v0.6.4 VMX/dcbz
 static uint32_t *g_fb = g_fb_store[0];
 static int g_fb_idx = 0; // buffer que o render esta desenhando
 alignas(128) static float g_zb[MAXRW * MAXRH]; // 1/z, maior = perto
-static const int TIER_N = 14;
+static const int TIER_N = 13;
 static const int TIER_W[TIER_N] = {1280, 1152, 1024, 960, 928, 854,
-                                   800, 720, 640, 512, 426, 320, 256, 1920};
+                                   800, 720, 640, 512, 426, 320, 256};
 static const int TIER_H[TIER_N] = {720, 648, 576, 540, 520, 480,
-                                   450, 405, 360, 288, 240, 180, 144, 1080};
+                                   450, 405, 360, 288, 240, 180, 144};
 enum { TIER_1280 = 0, TIER_1152 = 1, TIER_1024 = 2, TIER_960 = 3,
        TIER_928 = 4, TIER_854 = 5, TIER_800 = 6, TIER_720 = 7,
        TIER_640 = 8, TIER_512 = 9, TIER_426 = 10, TIER_320 = 11,
-       TIER_256 = 12, TIER_1920 = 13 }; // v1.2.2 so APK
+       TIER_256 = 12 };
 // opcoes do menu (indice salvo no config como resolucao_idx=)
-#if defined(ANDROID)
-// v1.2.2: opcoes valem no APK, ate 1080p (padrao 854x480)
-static const int RES_OPT_N = 7;
-static const int RES_OPT_TIER[RES_OPT_N] = {TIER_854, TIER_928,
-    TIER_960, TIER_1024, TIER_1152, TIER_1280, TIER_1920};
-static const char *RES_OPT_NAME[RES_OPT_N] = {
-    "854X480", "928X520", "960X540",
-    "1024X576", "1152X648", "1280X720",
-    "1920X1080 HD (PADRAO)"};
-#else
 static const int RES_OPT_N = 5;
 static const int RES_OPT_TIER[RES_OPT_N] = {TIER_928, TIER_960,
     TIER_1024, TIER_1152, TIER_1280};
 static const char *RES_OPT_NAME[RES_OPT_N] = {
-    "928X520", "960X540",
+    "928X520 (RECOMENDADA)", "960X540",
     "1024X576", "1152X648",
-    "1280X720 HD (PADRAO)"};
-#endif
-static int g_res_sel = RES_OPT_N - 1; // v1.2.14 HD padrao (720p Xbox / 1080p APK)
+    "1280X720 (MAIS NITIDA)"};
+static int g_res_sel = 0; // v0.7.2 padrao 928x520; 720p no menu, salvo
 // v0.4 saida de TV (config saida_idx): 0=KERNEL 640x480,
 // 1=NATIVA no tamanho da TV, 2=720P FORCADO (v0.4.2, pedido
 // do Arthur p/ tirar o aspecto pixelado do KERNEL): superficie
@@ -481,7 +456,7 @@ static int g_res_sel = RES_OPT_N - 1; // v1.2.14 HD padrao (720p Xbox / 1080p AP
 static int g_output_sel = 2;
 static bool g_cfg_output_v042 = false;
 #if defined(ANDROID)
-static const int TIER_TOP = TIER_1920; // Android: ate 1080p
+static const int TIER_TOP = TIER_854; // Android: 854x480 fixo
 #else
 static const int TIER_TOP = TIER_1280;
 #endif
@@ -492,8 +467,7 @@ static int g_rw = TIER_W[TIER_854], g_rh = TIER_H[TIER_854];
 static const int TIER_FLOOR = TIER_928; // v0.4.9: 520p minimo
 static int res_chosen_tier() {
 #if defined(ANDROID)
-    return RES_OPT_TIER[g_res_sel < 0 || g_res_sel >= RES_OPT_N
-                            ? 0 : g_res_sel];
+    return TIER_854;
 #else
     // v0.4.9: saida escolhida segue a resolucao do menu
     // (520p minimo .. 720p), superficie = render
@@ -561,11 +535,11 @@ static void apply_detail() {
     // LOD por degrau: 854/960 trocam detalhe distante por pixels
     // (o gargalo vira fill, nao geometria; fog fecha em 185 m).
     // resolucao maior = fill mais caro: LOD distante menor
-    static const float WIN_D[TIER_N] = {98.0f, 78.0f, 84.0f, 92.0f, 98.0f, 100.0f, 104.0f, 112.0f, 122.0f, 112.0f, 96.0f, 72.0f, 56.0f, 92.0f}; // v1.2.14 HD ve janela longe
-    static const float TREE_D[TIER_N] = {100.0f, 84.0f, 92.0f, 100.0f, 106.0f, 110.0f, 112.0f, 118.0f, 124.0f, 128.0f, 110.0f, 85.0f, 65.0f, 96.0f};
-    static const float DASH_D[TIER_N] = {74.0f, 58.0f, 62.0f, 68.0f, 72.0f, 75.0f, 78.0f, 84.0f, 90.0f, 82.0f, 68.0f, 52.0f, 40.0f, 68.0f};
-    static const float BLD_D[TIER_N] = {205.0f, 176.0f, 184.0f, 192.0f, 195.0f, 198.0f, 200.0f, 206.0f, 212.0f, 235.0f, 210.0f, 180.0f, 150.0f, 205.0f};
-    static const int PART_N[TIER_N] = {125, 100, 115, 130, 145, 150, 160, 180, 200, 180, 130, 80, 45, 115};
+    static const float WIN_D[TIER_N] = {72.0f, 78.0f, 84.0f, 92.0f, 98.0f, 100.0f, 104.0f, 112.0f, 122.0f, 112.0f, 96.0f, 72.0f, 56.0f}; // v0.4.12 pop-in
+    static const float TREE_D[TIER_N] = {78.0f, 84.0f, 92.0f, 100.0f, 106.0f, 110.0f, 112.0f, 118.0f, 124.0f, 128.0f, 110.0f, 85.0f, 65.0f};
+    static const float DASH_D[TIER_N] = {54.0f, 58.0f, 62.0f, 68.0f, 72.0f, 75.0f, 78.0f, 84.0f, 90.0f, 82.0f, 68.0f, 52.0f, 40.0f};
+    static const float BLD_D[TIER_N] = {168.0f, 176.0f, 184.0f, 192.0f, 195.0f, 198.0f, 200.0f, 206.0f, 212.0f, 235.0f, 210.0f, 180.0f, 150.0f};
+    static const int PART_N[TIER_N] = {90, 100, 115, 130, 145, 150, 160, 180, 200, 180, 130, 80, 45};
     static const float FX_D[4] = {1.0f, 0.88f, 0.75f, 0.62f};
     static const float FX_B[4] = {1.0f, 0.97f, 0.92f, 0.86f};
     static const float FX_P[4] = {1.0f, 0.7f, 0.45f, 0.3f};
@@ -579,39 +553,20 @@ static void apply_detail() {
     g_shadow_dist = fx >= 2 ? 30.0f : fx == 1 ? 42.0f : 55.0f;
     g_rain_cap = fx >= 3 ? 0.30f : fx == 2 ? 0.40f : fx == 1 ? 0.55f : 0.8f; // v3.23 chuva leve
     g_actor_dist = fx >= 3 ? 120.0f : fx == 2 ? 150.0f : 195.0f;
-    {   // v1.1.5 distancia de renderizacao (OPCOES)
-        float vm = g_view_sel == 2 ? 1.55f :
-                   g_view_sel == 1 ? 1.30f : 1.0f;
-        g_detail_windows *= vm;
-        g_detail_trees *= vm;
-        g_detail_dashes *= vm;
-        g_detail_buildings *= vm;
-        g_actor_dist *= vm;
-    }
     if (detail_tight()) { // v0.4.12: cortes 720p eram o pop-in
         // (janelas sumiam a ~20 m); detalhe barato fica longe,
         // quem cede e particula/sombra/fog.
-        // v1.2.14: objeto nasce longe (Arthur) -- cortes bem
-        // mais folgados; quem segura o FPS e o fx_level
-        g_detail_windows *= 0.95f;
-        g_detail_trees *= 0.88f;
-        g_detail_dashes *= 0.88f;
-        g_detail_buildings *= 0.92f;
-        g_detail_particles = g_detail_particles * 3 / 4;
-        g_fog_block = 32;
-        g_shadow_dist = g_shadow_dist > 36.0f ? 36.0f : g_shadow_dist;
-        float actor_cap = 175.0f * (g_view_sel == 2 ? 1.55f :
-                                    g_view_sel == 1 ? 1.30f : 1.0f);
-        g_actor_dist = g_actor_dist > actor_cap ? actor_cap
-                                                : g_actor_dist;
-        FOG_NEAR = 62.0f; FOG_FAR = 190.0f; // v1.2.14 ve mais longe
+        g_detail_windows *= 0.85f;
+        g_detail_trees *= 0.68f;
+        g_detail_dashes *= 0.72f;
+        g_detail_buildings *= 0.74f;
+        g_detail_particles = g_detail_particles / 2;
+        g_fog_block = 48;
+        g_shadow_dist = g_shadow_dist > 24.0f ? 24.0f : g_shadow_dist;
+        g_actor_dist = g_actor_dist > 135.0f ? 135.0f : g_actor_dist;
+        FOG_NEAR = 50.0f; FOG_FAR = 150.0f;
     } else {
-        FOG_NEAR = 72.0f; FOG_FAR = 210.0f; // v1.2.14
-    }
-    {   // v1.1.5 fog acompanha a distancia escolhida
-        float vm = g_view_sel == 2 ? 1.55f :
-                   g_view_sel == 1 ? 1.30f : 1.0f;
-        FOG_NEAR *= vm; FOG_FAR *= vm;
+        FOG_NEAR = 65.0f; FOG_FAR = 185.0f;
     }
 }
 // v3.22 politica: piso 854x480 INTOCAVEL. Sobe p/ 960x540 so
@@ -803,20 +758,31 @@ static inline uint32_t fog_pixel(uint32_t color, float iz) {
 // quadros voltam ao direto. HUD/menus desenham depois, no
 // principal, como sempre. Android: sem efeito (APK 0.6.1 par).
 enum { CAP_TRI = 1, CAP_RECT, CAP_TEXTF, CAP_TEXTI, CAP_LINE,
-       CAP_POINT, CAP_TTRI }; // v1.2.13 triangulo texturizado
-struct DrawCmd { // 88 bytes; texto vai p/ pool separado
+       CAP_POINT, CAP_TEXTRI };
+struct DrawCmd { // 60 bytes; texto vai p/ pool separado
     uint8_t kind;
     uint8_t alpha;
     float f[9];
-    int i[4];      // TTRI: i[0]/i[1]=faixa y, i[2]=textura
-    uint32_t color; // TTRI: tint (sombra da face + ambiente)
-    float uv[6];    // v1.2.13 uv por vertice (so TTRI)
+    int i[4];
+    uint32_t color;
 };
 static char g_cap_texts[128][40];
 static int g_cap_ntexts = 0;
 static const int CAP_MAX = 32768;
 static DrawCmd g_cap_cmds[CAP_MAX];
 static int g_cap_n = 0;
+// v1.2.0 fachadas HD: dados extras do triangulo texturizado
+// (u/z, v/z, textura, paleta) ficam numa lista a parte.
+struct FacTri {
+    float uz[3], vz[3];
+    const uint8_t *lit;   // janelas acesas (64 celulas) ou 0
+    uint16_t tex;         // indice em FAC_TEX
+    uint8_t var, flags;   // variante de paleta; FACF_*
+    uint8_t lmin, lmax;   // faixa de neblina ja preparada
+};
+static const int FAC_TRI_MAX = 6144;
+static FacTri g_fac_tris[FAC_TRI_MAX];
+static int g_fac_ntris = 0;
 static bool g_cap_recording = false;
 static bool g_cap_need_clear = false;
 static int g_cap_max_n = 0;       // maior lista vista (diag/host)
@@ -833,7 +799,6 @@ static bool g_vetor_want = true, g_vetor_on = false;    // opcao 2, padrao v0.7.
 static bool g_sort_want = true, g_sort_on = false;      // opcao 4, padrao v0.7.2
 static bool g_dcbz_want = true, g_dcbz_on = false;      // opcao 6, padrao v0.7.2
 static void cap_flush_single();   // reproduz tudo num nucleo so
-static void tex_init(); // v1.2.13 texturas procedurais (abaixo)
 static const char *glyph_rows(char ch);
 static inline void cap_barrier() {
 #if !defined(HOST_TEST) && !defined(ANDROID)
@@ -886,10 +851,10 @@ static int cap_text_slot(const char *s) {
 static void cap_begin() {
     g_cap_n = 0;
     g_cap_ntexts = 0;
+    g_fac_ntris = 0;
     g_cap_need_clear = false;
     for (int i = 0; i < 45; i++) g_cap_bucket[i] = 0;
     if (!g_fog_lut_ready) fog_lut_init(); // worker so le a LUT
-    tex_init(); // v1.2.13 worker so le as texturas
     glyph_rows('A'); // tabela da fonte pronta antes do worker
     g_cap_recording = true;
 }
@@ -1214,607 +1179,6 @@ static void raster_tri_band(float x0, float y0, float iz0, float x1, float y1, f
     }
 }
 
-// --------------------------------------------------------------------
-// v1.2.13 TEXTURAS PROCEDURAIS (Arthur pediu o salto visual: jogo
-// bem desenhado, sem cara de bloco de cor solida). Nenhum asset
-// externo: 12 texturas 128x128 geradas na inicializacao com ruido
-// deterministico tileavel (lattice com wrap), cada uma com mips
-// 64/32/16 (box filter) p/ nao cintilar de longe. O triangulo
-// texturizado e perspective-correct (u/z, v/z afins na tela),
-// nearest, com a divisao so nas pontas de blocos de 8 px e
-// interpolacao linear dentro do bloco (o mesmo bloco do fog):
-// sem divisao por pixel no Xenon. Tint (sombreamento da face +
-// ambiente do dia/noite) modula o texel; fog por bloco igual ao
-// caminho flat. Opaco sempre. Entra no capture/replay (CAP_TTRI)
-// e nas faixas do 3o nucleo com a mesma conta por formula do
-// caminho flat: dividido == um nucleo bit a bit.
-// Textura so de perto (tex_range): longe volta a cor solida da
-// MEDIA da textura (g_tex_mean), p/ a transicao nao pipocar.
-enum TexId {
-    TEX_ASPHALT = 0, TEX_SIDEWALK, TEX_GRASS, TEX_BRICK,
-    TEX_PLASTER, TEX_CONCRETE, TEX_ROOF, TEX_DIRT, TEX_SAND,
-    TEX_PLAZA, TEX_BRICK2, TEX_BRICKD, TEX_N
-};
-static const int TEX_SZ = 128;
-static const int TEX_MIP_OFF[4] = {0, 128 * 128,
-                                   128 * 128 + 64 * 64,
-                                   128 * 128 + 64 * 64 + 32 * 32};
-static const int TEX_TEXELS = 128 * 128 + 64 * 64 + 32 * 32 + 16 * 16;
-static uint32_t g_tex[TEX_N][128 * 128 + 64 * 64 + 32 * 32 + 16 * 16];
-static uint32_t g_tex_mean[TEX_N];
-static bool g_tex_ready = false;
-#ifdef HOST_TEST
-static long g_perf_tpx = 0; // pixels texturizados (host check)
-#endif
-static float view_mul(); // v1.1.5, definido abaixo
-// Corte da textura: chao/rua/calcada/grama ate tex_range do
-// centro do pedaco; fachada/telhado ganham +18 m (predio e
-// grande, a face esta mais perto que o centro). detail_tight
-// (520p/APK) corta antes, como o resto do detalhe; nivel de
-// efeitos alto corta mais; distancia de renderizacao escala.
-static float tex_range() {
-    // v1.2.14 HD: textura acompanha a nitidez (720p/1080p ve
-    // o desenho de mais longe); fx alto ainda corta p/ segurar FPS
-    float base = g_rh >= 1080 ? 80.0f : g_rh >= 720 ? 68.0f
-                 : detail_tight() ? 38.0f : 54.0f;
-    float r = base * view_mul();
-    if (g_fx_level >= 3) r *= 0.60f;
-    else if (g_fx_level == 2) r *= 0.75f;
-    return r;
-}
-static bool tex_near_xz(float cx, float cz, float extra = 0.0f) {
-    float r = tex_range() + extra;
-    float dy = cam_pos.y > 0 ? cam_pos.y : 0.0f;
-    return dist2_xz(cx - cam_pos.x, cz - cam_pos.z) +
-               dy * dy * 1.44f <
-           r * r;
-}
-// ruido de valor tileavel: lattice de `cells` celulas por tile,
-// hash deterministico com wrap nos dois eixos.
-static float tex_hash01(int x, int y, int seed) {
-    return (hash2(x * 57 + seed * 131, y * 91 - seed * 17) >> 8) *
-           (1.0f / 16777216.0f);
-}
-static float tex_noise(float u, float v, int cells, int seed) {
-    float gx = u * cells, gy = v * cells;
-    int x0 = (int)floorf(gx), y0 = (int)floorf(gy);
-    float fx = gx - x0, fy = gy - y0;
-    fx = fx * fx * (3.0f - 2.0f * fx);
-    fy = fy * fy * (3.0f - 2.0f * fy);
-    int xa = ((x0 % cells) + cells) % cells;
-    int xb = (xa + 1) % cells;
-    int ya = ((y0 % cells) + cells) % cells;
-    int yb = (ya + 1) % cells;
-    float a = tex_hash01(xa, ya, seed), b = tex_hash01(xb, ya, seed);
-    float c = tex_hash01(xa, yb, seed), d = tex_hash01(xb, yb, seed);
-    return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fy);
-}
-static float tex_noise2(float u, float v, int cx, int cy,
-                        int seed) {
-    float gx = u * cx, gy = v * cy;
-    int x0 = (int)floorf(gx), y0 = (int)floorf(gy);
-    float fx = gx - x0, fy = gy - y0;
-    fx = fx * fx * (3.0f - 2.0f * fx);
-    fy = fy * fy * (3.0f - 2.0f * fy);
-    int xa = ((x0 % cx) + cx) % cx, xb = (xa + 1) % cx;
-    int ya = ((y0 % cy) + cy) % cy, yb = (ya + 1) % cy;
-    float a = tex_hash01(xa, ya, seed), b = tex_hash01(xb, ya, seed);
-    float c = tex_hash01(xa, yb, seed), d = tex_hash01(xb, yb, seed);
-    return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fy);
-}
-static float tex_fbm(float u, float v, int seed) {
-    return tex_noise(u, v, 4, seed) * 0.45f +
-           tex_noise(u, v, 8, seed + 7) * 0.30f +
-           tex_noise(u, v, 16, seed + 13) * 0.17f +
-           tex_noise(u, v, 32, seed + 29) * 0.08f;
-}
-static uint32_t tex_shade3(float r, float g, float b) {
-    return rgb((int)r, (int)g, (int)b);
-}
-// um texel da textura `id` em (x,y) de 128x128
-static uint32_t tex_gen_pixel(int id, int x, int y) {
-    float u = x / 128.0f, v = y / 128.0f;
-    float grain = tex_hash01(x, y, id * 3 + 1) - 0.5f;
-    float fbm = tex_fbm(u, v, id * 11 + 3);
-    switch (id) {
-    case TEX_ASPHALT: {
-        // asfalto: base escura, agregado fino, remendos de
-        // piche (mancha escura de borda suave) e rachaduras
-        float lum = 62.0f + (fbm - 0.5f) * 24.0f + grain * 11.0f;
-        float patch = tex_noise(u, v, 3, 41);
-        if (patch > 0.62f)
-            lum -= (patch - 0.62f) * 55.0f; // remendo
-        float crack = fabsf(tex_fbm(u, v, 97) - 0.5f);
-        if (crack < 0.014f) lum -= 26.0f;    // rachadura
-        if (tex_hash01(x, y, 55) > 0.965f) lum += 42.0f; // pedra
-        if (tex_hash01(x, y, 56) < 0.02f) lum -= 20.0f;
-        return tex_shade3(lum * 0.94f, lum, lum * 1.10f);
-    }
-    case TEX_SIDEWALK: {
-        // calcada: 2x2 lajes por tile, junta escura, bisel
-        // claro, desgaste e mancha por laje
-        int lx = x & 63, ly = y & 63;
-        int slab = (x >> 6) + (y >> 6) * 2;
-        float base = 158.0f + (tex_hash01(slab, 3, 7) - 0.5f) * 18.0f +
-                     (fbm - 0.5f) * 28.0f + grain * 8.0f;
-        float stain = tex_noise(u, v, 5, 61);
-        if (stain > 0.66f) base -= (stain - 0.66f) * 70.0f;
-        float crack = fabsf(tex_fbm(u, v, 71) - 0.5f);
-        if (crack < 0.010f) base -= 34.0f;
-        if (lx < 2 || ly < 2) base *= 0.58f;          // junta
-        else if (lx == 2 || ly == 2) base *= 1.10f;   // bisel
-        else if (lx == 63 || ly == 63) base *= 0.82f; // sombra
-        return tex_shade3(base * 0.97f, base, base * 1.03f);
-    }
-    case TEX_GRASS: {
-        // grama: manchas verde/amarelado, folha fina, terra
-        // aparecendo nas falhas
-        float dry = tex_noise(u, v, 4, 83);
-        float r = 88.0f + (fbm - 0.5f) * 40.0f + grain * 13.0f;
-        float g = 152.0f + (fbm - 0.5f) * 48.0f + grain * 15.0f;
-        float b = 66.0f + (fbm - 0.5f) * 28.0f + grain * 9.0f;
-        if (dry > 0.62f) { // trecho seco
-            float t = (dry - 0.62f) * 1.6f;
-            r = lerpf(r, 158.0f, t); g = lerpf(g, 146.0f, t);
-            b = lerpf(b, 74.0f, t);
-        }
-        float dirt = tex_noise(u, v, 6, 89);
-        if (dirt > 0.78f) { // falha de terra
-            float t = (dirt - 0.78f) * 3.0f;
-            r = lerpf(r, 116.0f, t); g = lerpf(g, 92.0f, t);
-            b = lerpf(b, 60.0f, t);
-        }
-        if (tex_hash01(x >> 1, y, 91) > 0.93f) g += 34.0f; // folha
-        return tex_shade3(r, g, b);
-    }
-    case TEX_BRICK: case TEX_BRICK2: case TEX_BRICKD: {
-        // tijolo aparente: fiadas de 16 px, tijolo 32x13 com
-        // junta de argamassa, cor variando por tijolo, fuligem
-        int row = y >> 4, ly = y & 15;
-        int off = (row & 1) ? 16 : 0;
-        int bx = (x + off) & 31;
-        int brick = (((x + off) >> 5) & 3) + row * 4;
-        if (ly >= 13 || bx >= 29) { // argamassa
-            float m = (id == TEX_BRICKD ? 118.0f : 172.0f) +
-                      (fbm - 0.5f) * 26.0f + grain * 14.0f;
-            return tex_shade3(m, m * 0.95f, m * 0.86f);
-        }
-        float bh = tex_hash01(brick, row, id * 7 + 5);
-        float r, g, b;
-        if (id == TEX_BRICK) {          // vermelho
-            r = 148.0f + bh * 52.0f; g = 74.0f + bh * 30.0f;
-            b = 54.0f + bh * 20.0f;
-        } else if (id == TEX_BRICK2) {  // bege/amarelo
-            r = 186.0f + bh * 40.0f; g = 148.0f + bh * 34.0f;
-            b = 96.0f + bh * 26.0f;
-        } else {                        // marrom escuro (porto)
-            r = 104.0f + bh * 38.0f; g = 72.0f + bh * 26.0f;
-            b = 56.0f + bh * 18.0f;
-        }
-        float lum = 1.0f + (fbm - 0.5f) * 0.20f + grain * 0.08f;
-        if (ly == 12) lum *= 0.82f;     // sombra da fiada
-        if (ly == 0) lum *= 1.08f;
-        float soot = tex_noise(u, v, 3, 103);
-        if (soot > 0.68f) lum *= 1.0f - (soot - 0.68f) * 0.7f;
-        return tex_shade3(r * lum, g * lum, b * lum);
-    }
-    case TEX_PLASTER: {
-        // reboco quase branco (o tint da fachada da a cor):
-        // mancha de umidade, escorrido vertical, trinca fina
-        float base = 236.0f + (fbm - 0.5f) * 32.0f + grain * 5.0f;
-        float damp = tex_noise(u, v, 3, 107);
-        if (damp > 0.64f) base -= (damp - 0.64f) * 95.0f;
-        float streak = tex_noise2(u, v, 24, 2, 109);
-        if (streak > 0.72f) base -= (streak - 0.72f) * 60.0f;
-        float crack = fabsf(tex_fbm(u, v, 113) - 0.5f);
-        if (crack < 0.008f) base -= 46.0f;
-        return tex_shade3(base, base * 0.985f, base * 0.95f);
-    }
-    case TEX_CONCRETE: {
-        // concreto aparente: placas 64x64 com junta, furo de
-        // forma, escorrido e mancha (tint da fachada por cima)
-        float base = 208.0f + (fbm - 0.5f) * 28.0f + grain * 6.0f;
-        float stain = tex_noise(u, v, 4, 127);
-        if (stain > 0.66f) base -= (stain - 0.66f) * 80.0f;
-        float streak = tex_noise2(u, v, 20, 2, 131);
-        if (streak > 0.74f) base -= (streak - 0.74f) * 70.0f;
-        int lx = x & 63, ly = y & 63;
-        if (lx < 2 || ly < 2) base *= 0.72f;        // junta
-        int hx = lx - 32, hy = ly - 32;
-        if (hx * hx + hy * hy < 9) base *= 0.66f;   // furo da forma
-        return tex_shade3(base * 0.99f, base, base * 1.02f);
-    }
-    case TEX_ROOF: {
-        // telha: fileiras de 16 px, canal de 16 px com curva
-        // (claro no meio, escuro na borda), sombra da fileira,
-        // variacao de barro e musgo
-        int row = y >> 4, ly = y & 15;
-        int off = (row & 1) ? 8 : 0;
-        int tx = (x + off) & 15;
-        int tile = (((x + off) >> 4) & 7) + row * 8;
-        float th = tex_hash01(tile, row, 137);
-        float curve = 1.0f - fabsf(tx - 7.5f) / 7.5f; // 0..1
-        float lum = 0.72f + curve * 0.42f + (fbm - 0.5f) * 0.18f +
-                    grain * 0.12f;
-        if (ly >= 14) lum *= 0.62f;     // sombra sobre a fileira
-        else if (ly == 13) lum *= 0.84f;
-        float r = (150.0f + th * 44.0f) * lum;
-        float g = (76.0f + th * 26.0f) * lum;
-        float b = (54.0f + th * 18.0f) * lum;
-        if (tex_noise(u, v, 5, 139) > 0.76f) { // musgo
-            g += 26.0f; r *= 0.82f;
-        }
-        return tex_shade3(r, g, b);
-    }
-    case TEX_DIRT: {
-        // terra batida: marrom com pedra, mancha seca e sulco
-        float r = 146.0f + (fbm - 0.5f) * 46.0f + grain * 24.0f;
-        float g = 116.0f + (fbm - 0.5f) * 38.0f + grain * 20.0f;
-        float b = 78.0f + (fbm - 0.5f) * 26.0f + grain * 14.0f;
-        if (tex_hash01(x, y, 149) > 0.955f) { // pedrinha
-            r += 52.0f; g += 48.0f; b += 40.0f;
-        }
-        float wet = tex_noise(u, v, 4, 151);
-        if (wet > 0.68f) {
-            float t = (wet - 0.68f) * 1.4f;
-            r = lerpf(r, 96.0f, t); g = lerpf(g, 74.0f, t);
-            b = lerpf(b, 50.0f, t);
-        }
-        return tex_shade3(r, g, b);
-    }
-    case TEX_SAND: {
-        // areia: ondulacao do vento, grao fino, concha/pedra
-        float ripple = sinf((u * 3.0f + v * 14.0f +
-                             tex_noise(u, v, 4, 157) * 1.6f) *
-                            6.2831853f);
-        float base = 224.0f + ripple * 9.0f + (fbm - 0.5f) * 22.0f +
-                     grain * 14.0f;
-        if (tex_hash01(x, y, 163) > 0.972f) base -= 46.0f;
-        if (tex_hash01(x, y, 167) < 0.012f) base += 24.0f;
-        return tex_shade3(base, base * 0.92f, base * 0.72f);
-    }
-    case TEX_PLAZA: {
-        // pedra de praca: placas 32x32 desencontradas, junta
-        // escura, bisel, tom quente variando por placa
-        int row = y >> 5, ly = y & 31;
-        int off = (row & 1) ? 16 : 0;
-        int lx = (x + off) & 31;
-        int slab = (((x + off) >> 5) & 3) + row * 4;
-        float base = 178.0f + (tex_hash01(slab, row, 173) - 0.5f) *
-                                  30.0f +
-                     (fbm - 0.5f) * 26.0f + grain * 14.0f;
-        float stain = tex_noise(u, v, 5, 179);
-        if (stain > 0.70f) base -= (stain - 0.70f) * 66.0f;
-        if (lx < 2 || ly < 2) base *= 0.60f;
-        else if (lx == 2 || ly == 2) base *= 1.09f;
-        else if (lx == 31 || ly == 31) base *= 0.84f;
-        return tex_shade3(base, base * 0.95f, base * 0.85f);
-    }
-    }
-    return 0xFF00FF;
-}
-static void tex_init() {
-    if (g_tex_ready) return;
-    g_tex_ready = true;
-    for (int id = 0; id < TEX_N; id++) {
-        long sr = 0, sg = 0, sb = 0;
-        for (int y = 0; y < TEX_SZ; y++)
-            for (int x = 0; x < TEX_SZ; x++) {
-                uint32_t c = tex_gen_pixel(id, x, y);
-                g_tex[id][y * TEX_SZ + x] = c;
-                sr += (c >> 16) & 255; sg += (c >> 8) & 255;
-                sb += c & 255;
-            }
-        int n = TEX_SZ * TEX_SZ;
-        g_tex_mean[id] = rgb((int)(sr / n), (int)(sg / n),
-                             (int)(sb / n));
-        // mips 64/32/16 por media 2x2 (wrap nao precisa: a
-        // textura e tileavel e o mip amostra dentro do tile)
-        int src_off = 0, src_sz = TEX_SZ;
-        for (int m = 1; m < 4; m++) {
-            int dst_sz = src_sz / 2;
-            int dst_off = TEX_MIP_OFF[m];
-            for (int y = 0; y < dst_sz; y++)
-                for (int x = 0; x < dst_sz; x++) {
-                    uint32_t a = g_tex[id][src_off +
-                        (2 * y) * src_sz + 2 * x];
-                    uint32_t b = g_tex[id][src_off +
-                        (2 * y) * src_sz + 2 * x + 1];
-                    uint32_t c = g_tex[id][src_off +
-                        (2 * y + 1) * src_sz + 2 * x];
-                    uint32_t d = g_tex[id][src_off +
-                        (2 * y + 1) * src_sz + 2 * x + 1];
-                    int r = (int)(((a >> 16) & 255) +
-                                  ((b >> 16) & 255) +
-                                  ((c >> 16) & 255) +
-                                  ((d >> 16) & 255)) >> 2;
-                    int g = (int)(((a >> 8) & 255) +
-                                  ((b >> 8) & 255) +
-                                  ((c >> 8) & 255) +
-                                  ((d >> 8) & 255)) >> 2;
-                    int bl = (int)((a & 255) + (b & 255) +
-                                   (c & 255) + (d & 255)) >> 2;
-                    g_tex[id][dst_off + y * dst_sz + x] =
-                        rgb(r, g, bl);
-                }
-            src_off = dst_off; src_sz = dst_sz;
-        }
-    }
-}
-// media da textura modulada pelo tint: a cor solida de longe
-static uint32_t tex_flat_color(int id, uint32_t tint) {
-    tex_init();
-    uint32_t m = g_tex_mean[id];
-    return rgb((((m >> 16) & 255) * (int)((tint >> 16) & 255)) >> 8,
-               (((m >> 8) & 255) * (int)((tint >> 8) & 255)) >> 8,
-               ((m & 255) * (int)(tint & 255)) >> 8);
-}
-// Triangulo texturizado opaco, faixa [clip_y0,clip_y1). Mesma
-// estrutura do raster_tri_band (edge walkers inteiros, iz por
-// formula): a imagem nao depende de onde a faixa comeca.
-static void raster_ttri_band(float x0, float y0, float iz0,
-                             float u0, float v0,
-                             float x1, float y1, float iz1,
-                             float u1, float v1,
-                             float x2, float y2, float iz2,
-                             float u2, float v2,
-                             int tex, uint32_t tint,
-                             int clip_y0, int clip_y1) {
-    tex_init();
-#ifdef HOST_TEST
-    PERF_ADD(&g_perf_tris, 1);
-    PERF_ADD(&g_perf_phase_tris[g_perf_phase], 1);
-#endif
-    float area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
-    if (area == 0.0f) return;
-    if (area < 0.0f) { // normaliza winding (uv acompanha)
-        float tx = x1, ty = y1, tz = iz1, tu = u1, tv = v1;
-        x1 = x2; y1 = y2; iz1 = iz2; u1 = u2; v1 = v2;
-        x2 = tx; y2 = ty; iz2 = tz; u2 = tu; v2 = tv;
-        area = -area;
-    }
-    int minx = fast_floor_i(fminf(x0, fminf(x1, x2)));
-    int maxx = fast_ceil_i(fmaxf(x0, fmaxf(x1, x2)));
-    int miny = fast_floor_i(fminf(y0, fminf(y1, y2)));
-    int maxy = fast_ceil_i(fmaxf(y0, fmaxf(y1, y2)));
-    if (maxx < 0 || maxy < 0 || minx >= g_rw || miny >= g_rh) return;
-    if (minx < 0) minx = 0;
-    if (miny < 0) miny = 0;
-    int miny_all = miny;
-    if (miny < clip_y0) miny = clip_y0;
-    if (maxx >= g_rw) maxx = g_rw - 1;
-    if (maxy >= clip_y1) maxy = clip_y1 - 1;
-    if (miny > maxy) return;
-    float inv_area = 1.0f / area;
-    float a0 = y1 - y2, b0 = x2 - x1, c0 = x1 * y2 - x2 * y1;
-    float a1 = y2 - y0, b1 = x0 - x2, c1 = x2 * y0 - x0 * y2;
-    float a2 = y0 - y1, b2 = x1 - x0, c2 = x0 * y1 - x1 * y0;
-    const float A[3] = {a0, a1, a2};
-    const float B[3] = {b0, b1, b2};
-    const float C[3] = {c0, c1, c2};
-    // iz, u/z e v/z sao afins na tela (perspective-correct)
-    float U0 = u0 * iz0, U1 = u1 * iz1, U2 = u2 * iz2;
-    float V0 = v0 * iz0, V1 = v1 * iz1, V2 = v2 * iz2;
-    float diz_dx = (a0 * iz0 + a1 * iz1 + a2 * iz2) * inv_area;
-    float diz_dy = (b0 * iz0 + b1 * iz1 + b2 * iz2) * inv_area;
-    float iz_c = (c0 * iz0 + c1 * iz1 + c2 * iz2) * inv_area +
-                 0.5f * (diz_dx + diz_dy);
-    float dU_dx = (a0 * U0 + a1 * U1 + a2 * U2) * inv_area;
-    float dU_dy = (b0 * U0 + b1 * U1 + b2 * U2) * inv_area;
-    float U_c = (c0 * U0 + c1 * U1 + c2 * U2) * inv_area +
-                0.5f * (dU_dx + dU_dy);
-    float dV_dx = (a0 * V0 + a1 * V1 + a2 * V2) * inv_area;
-    float dV_dy = (b0 * V0 + b1 * V1 + b2 * V2) * inv_area;
-    float V_c = (c0 * V0 + c1 * V1 + c2 * V2) * inv_area +
-                0.5f * (dV_dx + dV_dy);
-    float iz_min = fminf(iz0, fminf(iz1, iz2));
-    float iz_max = fmaxf(iz0, fmaxf(iz1, iz2));
-    bool no_fog = iz_min >= 1.0f / g_fog_near;
-    bool full_fog = iz_max <= 1.0f / FOG_FAR;
-    int tr = (int)((tint >> 16) & 255), tg = (int)((tint >> 8) & 255);
-    int tb = (int)(tint & 255);
-    bool white = tr == 255 && tg == 255 && tb == 255;
-    const uint32_t *texels = g_tex[tex < 0 || tex >= TEX_N ? 0 : tex];
-    int64_t exf[3], estepf[3];
-    int etype[3];
-    float py0 = miny_all + 0.5f;
-    for (int e = 0; e < 3; e++) {
-        if (A[e] > 0.0001f || A[e] < -0.0001f) {
-            float inv_a = 1.0f / A[e];
-            float ex = -(B[e] * py0 + C[e]) * inv_a - 0.5f;
-            float estep = -B[e] * inv_a;
-            exf[e] = (int64_t)(ex * 65536.0f);
-            estepf[e] = (int64_t)(estep * 65536.0f);
-            etype[e] = A[e] > 0 ? 1 : -1;
-        } else {
-            exf[e] = 0; estepf[e] = 0; etype[e] = 0;
-        }
-    }
-    if (miny > miny_all)
-        for (int e = 0; e < 3; e++)
-            exf[e] += estepf[e] * (int64_t)(miny - miny_all);
-    for (int y = miny; y <= maxy; y++) {
-        int xlo = minx, xhi = maxx;
-        bool empty = false;
-        for (int e = 0; e < 3; e++) {
-            if (etype[e] == 1) {
-                int64_t n64 = (exf[e] + 65535) >> 16;
-                int need = n64 > 100000 ? 100000 :
-                           n64 < -100000 ? -100000 : (int)n64;
-                if (need > xlo) xlo = need;
-            } else if (etype[e] == -1) {
-                int64_t n64 = exf[e] >> 16;
-                int need = n64 > 100000 ? 100000 :
-                           n64 < -100000 ? -100000 : (int)n64;
-                if (need < xhi) xhi = need;
-            } else if (B[e] * (y + 0.5f) + C[e] < 0) {
-                empty = true;
-            }
-            exf[e] += estepf[e];
-        }
-        if (empty || xlo > xhi) continue;
-        uint32_t *__restrict__ row = &g_fb[y * FB_STRIDE];
-        float *__restrict__ zrow = &g_zb[y * FB_STRIDE];
-#ifdef HOST_TEST
-        PERF_ADD(&g_perf_spans, 1);
-        PERF_ADD(&g_perf_px, xhi - xlo + 1);
-        PERF_ADD(&g_perf_tpx, xhi - xlo + 1);
-        PERF_ADD(&g_perf_phase_px[g_perf_phase], xhi - xlo + 1);
-        if (!no_fog && !full_fog) PERF_ADD(&g_perf_fogpx, xhi - xlo + 1);
-#endif
-        float iz_lo = iz_c + diz_dx * (float)xlo + diz_dy * (float)y;
-        float U_lo = U_c + dU_dx * (float)xlo + dU_dy * (float)y;
-        float V_lo = V_c + dV_dx * (float)xlo + dV_dy * (float)y;
-        if (full_fog) {
-            fill_span_opaque(row, zrow, xlo, xhi, iz_lo, diz_dx,
-                             xlo, g_fog_col);
-            continue;
-        }
-        // blocos de 8 px: divisao (u=U/iz) so nas fronteiras
-        // do bloco (reaproveitada do bloco anterior), passo
-        // linear dentro; fog e mip por bloco.
-        float u_a = 0, v_a = 0;
-        {
-            float iz0b = iz_lo > 0.0f ? iz_lo : 1e-6f;
-            float inv0 = 1.0f / iz0b;
-            u_a = U_lo * inv0;
-            v_a = V_lo * inv0;
-        }
-        uint32_t tint_rb = ((uint32_t)tr << 16) | (uint32_t)tb;
-        for (int bx = xlo; bx <= xhi; bx += 8) {
-            int exx = bx + 7 < xhi ? bx + 7 : xhi;
-            float t0 = (float)(bx - xlo);
-            float iz_a = iz_lo + diz_dx * t0;
-            if (iz_a <= 0.0f) iz_a = 1e-6f;
-            float inv_iz = 1.0f / iz_a;
-            // u/v no inicio do proximo bloco (bx+8)
-            float tn = t0 + 8.0f;
-            float iz_n = iz_lo + diz_dx * tn;
-            if (iz_n <= 0.0f) iz_n = 1e-6f;
-            float inv_n = 1.0f / iz_n;
-            float u_n = (U_lo + dU_dx * tn) * inv_n;
-            float v_n = (V_lo + dV_dx * tn) * inv_n;
-            float du = (u_n - u_a) * 0.125f;
-            float dv = (v_n - v_a) * 0.125f;
-            float wdt = (float)(exx - bx);
-            // mip pela densidade de texel (horizontal e
-            // vertical: chao perto do horizonte minifica em v)
-            float dv_dy = (dV_dy - v_a * diz_dy) * inv_iz;
-            float du_dy = (dU_dy - u_a * diz_dy) * inv_iz;
-            float dens = fmaxf(fmaxf(fabsf(du), fabsf(dv)),
-                               fmaxf(fabsf(du_dy), fabsf(dv_dy))) *
-                         (float)TEX_SZ;
-            int mip = dens <= 0.75f ? 0 : dens <= 1.5f ? 1 :
-                      dens <= 3.0f ? 2 : 3;
-            int msz = TEX_SZ >> mip;
-            const uint32_t *mp = texels + TEX_MIP_OFF[mip];
-            // v1.2.13 cache de textura ja modulada pelo tint
-            // (poucos tints repetem: sombra da face x ambiente);
-            // tira as 2 multiplicacoes por pixel do caminho quente
-            bool modulated = white;
-            if (!white) {
-                struct TexTintCache { uint32_t tint; int tex, mip;
-                    uint32_t data[128 * 128]; };
-                static TexTintCache cache[2][48]; // faixa de cima/baixo (2 nucleos)
-                static int cache_next[2] = {0, 0};
-                int cset = clip_y0 > 0 ? 1 : 0;
-                TexTintCache *hit = nullptr;
-                for (int i = 0; i < 48; i++)
-                    if (cache[cset][i].tint == tint && cache[cset][i].tex == tex &&
-                        cache[cset][i].mip == mip) { hit = &cache[cset][i]; break; }
-                if (!hit) {
-                    hit = &cache[cset][cache_next[cset]];
-                    cache_next[cset] = (cache_next[cset] + 1) % 48;
-                    hit->tint = tint; hit->tex = tex; hit->mip = mip;
-                    uint32_t rb_t = ((uint32_t)tr << 16) | (uint32_t)tb;
-                    for (int i = 0; i < msz * msz; i++) {
-                        uint32_t c = mp[i];
-                        hit->data[i] =
-                            ((((c & 0xFF00FFu) * rb_t) >> 8) & 0xFF00FFu) |
-                            ((((c & 0x00FF00u) * (uint32_t)tg) >> 8) &
-                             0x00FF00u);
-                    }
-                }
-                mp = hit->data;
-                modulated = true; // ja modulado (so neste bloco)
-            }
-            int fog_a = 0;
-            if (!no_fog) {
-                float iz_m = iz_lo + diz_dx * (t0 + wdt * 0.5f);
-                if (iz_m < 1.0f / g_fog_near) {
-                    int idx = (int)(iz_m * 65536.0f);
-                    if (idx < 0) idx = 0;
-                    if (idx > 1023) idx = 1023;
-                    fog_a = g_fog_lut[idx];
-                }
-            }
-            // uv em ponto fixo 8 bits: sem mul/conversao float
-            // por pixel (o offset 1024 mantem positivo p/ wrap)
-            int u_fx = (int)((u_a + 1024.0f) * (float)(msz << 8));
-            int v_fx = (int)((v_a + 1024.0f) * (float)(msz << 8));
-            int du_fx = (int)(du * (float)(msz << 8));
-            int dv_fx = (int)(dv * (float)(msz << 8));
-            int msk = msz - 1;
-            float t = t0;
-            for (int x = bx; x <= exx; x++, t += 1.0f) {
-                float iz = iz_lo + diz_dx * t;
-                if (iz > zrow[x]) {
-                    uint32_t c = mp[((v_fx >> 8) & msk) * msz +
-                                    ((u_fx >> 8) & msk)];
-                    if (!modulated) {
-                        uint32_t rb =
-                            (((c & 0xFF00FFu) * tint_rb) >> 8) &
-                            0xFF00FFu;
-                        uint32_t gg =
-                            (((c & 0x00FF00u) * (uint32_t)tg) >> 8) &
-                            0x00FF00u;
-                        c = rb | gg;
-                    }
-                    if (fog_a >= 8) c = blendc(c, g_fog_col, fog_a);
-                    row[x] = c;
-                    zrow[x] = iz;
-                }
-                u_fx += du_fx; v_fx += dv_fx;
-            }
-            u_a = u_n; v_a = v_n; // fronteira do proximo bloco
-        }
-    }
-}
-static void raster_ttri(float x0, float y0, float iz0,
-                        float u0, float v0,
-                        float x1, float y1, float iz1,
-                        float u1, float v1,
-                        float x2, float y2, float iz2,
-                        float u2, float v2,
-                        int tex, uint32_t tint) {
-    if (g_cap_recording) { // grava p/ reproduzir em faixas
-        DrawCmd *c = cap_push(CAP_TTRI);
-        c->f[0] = x0; c->f[1] = y0; c->f[2] = iz0;
-        c->f[3] = x1; c->f[4] = y1; c->f[5] = iz1;
-        c->f[6] = x2; c->f[7] = y2; c->f[8] = iz2;
-        c->uv[0] = u0; c->uv[1] = v0;
-        c->uv[2] = u1; c->uv[3] = v1;
-        c->uv[4] = u2; c->uv[5] = v2;
-        c->color = tint; c->alpha = 255;
-        c->i[2] = tex;
-        float bx0 = fminf(x0, fminf(x1, x2));
-        float bx1 = fmaxf(x0, fmaxf(x1, x2));
-        float by0 = fminf(y0, fminf(y1, y2));
-        float by1 = fmaxf(y0, fmaxf(y1, y2));
-        bx0 = clampf(bx0, 0, (float)g_rw);
-        bx1 = clampf(bx1, 0, (float)g_rw);
-        by0 = clampf(by0, 0, (float)g_rh);
-        by1 = clampf(by1, 0, (float)g_rh);
-        c->i[0] = fast_floor_i(by0);
-        c->i[1] = fast_ceil_i(by1);
-        // custo maior por px que o flat (amostra+modula)
-        cap_cost_y((by0 + by1) * 0.5f, (c->i[0] + c->i[1]) >> 1,
-                   (bx1 - bx0) * (by1 - by0) * 0.9f + 8.0f);
-        return;
-    }
-    raster_ttri_band(x0, y0, iz0, u0, v0, x1, y1, iz1, u1, v1,
-                     x2, y2, iz2, u2, v2, tex, tint, 0, g_rh);
-}
 static void raster_tri(float x0, float y0, float iz0, float x1, float y1, float iz1,
                        float x2, float y2, float iz2, uint32_t color, int alpha) {
     if (g_cap_recording) { // v0.6.3 grava p/ reproduzir em faixas
@@ -2011,174 +1375,8 @@ static void quad_world(const V3 &a, const V3 &b, const V3 &c, const V3 &d, uint3
     quad_cam(to_cam(a), to_cam(b), to_cam(c), to_cam(d), color, alpha);
 }
 
-// v1.2.13 triangulo texturizado em espaco de camera, com o
-// mesmo clip (near + 4 lados) do tri_cam; uv interpola no clip.
-static void tri_tex_cam(V3 a, V3 b, V3 c,
-                        float ua, float va, float ub, float vb,
-                        float uc, float vc,
-                        int tex, uint32_t tint) {
-    const float NEAR = 0.45f;
-    float minz = fminf(a.z, fminf(b.z, c.z));
-    if (minz > FOG_FAR + 40.0f) return;
-    if (minz >= NEAR) {
-        float kx = cam_tan * CAM_ASPECT, ky = cam_tan;
-        if ((a.x > a.z * kx && b.x > b.z * kx && c.x > c.z * kx) ||
-            (a.x < -a.z * kx && b.x < -b.z * kx && c.x < -c.z * kx) ||
-            (a.y > a.z * ky && b.y > b.z * ky && c.y > c.z * ky) ||
-            (a.y < -a.z * ky && b.y < -b.z * ky && c.y < -c.z * ky))
-            return;
-    }
-    V3 poly[8] = {a, b, c};
-    float pu[8] = {ua, ub, uc}, pv[8] = {va, vb, vc};
-    int n = 3;
-    const float kx = cam_tan * CAM_ASPECT * 1.002f;
-    const float ky = cam_tan * 1.002f;
-    auto plane_val = [&](int plane, const V3 &p) {
-        switch (plane) {
-        case 0: return p.z - NEAR;
-        case 1: return p.z * kx - p.x;
-        case 2: return p.z * kx + p.x;
-        case 3: return p.z * ky - p.y;
-        default: return p.z * ky + p.y;
-        }
-    };
-    bool all_in = true;
-    for (int i = 0; i < 3 && all_in; i++) {
-        const V3 &p = poly[i];
-        if (p.z < NEAR || p.x > p.z * kx || p.x < -p.z * kx ||
-            p.y > p.z * ky || p.y < -p.z * ky)
-            all_in = false;
-    }
-    for (int plane = 0; !all_in && plane < 5 && n >= 3; plane++) {
-        V3 clipped[8];
-        float cu[8], cv[8];
-        int m = 0;
-        for (int i = 0; i < n; i++) {
-            int j = (i + 1) % n;
-            V3 cur = poly[i], nxt = poly[j];
-            float vc0 = plane_val(plane, cur);
-            float vn = plane_val(plane, nxt);
-            if (vc0 >= 0) {
-                clipped[m] = cur; cu[m] = pu[i]; cv[m] = pv[i]; m++;
-            }
-            if ((vc0 >= 0) != (vn >= 0)) {
-                float t = vc0 / (vc0 - vn);
-                clipped[m] = V3(lerpf(cur.x, nxt.x, t),
-                                lerpf(cur.y, nxt.y, t),
-                                lerpf(cur.z, nxt.z, t));
-                cu[m] = lerpf(pu[i], pu[j], t);
-                cv[m] = lerpf(pv[i], pv[j], t);
-                m++;
-            }
-        }
-        n = m;
-        for (int i = 0; i < n; i++) {
-            poly[i] = clipped[i]; pu[i] = cu[i]; pv[i] = cv[i];
-        }
-    }
-    if (n < 3) return;
-    uint32_t tint_a = tint_ambient(tint);
-    float sx[8], sy[8], iz[8];
-    for (int i = 0; i < n; i++) {
-        float invz = 1.0f / poly[i].z;
-        sx[i] = g_rw * 0.5f + poly[i].x * invz * g_proj_x;
-        sy[i] = g_rh * 0.5f - poly[i].y * invz * g_proj_y;
-        iz[i] = invz;
-    }
-    for (int i = 1; i + 1 < n; i++)
-        raster_ttri(sx[0], sy[0], iz[0], pu[0], pv[0],
-                    sx[i], sy[i], iz[i], pu[i], pv[i],
-                    sx[i + 1], sy[i + 1], iz[i + 1],
-                    pu[i + 1], pv[i + 1], tex, tint_a);
-}
-// quad texturizado (a,b,c,d) com uv explicito por canto
-static void quad_tex_cam(const V3 &a, const V3 &b, const V3 &c,
-                         const V3 &d,
-                         float ua, float va, float ub, float vb,
-                         float uc, float vc, float ud, float vd,
-                         int tex, uint32_t tint) {
-    tri_tex_cam(a, b, c, ua, va, ub, vb, uc, vc, tex, tint);
-    tri_tex_cam(a, c, d, ua, va, uc, vc, ud, vd, tex, tint);
-}
-static void quad_world_tex(const V3 &a, const V3 &b, const V3 &c,
-                           const V3 &d,
-                           float ua, float va, float ub, float vb,
-                           float uc, float vc, float ud, float vd,
-                           int tex, uint32_t tint) {
-    quad_tex_cam(to_cam(a), to_cam(b), to_cam(c), to_cam(d),
-                 ua, va, ub, vb, uc, vc, ud, vd, tex, tint);
-}
-static void tri_world_tex(const V3 &a, const V3 &b, const V3 &c,
-                          float ua, float va, float ub, float vb,
-                          float uc, float vc,
-                          int tex, uint32_t tint) {
-    tri_tex_cam(to_cam(a), to_cam(b), to_cam(c),
-                ua, va, ub, vb, uc, vc, tex, tint);
-}
-// Retangulo de chao alinhado aos eixos: texturizado se o centro
-// esta dentro do corte, senao cor solida = media da textura
-// modulada pelo tint (transicao sem pipoco). uv pelo mundo /
-// tile_m: a textura continua entre pedacos vizinhos.
-static void quad_ground(float x0, float z0, float x1, float z1,
-                        float y, int tex, float tile_m,
-                        uint32_t tint = 0xFFFFFF) {
-    float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
-    if (tex_near_xz(cx, cz)) {
-        float s = 1.0f / tile_m;
-        quad_world_tex(V3(x0, y, z0), V3(x1, y, z0),
-                       V3(x1, y, z1), V3(x0, y, z1),
-                       x0 * s, z0 * s, x1 * s, z0 * s,
-                       x1 * s, z1 * s, x0 * s, z1 * s, tex, tint);
-    } else {
-        quad_world(V3(x0, y, z0), V3(x1, y, z0),
-                   V3(x1, y, z1), V3(x0, y, z1),
-                   tex_flat_color(tex, tint));
-    }
-}
-
-// v1.1.6 arma Quaternius exata na mao (mesh inteiro, cores
-// originais). Origem = empunhadura do modelo; pitch baixa o cano.
-static void draw_qgun(const QGun &q, float x, float y, float z,
-                      float yaw, float pitch, float target_len,
-                      uint32_t tint = 0) {
-    float sc = target_len / q.len;
-    float s = sinf(yaw), c = cosf(yaw);
-    float cp = cosf(pitch), sp = sinf(pitch);
-    static V3 gcam[3100];
-    static float gsx[3100], gsy[3100], giz[3100];
-    static uint8_t gin[3100];
-    float kx = cam_tan * CAM_ASPECT * 1.002f;
-    float ky = cam_tan * 1.002f;
-    for (int i = 0; i < q.nverts; i++) {
-        float lx = q.verts[i * 3] * sc, ly = q.verts[i * 3 + 1] * sc,
-              lz = q.verts[i * 3 + 2] * sc;
-        float ry = ly * cp - lz * sp, rz = ly * sp + lz * cp;
-        V3 w(x + lx * c + rz * s, y + ry, z - lx * s + rz * c);
-        V3 p = to_cam(w);
-        gcam[i] = p;
-        gin[i] = cam_inside(p, kx, ky) ? 1 : 0;
-        if (gin[i]) proj_cam(p, gsx[i], gsy[i], giz[i]);
-    }
-    for (int t = 0; t < q.ntris; t++) {
-        int a = q.tris[t * 3], b = q.tris[t * 3 + 1],
-            d = q.tris[t * 3 + 2];
-        uint32_t col = tint ? tint : q.cols[t];
-        if (gin[a] && gin[b] && gin[d]) {
-            float area = (gsx[b] - gsx[a]) * (gsy[d] - gsy[a]) -
-                         (gsy[b] - gsy[a]) * (gsx[d] - gsx[a]);
-            // v1.1.7: projecao tem Y p/ baixo, face frontal do
-            // mesh (winding externo) tem area NEGATIVA na tela.
-            // O sinal estava invertido: desenhava so o verso e
-            // a arma/carro parecia transparente.
-            if (area >= 0) continue;
-            raster_tri(gsx[a], gsy[a], giz[a], gsx[b], gsy[b],
-                       giz[b], gsx[d], gsy[d], giz[d],
-                       tint_ambient(col), 255);
-        } else {
-            tri_cam(gcam[a], gcam[b], gcam[d], col, 255);
-        }
-    }
-}
+// v1.2.0 fachadas e decalques do Downtown City MegaKit
+#include "facades.h"
 // screen-space 3D line (tracers); skipped if either end is behind the camera
 static void line_world_band(const V3 &a, const V3 &b, uint32_t color,
                             int clip_y0, int clip_y1) {
@@ -2260,85 +1458,6 @@ static void draw_box(const V3 &c, float hx, float hy, float hz, float yaw, uint3
             quad_cam(corner[FACES[f][0]], corner[FACES[f][1]], corner[FACES[f][2]], corner[FACES[f][3]], col, alpha);
     }
 }
-
-// v1.2.13 caixa texturizada (yaw 0: predios/casa): faces
-// laterais com tex_side, topo com tex_top, uv pelo mundo
-// (continuidade entre faces vizinhas e predios), sombreamento
-// por face igual ao draw_box. Longe o chamador usa draw_box
-// com a media da textura.
-static void draw_box_tex(const V3 &c, float hx, float hy, float hz,
-                         int tex_side, float tile_side,
-                         uint32_t tint_side,
-                         int tex_top, float tile_top,
-                         uint32_t tint_top) {
-#ifdef HOST_TEST
-    g_perf_boxes++;
-#endif
-    if (!sphere_visible(c.x, c.y, c.z, hx + hy + hz)) return;
-    V3 corner[8];
-    V3 wcorner[8];
-    for (int i = 0; i < 8; i++) {
-        float lx = (i & 1) ? hx : -hx;
-        float ly = (i & 2) ? hy : -hy;
-        float lz = (i & 4) ? hz : -hz;
-        wcorner[i] = V3(c.x + lx, c.y + ly, c.z + lz);
-        corner[i] = to_cam(wcorner[i]);
-    }
-    static const int FACES[5][4] = {
-        {1, 3, 7, 5}, {4, 6, 2, 0}, {2, 6, 7, 3}, {5, 7, 6, 4},
-        {0, 2, 3, 1}};
-    static const float SHADE[5] = {0.82f, 0.62f, 1.08f, 0.95f, 0.72f};
-    const float NX[5] = {1, -1, 0, 0, 0};
-    const float NY[5] = {0, 0, 1, 0, 0};
-    const float NZ[5] = {0, 0, 0, 1, -1};
-    const float OFF[5] = {hx, hx, hy, hz, hz};
-    float vx = cam_pos.x - c.x, vy = cam_pos.y - c.y,
-          vz = cam_pos.z - c.z;
-    float bsx[8], bsy[8], biz[8];
-    bool projected = g_cena_on &&
-                     project_box(corner, bsx, bsy, biz);
-    for (int f = 0; f < 5; f++) {
-        if (NX[f] * vx + NY[f] * vy + NZ[f] * vz <= OFF[f])
-            continue; // back face
-        bool top = f == 2;
-        int tex = top ? tex_top : tex_side;
-        float tile = top ? tile_top : tile_side;
-        uint32_t tint = top ? tint_top
-                            : shade(tint_side, SHADE[f]);
-        float uu[4], vv[4];
-        for (int k = 0; k < 4; k++) {
-            const V3 &w = wcorner[FACES[f][k]];
-            if (top) {
-                uu[k] = w.x / tile; vv[k] = w.z / tile;
-            } else if (f < 2) {
-                uu[k] = w.z / tile; vv[k] = -w.y / tile;
-            } else {
-                uu[k] = w.x / tile; vv[k] = -w.y / tile;
-            }
-        }
-        if (projected) {
-            const int *idx = FACES[f];
-            uint32_t ta = tint_ambient(tint);
-            raster_ttri(bsx[idx[0]], bsy[idx[0]], biz[idx[0]],
-                        uu[0], vv[0],
-                        bsx[idx[1]], bsy[idx[1]], biz[idx[1]],
-                        uu[1], vv[1],
-                        bsx[idx[2]], bsy[idx[2]], biz[idx[2]],
-                        uu[2], vv[2], tex, ta);
-            raster_ttri(bsx[idx[0]], bsy[idx[0]], biz[idx[0]],
-                        uu[0], vv[0],
-                        bsx[idx[2]], bsy[idx[2]], biz[idx[2]],
-                        uu[2], vv[2],
-                        bsx[idx[3]], bsy[idx[3]], biz[idx[3]],
-                        uu[3], vv[3], tex, ta);
-        } else {
-            quad_tex_cam(corner[FACES[f][0]], corner[FACES[f][1]],
-                         corner[FACES[f][2]], corner[FACES[f][3]],
-                         uu[0], vv[0], uu[1], vv[1],
-                         uu[2], vv[2], uu[3], vv[3], tex, tint);
-        }
-    }
-}
 // v3.18: round (octagon) ground blob with near-camera fade. The
 // old axis-aligned SQUARE at y=0.14, right under the camera,
 // projected into a huge straight-edged dark/blue band across the
@@ -2348,13 +1467,7 @@ static void draw_box_tex(const V3 &c, float hx, float hy, float hz,
 static void ground_blob(float x, float z, float r, uint32_t col,
                         int alpha, float y) {
     float dc = len2_xz(x - cam_pos.x, z - cam_pos.z);
-    // v1.2.4: fade pela BORDA mais perto da camera, nao pelo
-    // centro. Blob grande centrado fora do quadro, com a borda
-    // encostando na camera, passava com alpha cheio e projetava
-    // a faixa escura larga da foto do Arthur (Porto Sul).
-    float d_edge = dc - r;
-    if (d_edge < 0) d_edge = 0;
-    float fade = clampf((d_edge - 1.0f) / 4.0f, 0.0f, 1.0f);
+    float fade = clampf((dc - r * 0.9f) / (r * 1.6f), 0.0f, 1.0f);
     int a = (int)(alpha * fade);
     if (a < 4) return;
     static const float OX[8] = {1, 0.7071f, 0, -0.7071f,
@@ -2373,13 +1486,6 @@ static void draw_shadow_blob(float x, float z, float r, int alpha = 90,
     int a = (int)(alpha * (0.25f + 0.75f * g_daylight)); // faint at night
     if (a < 4) return;
     ground_blob(x, z, r, 0x101418, a, y);
-}
-// v1.2.4: alpha de pilar/pad de objetivo some com a camera
-// perto/dentro (pad alpha perto da camera vira faixa na tela).
-static int pillar_alpha(float x, float z, int base) {
-    float dc = len2_xz(x - cam_pos.x, z - cam_pos.z);
-    float f = clampf((dc - 5.0f) / 5.0f, 0.0f, 1.0f);
-    return (int)(base * f);
 }
 // Box with full yaw/pitch/roll (helicopter body parts tilt in flight).
 // Local axes: +x right, +y up, +z forward (yaw 0 faces +Z, like draw_box).
@@ -2737,7 +1843,7 @@ static void cap_replay_band(int y0, int y1, int n, bool need_clear) {
         // (conservador: na duvida desenha; linha nao guarda
         // faixa de tela e sempre reproduz, sao poucas).
         if (g_gravar_on) {
-            if (c.kind == CAP_TRI || c.kind == CAP_TTRI) {
+            if (c.kind == CAP_TRI || c.kind == CAP_TEXTRI) {
                 if (c.i[1] < y0 || c.i[0] >= y1) continue;
             } else if (c.kind == CAP_RECT) {
                 if (c.i[3] > 0 &&
@@ -2764,14 +1870,8 @@ static void cap_replay_band(int y0, int y1, int n, bool need_clear) {
                             c.f[5], c.f[6], c.f[7], c.f[8], c.color,
                             c.alpha, y0, y1);
             break;
-        case CAP_TTRI:
-            raster_ttri_band(c.f[0], c.f[1], c.f[2],
-                             c.uv[0], c.uv[1],
-                             c.f[3], c.f[4], c.f[5],
-                             c.uv[2], c.uv[3],
-                             c.f[6], c.f[7], c.f[8],
-                             c.uv[4], c.uv[5],
-                             c.i[2], c.color, y0, y1);
+        case CAP_TEXTRI:
+            raster_textri_band(c.f, g_fac_tris[c.i[2]], y0, y1);
             break;
         case CAP_RECT:
             rect2d_band(c.i[0], c.i[1], c.i[2], c.i[3], c.color,
@@ -2806,6 +1906,7 @@ static void cap_flush_single() {
     cap_replay_band(0, g_rh, g_cap_n, g_cap_need_clear);
     g_cap_n = 0;
     g_cap_ntexts = 0;
+    g_fac_ntris = 0;
     g_cap_need_clear = false;
     g_cap_flushes++;
     g_cap_recording = was;
@@ -3055,19 +2156,19 @@ static void cap_sort_opaque(int n) {
         int b = (int)(iz * 230.0f);
         return b < 0 ? 0 : b > 511 ? 511 : b;
     };
+    // texturizado opaco (v1.2.0) entra na mesma ordenacao
+    auto solid = [](const DrawCmd &c) {
+        return (c.kind == CAP_TRI || c.kind == CAP_TEXTRI) &&
+               c.alpha >= 255;
+    };
     int k = 0;
     while (k < n) {
-        if ((g_cap_cmds[k].kind != CAP_TRI &&
-             g_cap_cmds[k].kind != CAP_TTRI) ||
-            g_cap_cmds[k].alpha < 255) {
+        if (!solid(g_cap_cmds[k])) {
             k++;
             continue;
         }
         int seg0 = k;
-        while (k < n &&
-               (g_cap_cmds[k].kind == CAP_TRI ||
-                g_cap_cmds[k].kind == CAP_TTRI) &&
-               g_cap_cmds[k].alpha >= 255)
+        while (k < n && solid(g_cap_cmds[k]))
             k++;
         int seg_n = k - seg0;
         if (seg_n < 8) continue;
@@ -3183,7 +2284,6 @@ static void preconvert_source(bool quality, bool sharpen,
             }
             continue;
         }
-        uint32_t flat_c = 0xFFFFFFFFu, flat_dst = 0;
         for (int x = 0; x < rw; x++) {
             uint32_t c = src[x];
             if (!sharpen) { // v3.22 fx>=1: contraste so, sem unsharp
@@ -3196,22 +2296,10 @@ static void preconvert_source(bool quality, bool sharpen,
             uint32_t l = src[x > 0 ? x - 1 : 0];
             uint32_t r = src[x < rw - 1 ? x + 1 : rw - 1];
             if (c == l && c == r) { // flat run: contrast only
-                // v1.2.7: NAO copiar dst[x-1] aqui. O 1o pixel da
-                // corrida e borda (sharpen contra o vizinho de
-                // outra cor: calcada clara escurecia o asfalto,
-                // personagem/sombra clareava); copiar esse pixel
-                // espalhava a cor da borda pela corrida inteira
-                // = faixa horizontal larga na rua (foto v1.2.6,
-                // Porto Sul 08:57; em todo lugar/horario com
-                // fx=0). Interior plano e contraste puro, com
-                // cache da ultima cor plana p/ nao custar LUT.
-                if (c != flat_c) {
-                    flat_c = c;
-                    flat_dst = xex_video_rgb(lut[(c >> 16) & 0xFF],
-                                             lut[(c >> 8) & 0xFF],
-                                             lut[c & 0xFF]);
-                }
-                dst[x] = flat_dst;
+                if (x > 0 && c == src[x - 1]) { dst[x] = dst[x - 1]; continue; }
+                dst[x] = xex_video_rgb(lut[(c >> 16) & 0xFF],
+                                       lut[(c >> 8) & 0xFF],
+                                       lut[c & 0xFF]);
                 continue;
             }
             int R = (int)((c >> 16) & 0xFF), G = (int)((c >> 8) & 0xFF),
@@ -3246,7 +2334,7 @@ static void downsample_box(int dw, int dh, const uint32_t *src_fb,
     }
     // mapa de colunas precomputado (divisao por pixel e cara
     // no Xenon; geometria muda raramente)
-    static int16_t sx_map[MAXRW], sx1_map[MAXRW];
+    static int16_t sx_map[1280], sx1_map[1280];
     static int sx_dw = 0, sx_rw = 0;
     if (dw != sx_dw || rw != sx_rw) {
         sx_dw = dw; sx_rw = rw;
@@ -3316,7 +2404,9 @@ static void blit_to_window(const xex_frame &f,
                                   ? (int16_t)((y - a_oy) * rh / a_dh) : -1;
         }
         const uint32_t black = xex_video_rgb(0, 0, 0);
-        preconvert_source(true, fx == 0, src_fb, rw, rh); // contraste+sharpen
+        // v1.2.0: sem nitidez por cima das texturas (ja tem detalhe;
+        // realcar serrilha e custa caro no nucleo do blit)
+        preconvert_source(true, fx == 0 && !facades_on(), src_fb, rw, rh); // contraste+sharpen
         const bool mapped = ww <= 2560 && wh <= 1440;
         for (int y = 0; y < wh; y++) {
             uint32_t *dst = f.pixels + (f.window_y + y) * f.pitch + f.window_x;
@@ -3463,7 +2553,8 @@ static void blit_to_window(const xex_frame &f,
     if (geo_dw < rw || geo_dh < rh)
         downsample_box(geo_dw, geo_dh, src_fb, rw, rh); // v3.22 kernel supersample
     else
-        preconvert_source(true, fx == 0 && ww <= 640, src_fb, rw, rh);
+        preconvert_source(true, fx == 0 && ww <= 640 && !facades_on(),
+                          src_fb, rw, rh);
     const uint32_t black = xex_video_rgb(0, 0, 0);
     if (direta) { // v0.6.5: mesmo resultado, sem ler o plano
         const int tiles_x_d = (ww + 31) / 32;
@@ -4134,11 +3225,9 @@ static const float CITY_HALF = GRID * PITCH * 0.5f; // 432
 // a pe na agua nada devagar (sem afogar).
 static const float PIER_EAST_Z = -96.0f, PIER_SOUTH_X = 96.0f;
 static bool on_pier(float x, float z) {
-    // v1.2.5: pier comeca na areia (CITY_HALF+16), nao invade
-    // a rua/quarteirao da cidade
-    return (x > CITY_HALF + 15.0f && x < CITY_HALF + 33.0f &&
+    return (x > CITY_HALF - 8.0f && x < CITY_HALF + 33.0f &&
             fabsf(z - PIER_EAST_Z) < 3.0f) ||
-           (z > CITY_HALF + 15.0f && z < CITY_HALF + 33.0f &&
+           (z > CITY_HALF - 8.0f && z < CITY_HALF + 33.0f &&
             fabsf(x - PIER_SOUTH_X) < 3.0f);
 }
 // ---- v3.19 archipelago: 3 small islands south of the city ----
@@ -4281,7 +3370,7 @@ static int port_at(float x, float z, float max_d) {
 // v2.0 landmarks. House/garage share a block just west of spawn:
 // house on the west half, open garage pad on the east half by the road.
 static const float HOUSE_X = -31.0f, HOUSE_Z = 24.0f;
-static const float GARAGE_X = -15.0f, GARAGE_Z = 24.0f; // v1.2.5: fora da via (borda do quarteirao x=-7)
+static const float GARAGE_X = -11.0f, GARAGE_Z = 24.0f;
 // Ground helipads on park lots (reachable on foot): the original 3
 // plus 2 in the expansion ring (NE and SW corners of town).
 static const int HELIPAD_N = 5;
@@ -4586,21 +3675,11 @@ static void gen_city() {
                         uint32_t ph = hash2(i * 41 + r * 7 + c, j * 19 + c);
                         if (ph % 4 == 0) continue; // empty bay
                         {   // v3.1 parked mix (raw vehicle type ids)
-                            // v1.1.8: estacionadas incluem as 3
-                            // motos (popular comum, chopper e
-                            // esportiva raras)
-                            static const int PARK_MIX[20] =
-                                {0,0,2,12,13,7,4,14,3,0,
-                                 2,6,5,15,12,7,1,1,18,19};
-                            int vt = PARK_MIX[ph % 20];
-                            // ids crus (enum vem depois): 1/18/19
-                            // sao as motos popular/chopper/esportiva
-                            bool vt_moto = vt == 1 || vt == 18 ||
-                                           vt == 19;
-                            float hl = vt == 6 ? 3.6f : vt == 7 ? 2.7f :
-                                       vt_moto ? 1.10f : 2.15f;
-                            float hw = vt == 6 ? 1.25f :
-                                       vt_moto ? 0.34f : 0.95f;
+                            static const int PARK_MIX[16] =
+                                {0,0,2,12,13,7,4,14,3,0,2,6,5,15,12,7};
+                            int vt = PARK_MIX[ph % 16];
+                            float hl = vt == 6 ? 3.6f : vt == 7 ? 2.7f : 2.15f;
+                            float hw = vt == 6 ? 1.25f : 0.95f;
                             add_prop(i, j, 6, cx - 12.0f + c * 8.0f,
                                      cz + (r ? 9.5f : -9.5f), 0,
                                      hw, hl, 1.35f, CAR_COLS[ph % 8], vt);
@@ -4828,11 +3907,7 @@ static int block_index(float v) {
 }
 static bool prop_collides(const Prop &p) {
     if (p.kind == 6 && p.taken) return false; // v3.5: bay is empty
-    // v1.2.1: banco (5) e plantador (4) tambem barram o corpo
-    // (antes dava p/ atravessar); pulando por cima (feet_y >=
-    // topo) continua passando, como nos outros props baixos.
-    return p.kind == 2 || p.kind == 3 || p.kind == 4 ||
-           p.kind == 5 || p.kind == 6 || p.kind == 7 ||
+    return p.kind == 2 || p.kind == 3 || p.kind == 6 || p.kind == 7 ||
            p.kind == 8 || p.kind == 9;
 }
 // v3.16: last static-collision contact (for dents/damage kind)
@@ -4979,10 +4054,7 @@ static bool collide_buildings(float &x, float &z, float r, float feet_y) {
             int blk = i * GRID + j;
             for (int k = 0; k < g_block_nbld[blk]; k++) {
                 const Building &b = g_buildings[g_block_bld[blk][k]];
-                // v1.2.1: abaixo da rua (trincheira do metro)
-                // nao colide com a superficie
-                if (b.h <= 0 || feet_y >= b.h || feet_y < -0.2f)
-                    continue;
+                if (b.h <= 0 || feet_y >= b.h) continue;
                 float dx = x - b.x, dz = z - b.z;
                 if (fabsf(dx) > b.hx + r || fabsf(dz) > b.hz + r) continue;
                 float px = b.hx + r - fabsf(dx);
@@ -4995,8 +4067,7 @@ static bool collide_buildings(float &x, float &z, float r, float feet_y) {
             }
             for (int k = 0; k < g_block_nprop[blk]; k++) {
                 const Prop &p = g_props[g_block_prop[blk][k]];
-                if (!prop_collides(p) || feet_y >= p.y + p.h ||
-                    feet_y < p.y - 0.2f) continue;
+                if (!prop_collides(p) || feet_y >= p.y + p.h) continue;
                 float dx = x - p.x, dz = z - p.z;
                 if (fabsf(dx) > p.hx + r || fabsf(dz) > p.hz + r) continue;
                 float px = p.hx + r - fabsf(dx);
@@ -5305,32 +4376,12 @@ enum VehicleType { VT_HATCH = 0, VT_MOTO, VT_SEDAN, VT_SPORTS,
                    VT_SUV, VT_PICKUP, VT_TAXI, VT_CONVERTIBLE,
                    // v0.5.0 anexados: jeep armado raro + blindado
                    VT_JEEP, VT_ARMORED,
-                   // v1.1.8 anexados: VT_MOTO (1) vira a popular
-                   // (save/protocolo antigos intactos); chopper e
-                   // esportiva entram no fim (18/19).
-                   VT_CHOPPER, VT_MOTO_SPORT,
-                   // v1.2.12 anexados: transporte aquatico novo
-                   VT_JETSKI, VT_LANCHA, VT_PESCA,
                    VT_COUNT };
-// v1.1.8: as tres motos compartilham wheelie/piloto/camera/
-// colisao/touch; use sempre este helper, nunca == VT_MOTO.
-static bool is_moto(int type) {
-    return type == VT_MOTO || type == VT_CHOPPER ||
-           type == VT_MOTO_SPORT;
-}
-// v1.2.12: barco/jetski/lancha/pesca compartilham agua,
-// pier, camera e colisao; use sempre este helper.
-static bool is_boat(int type) {
-    return type == VT_BOAT || type == VT_JETSKI ||
-           type == VT_LANCHA || type == VT_PESCA;
-}
 static const char *VEHICLE_NAMES[VT_COUNT] = {
-    "HATCH POPULAR", "MOTO POPULAR", "SEDA", "ESPORTIVO",
-    "CLASSICO", "HOT ROD", "CAMINHAO", "VAN", "VIATURA",
-    "VAN DA POLICIA", "ONIBUS", "BARCO", "SUV", "PICAPE",
-    "TAXI", "CONVERSIVEL", "JEEP ARMADO", "BLINDADO",
-    "MOTO CHOPPER", "MOTO ESPORTIVA", "JETSKI", "LANCHA",
-    "BARCO DE PESCA"};
+    "HATCH POPULAR", "MOTO", "SEDA", "ESPORTIVO", "CLASSICO",
+    "HOT ROD", "CAMINHAO", "VAN", "VIATURA", "VAN DA POLICIA",
+    "ONIBUS", "BARCO", "SUV", "PICAPE", "TAXI", "CONVERSIVEL",
+    "JEEP ARMADO", "BLINDADO"};
 struct VehicleDef {
     float top, accel, grip, hp, radius, half_w, half_l, wheelbase;
     float cruise, pitch, mass; // mass: push strength in collisions
@@ -5338,7 +4389,7 @@ struct VehicleDef {
 static const VehicleDef VEHICLES[VT_COUNT] = {
     // top accel grip hp  radius hw   hl   wb   cruise pitch mass
     {34, 15.0f, 8.0f, 140, 1.55f, 0.95f, 2.15f, 2.7f, 10.5f, 55, 1.0f}, // hatch
-    {38, 17.0f, 7.2f, 135, 0.90f, 0.30f, 1.05f, 1.45f, 12.0f, 90, 0.42f},// moto popular: equilibrada
+    {41, 19.0f, 7.0f,  60, 0.90f, 0.30f, 1.05f, 1.5f, 13.0f, 85, 0.45f},// moto
     {36, 14.0f, 8.2f, 160, 1.65f, 0.98f, 2.35f, 2.9f, 11.0f, 50, 1.1f}, // sedan
     {52, 24.0f, 9.5f, 105, 1.55f, 1.00f, 2.25f, 2.8f, 14.5f, 75, 0.9f}, // sports
     {31, 11.0f, 6.8f, 175, 1.70f, 1.02f, 2.45f, 3.0f,  9.5f, 42, 1.25f},// classic
@@ -5355,21 +4406,7 @@ static const VehicleDef VEHICLES[VT_COUNT] = {
     {48, 22.0f, 9.0f, 110, 1.55f, 0.98f, 2.25f, 2.8f, 13.5f, 70, 0.9f}, // conversivel
     {36, 15.5f, 7.8f, 260, 1.85f, 1.08f, 2.55f, 3.1f, 11.0f, 46, 1.8f}, // jeep armado
     {29, 10.0f, 7.0f, 850, 2.10f, 1.18f, 2.85f, 3.5f, 9.0f, 36, 3.4f}, // blindado
-    {36, 16.0f, 5.8f, 180, 1.05f, 0.34f, 1.35f, 1.85f, 11.0f, 55, 0.75f},// chopper: pesada, torque, curva larga
-    {56, 26.0f, 9.2f, 145, 0.95f, 0.32f, 1.10f, 1.42f, 15.0f,105, 0.48f},// moto esportiva: rapida e agil
-    {26, 14.0f, 1.6f,  90, 1.10f, 0.45f, 1.15f, 1.5f,  0.0f, 65, 0.5f}, // jetski: agil, fragil
-    {30, 11.0f, 1.3f, 180, 2.00f, 1.00f, 2.90f, 3.8f,  0.0f, 48, 1.1f}, // lancha: rapida
-    {13,  4.5f,1.0f, 320, 2.60f, 1.35f, 3.90f, 5.2f,  0.0f, 34, 2.2f}, // pesca: lento, resistente
 };
-// v1.1.8 valor de referencia (oficina cobra reparo de moto
-// proporcional: popular barata, chopper/esportiva caras).
-static int veh_price(int type) {
-    static const int PRICE[VT_COUNT] = {
-        6000, 1800, 9000, 28000, 16000, 24000, 45000, 14000,
-        22000, 26000, 60000, 35000, 20000, 19000, 11000, 26000,
-        30000, 90000, 6500, 9000, 12000, 45000, 28000};
-    return PRICE[type < 0 || type >= VT_COUNT ? 0 : type];
-}
 static const VehicleDef &veh_def(int type) {
     return VEHICLES[type < 0 || type >= VT_COUNT ? 0 : type];
 }
@@ -5403,7 +4440,6 @@ struct Vehicle {
     // 7 right-rear (each 0..1). Local visual only: protocol v6
     // and the save format are unchanged; oficina/garage repair.
     float y, vy, pitch, roll, wheelie, wheelie_t;
-    float roll_vel, lat_acc; bool flipped; // v1.2.5 capotamento (local)
     bool airborne;
     float dent[8];
     float hp;
@@ -5462,7 +4498,7 @@ static void veh_clear_dents(Vehicle &v) {
 // hard hits saturate toward 1 without ever breaking collision.
 static void veh_apply_dent(Vehicle &v, float cx, float cz,
                            float severity) {
-    if (is_boat(v.type) || severity < 3.5f) return;
+    if (v.type == VT_BOAT || severity < 3.5f) return;
     float amt = clampf((severity - 3.0f) / 22.0f, 0.04f, 0.85f);
     amt /= 1.0f + v.mods.armor * 0.30f;
     float dx = cx - v.x, dz = cz - v.z;
@@ -5497,17 +4533,13 @@ static void veh_apply_dent(Vehicle &v, float cx, float cz,
 // v0.4.15 altura do teto por modelo (cover atras de carro).
 static float veh_height(int type) {
     switch (type) {
-    case VT_MOTO: return 1.05f;
-    case VT_CHOPPER: return 1.15f;
-    case VT_MOTO_SPORT: return 1.05f;
+    case VT_MOTO: return 1.10f;
     case VT_BUS: return 2.90f;
     case VT_TRUCK: return 2.70f;
     case VT_VAN: case VT_POLICE_VAN: return 1.95f;
     case VT_SUV: return 1.70f;
     case VT_PICKUP: return 1.55f;
-    case VT_BOAT: case VT_LANCHA: return 1.20f;
-    case VT_JETSKI: return 0.85f;
-    case VT_PESCA: return 1.90f;
+    case VT_BOAT: return 1.20f;
     case VT_CONVERTIBLE: return 1.15f;
     case VT_JEEP: return 1.75f;
     case VT_ARMORED: return 2.05f;
@@ -5567,164 +4599,9 @@ struct Ped {
     // shoot_t pelo snapshot v7 (protocolo intacto).
     int mag, burst_left;
     float reload_t, fire_token_t, burst_pause_t;
-    float anim_speed; // v1.1.9 so visual (clipe andar/correr)
 };
 static const int MAX_PEDS = 48; // v3.14: 36 sync + 12 locais
 static Ped g_peds[MAX_PEDS];
-
-// ---- v1.2.1 colisoes orientadas (Arthur: personagem dentro do
-// capo, motos atravessando objetos) ----
-// Antes: jogador/NPC so colidiam com predio/prop (nunca com
-// veiculo) e veiculo x veiculo era circulo de raio fixo, menor
-// que o comprimento do carro (focinho/traseira penetravam) e
-// maior que a largura. Agora tudo usa a caixa orientada real
-// (half_w x half_l do VehicleDef).
-static void veh_to_local(const Vehicle &v, float x, float z,
-                         float &lat, float &lon) {
-    float fx = sinf(v.yaw), fz = cosf(v.yaw); // frente
-    float rx = -fz, rz = fx;                  // direita
-    float dx = x - v.x, dz = z - v.z;
-    lat = dx * rx + dz * rz;
-    lon = dx * fx + dz * fz;
-}
-// Penetracao de um circulo (x,z,r) na caixa do veiculo: >0 =
-// profundidade, (nx,nz) = normal mundial apontando p/ fora.
-static float veh_circle_pen(const Vehicle &v, float x, float z,
-                            float r, float &nx, float &nz) {
-    const VehicleDef &def = veh_def(v.type);
-    float lat, lon;
-    veh_to_local(v, x, z, lat, lon);
-    float fx = sinf(v.yaw), fz = cosf(v.yaw);
-    float rx = -fz, rz = fx;
-    float clat = clampf(lat, -def.half_w, def.half_w);
-    float clon = clampf(lon, -def.half_l, def.half_l);
-    float dlat = lat - clat, dlon = lon - clon;
-    float d2 = dlat * dlat + dlon * dlon;
-    if (d2 > 0.000001f) { // centro fora da caixa
-        float d = sqrtf(d2);
-        if (d >= r) return 0;
-        nx = rx * (dlat / d) + fx * (dlon / d);
-        nz = rz * (dlat / d) + fz * (dlon / d);
-        return r - d;
-    }
-    // centro dentro: sai pelo lado mais perto
-    float px = def.half_w - fabsf(lat);
-    float pz = def.half_l - fabsf(lon);
-    if (px < pz) {
-        float sg = lat >= 0 ? 1.0f : -1.0f;
-        nx = rx * sg; nz = rz * sg;
-        return px + r;
-    }
-    float sg = lon >= 0 ? 1.0f : -1.0f;
-    nx = fx * sg; nz = fz * sg;
-    return pz + r;
-}
-// Empurra o circulo p/ fora de todos os veiculos ativos.
-// Quem esta no teto/capo (feet_y perto do topo) nao e empurrado
-// de lado: pisa no veiculo (vehicle_top_at vira o chao).
-static bool collide_vehicles_circle(float &x, float &z, float r,
-                                    float feet_y, int skip) {
-    bool hit = false;
-    for (int pass = 0; pass < 2; pass++) {
-        for (int i = 0; i < MAX_VEHICLES; i++) {
-            if (i == skip) continue;
-            const Vehicle &v = g_vehicles[i];
-            if (!v.active) continue;
-            float top = v.y + veh_height(v.type);
-            if (feet_y >= top - 0.30f) continue; // em cima
-            if (v.y > feet_y + 1.7f) continue;   // voando por cima
-            if (dist2_xz(x - v.x, z - v.z) > 64.0f) continue;
-            float nx, nz;
-            float pen = veh_circle_pen(v, x, z, r, nx, nz);
-            if (pen > 0) {
-                x += nx * pen;
-                z += nz * pen;
-                hit = true;
-            }
-        }
-    }
-    return hit;
-}
-// Corredor da escada de incendio/metro: veiculo encostado na
-// fachada nao pode travar a subida (a estrutura fica acima do
-// carro; na entrada o jogador passa p/ a escada).
-static bool in_stair_corridor(float x, float z, float feet_y) {
-    for (int i = 0; i < g_roof_stair_n; i++) {
-        const RoofStair &st = g_roof_stairs[i];
-        float cx = roof_stair_cx(st);
-        float L = fire_half_len(st);
-        if (fabsf(x - cx) > 1.05f ||
-            z < st.bz - L - 1.2f || z > st.bz + L + 1.2f)
-            continue;
-        if (fire_surface_at(st, x, z, feet_y) >= 0.0f ||
-            (feet_y < 0.65f && z > st.bz + L - 1.6f))
-            return true;
-    }
-    for (int idx = 0; idx < 2; idx++) {
-        float u, w;
-        metro_local(idx, x, z, u, w);
-        if (u >= -1.0f && u <= METRO_LEN + 1.0f &&
-            fabsf(w) <= METRO_HALF_W + 0.6f)
-            return true;
-    }
-    return false;
-}
-// Topo pisavel de veiculo sob (x,z): so conta se o pe ja esta
-// perto/acima dele (subindo no pulo ou andando no teto); do
-// chao, o carro barra de lado em vez de virar degrau.
-static float vehicle_top_at(float x, float z, float feet_y) {
-    float best = -1.0f;
-    for (int i = 0; i < MAX_VEHICLES; i++) {
-        const Vehicle &v = g_vehicles[i];
-        if (!v.active || is_moto(v.type)) continue;
-        float top = v.y + veh_height(v.type);
-        if (top > feet_y + 0.55f || top <= best) continue;
-        float lat, lon;
-        veh_to_local(v, x, z, lat, lon);
-        const VehicleDef &def = veh_def(v.type);
-        if (fabsf(lat) <= def.half_w + 0.10f &&
-            fabsf(lon) <= def.half_l + 0.10f)
-            best = top;
-    }
-    return best;
-}
-// Caixa orientada x caixa orientada (SAT nos 4 eixos): >0 =
-// penetracao, normal aponta de v p/ o.
-static float veh_obb_pen(const Vehicle &v, const Vehicle &o,
-                         float &nx, float &nz) {
-    const VehicleDef &dv = veh_def(v.type);
-    const VehicleDef &dof = veh_def(o.type);
-    float axes[4][2];
-    float fvx = sinf(v.yaw), fvz = cosf(v.yaw);
-    float fox = sinf(o.yaw), foz = cosf(o.yaw);
-    axes[0][0] = -fvz; axes[0][1] = fvx; // direita de v
-    axes[1][0] = fvx;  axes[1][1] = fvz; // frente de v
-    axes[2][0] = -foz; axes[2][1] = fox;
-    axes[3][0] = fox;  axes[3][1] = foz;
-    float dx = o.x - v.x, dz = o.z - v.z;
-    float best = 1e9f;
-    nx = 1; nz = 0;
-    for (int a = 0; a < 4; a++) {
-        float ax = axes[a][0], az = axes[a][1];
-        float rv = dv.half_w * fabsf(ax * axes[0][0] +
-                                     az * axes[0][1]) +
-                   dv.half_l * fabsf(ax * axes[1][0] +
-                                     az * axes[1][1]);
-        float ro = dof.half_w * fabsf(ax * axes[2][0] +
-                                      az * axes[2][1]) +
-                   dof.half_l * fabsf(ax * axes[3][0] +
-                                      az * axes[3][1]);
-        float dist = dx * ax + dz * az;
-        float pen = rv + ro - fabsf(dist);
-        if (pen <= 0) return 0;
-        if (pen < best) {
-            best = pen;
-            float sg = dist >= 0 ? 1.0f : -1.0f;
-            nx = ax * sg; nz = az * sg;
-        }
-    }
-    return best;
-}
 
 struct Particle { float x, y, z, vx, vy, vz, t, dur; uint32_t color; float size; bool active; };
 static Particle g_particles[320];
@@ -6152,10 +5029,6 @@ static int assist_max(int item) {
            item == 1 ? PLATE_MAX : AMMOPACK_MAX;
 }
 static float g_bail_vx = 0, g_bail_vz = 0, g_bail_roll_t = 0;
-// v1.1.9 timers so de animacao (nao mudam gameplay)
-static float g_shoot_anim_t = 0, g_land_anim_t = 0;
-static float g_vehicle_anim_t = 0; // entrar (visual)
-static float g_sitting_exit_t = 0; // sair (visual)
 // v3.23 bug veiculo: timers Y/bail globais (resetaveis) e
 // bail so arma depois de soltar o Y uma vez apos entrar.
 static float g_y_hold_t = 0, g_bail_hold_t = 0;
@@ -6269,7 +5142,7 @@ static bool find_cover_near(float sx, float sz, float threat_x,
     // veiculos parados/devagar (carro e a cobertura classica)
     for (int i = 0; i < MAX_VEHICLES; i++) {
         const Vehicle &v = g_vehicles[i];
-        if (!v.active || is_moto(v.type) || is_boat(v.type))
+        if (!v.active || v.type == VT_MOTO || v.type == VT_BOAT)
             continue;
         // jogador: so area baixa (sem van/caminhao/onibus)
         if (!allow_wall && veh_height(v.type) > 1.75f) continue;
@@ -6347,7 +5220,6 @@ static bool player_safe() { // protected from NPC aggro/fire right now
             g_safe_fired_t <= 0 && P.y < 6.0f);
 }
 static void note_player_fired() {
-    if (P.aiming) g_shoot_anim_t = 0.28f; // v1.1.9 recuo visual
     if (in_safe_zone(P.x, P.z) && P.y < 6.0f) g_safe_fired_t = 10.0f;
     if (g_grace_t > 0) g_grace_t = 0; // shooting ends respawn grace
 }
@@ -6571,16 +5443,6 @@ static float g_spawn_budget_t = 0;   // >=0.6 s between director spawns
 static float g_cam_yaw = 0, g_cam_pitch = 0.32f;
 static float g_time = 0;
 static float g_fps_ema = 60.0f;   // smoothed frame rate for the HUD counter
-// v1.1.5 (Arthur): Back alterna 3 distancias de camera (a pe e
-// de carro); contador de FPS so nas OPCOES; distancia de
-// renderizacao maior por padrao, ajustavel nas OPCOES.
-static int g_cam_sel = 1;    // 0 perto, 1 media (padrao), 2 longe
-static int g_touch_btns = 0; // v1.2.2 APK: 0 analogico, 1 setas
-static bool g_show_fps = false; // OPCOES, salvo no config
-// g_view_sel: 0 normal, 1 longe (padrao), 2 muito longe
-static float view_mul() {
-    return g_view_sel == 2 ? 1.55f : g_view_sel == 1 ? 1.30f : 1.0f;
-}
 static float g_work_ms_ema = 0;    // smoothed CPU work/frame (console)
 static float g_render_ms_ema = 0;  // update+draw share of the work
 static float g_blit_ms_ema = 0;    // blit+present share (native diag)
@@ -6615,7 +5477,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V" UPD_CURRENT; // v1.2.7 fonte unica
+static const char *VERSION = "V1.2.15";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -6956,26 +5818,6 @@ static struct { bool active; float x, z, yaw, hp, shoot_cd;
                 int mag; float reload_t; }
     g_patrol = {false, 0, 0, 0, 120, 0, 12, 0}; // v0.9.1
 static float g_sea_spawn_cd = 8.0f;
-// v1.2.12 patrulha rival das ilhas: 1 barco armado por ilha,
-// circulando a ilha com metralhadora montada e atirador.
-// Ataca quem chega perto na agua/de barco/na margem; afundar
-// rende saque e ele volta depois de um tempo.
-struct IslandPatrol {
-    bool active = true;
-    float angle = 0, hp = 220, shoot_cd = 0, reload_t = 0;
-    float respawn_t = 0, warn_cd = 0;
-    int mag = 30;
-};
-static IslandPatrol g_ipatrol[3] = {{true, 0.6f}, {true, 2.8f},
-                                    {true, 4.9f}};
-static void ipatrol_pos(int i, float &x, float &z, float &yaw) {
-    float rr = ISLANDS[i].r + 26.0f;
-    x = ISLANDS[i].x + cosf(g_ipatrol[i].angle) * rr;
-    z = ISLANDS[i].z + sinf(g_ipatrol[i].angle) * rr;
-    float dir = (i & 1) ? -1.0f : 1.0f;
-    yaw = atan2f(-sinf(g_ipatrol[i].angle) * dir,
-                 cosf(g_ipatrol[i].angle) * dir);
-}
 static int wanted_stars() { return g_heat <= 0.01f ? 0 : (int)ceilf(clampf(g_heat, 0, 5)); }
 static void add_heat(float v) {
     g_heat = clampf(g_heat + v, 0, 5);
@@ -7072,8 +5914,7 @@ static void load_config() {
     g_cfg_legacy_display = false;
     g_cfg_dicas_done = false;
     bool cfg_v072 = false; // marcador da promocao v0.7.2
-    bool cfg_hd1214 = false; // marcador da migracao HD v1.2.14
-    g_res_sel = RES_OPT_N - 1; // v1.2.14: config nova = HD
+    g_res_sel = 0; // v0.7.2: config nova/sem chave = 520p
     g_output_sel = 2; // ESCOLHIDA (scaler), nao NATIVA
     g_cfg_output_v042 = false;
     g_pipe_want = true;  // v0.6.3 config antigo sem a chave = ligada
@@ -7090,10 +5931,7 @@ static void load_config() {
     g_copia_direta_want = true;
     g_detalhe_want = true;
     g_longe_want = true;
-    g_dynres_want = false; // v1.2.14 HD fixo; CHUVA FLUIDA e opcao
-    g_show_fps = false;   // v1.1.5 contador so se ligar nas OPCOES
-    g_view_sel = 1;       // v1.2.14 longe + cortes folgados (objeto nascendo longe)
-    g_cam_sel = 1;        // v1.1.5 camera media por padrao
+    g_dynres_want = true; // v0.7.3 resol. dinamica chuva
     FILE *f = fopen(config_path(), "r");
     if (!f) {
 #ifdef CL_TESTE_TUDO_LIGADO
@@ -7139,6 +5977,8 @@ static void load_config() {
             g_gravar_want = v != 0;
         if (sscanf(line, "cena_rapida=%d", &v) == 1)
             g_cena_want = v != 0;
+        if (sscanf(line, "fachadas_hd=%d", &v) == 1)
+            g_fac_want = v != 0;
         if (sscanf(line, "span_rapido=%d", &v) == 1)
             g_span_want = v != 0;
         if (sscanf(line, "copia_direta=%d", &v) == 1)
@@ -7149,29 +5989,10 @@ static void load_config() {
             g_longe_want = v != 0;
         if (sscanf(line, "resol_dinamica_chuva=%d", &v) == 1)
             g_dynres_want = v != 0;
-        if (sscanf(line, "contador_fps=%d", &v) == 1)
-            g_show_fps = v != 0;
-        if (sscanf(line, "distancia_render=%d", &v) == 1)
-            g_view_sel = clampi(v, 0, 2);
-        if (sscanf(line, "camera_dist=%d", &v) == 1)
-            g_cam_sel = clampi(v, 0, 2);
-        if (sscanf(line, "touch_botoes=%d", &v) == 1)
-            g_touch_btns = clampi(v, 0, 1);
         if (sscanf(line, "padrao_v072=%d", &v) == 1 && v == 1)
             cfg_v072 = true;
-        if (sscanf(line, "hd_v1214=%d", &v) == 1 && v == 1)
-            cfg_hd1214 = true;
     }
     fclose(f);
-    if (!cfg_hd1214) {
-        // v1.2.14 (Arthur: "coloque o jogo todo em HD"): sobe a
-        // resolucao salva p/ HD uma vez e desliga a chuva fluida
-        // que baixava o render; depois disso a escolha dele nas
-        // OPCOES fica salva e e respeitada.
-        g_res_sel = RES_OPT_N - 1;
-        g_dynres_want = false;
-        if (g_view_sel < 1) g_view_sel = 1; // objetos mais longe
-    }
     if (!cfg_v072) {
         // Config anterior a v0.7.2 gravava os EXP desligados como
         // padrao automatico, sem escolha do jogador: promove tudo
@@ -7215,17 +6036,13 @@ static bool save_config() {
     fprintf(f, "limpar_zb_dcbz=%d\n", g_dcbz_want ? 1 : 0);
     fprintf(f, "gravar_rapido=%d\n", g_gravar_want ? 1 : 0);
     fprintf(f, "cena_rapida=%d\n", g_cena_want ? 1 : 0);
+    fprintf(f, "fachadas_hd=%d\n", g_fac_want ? 1 : 0);
     fprintf(f, "span_rapido=%d\n", g_span_want ? 1 : 0);
     fprintf(f, "copia_direta=%d\n", g_copia_direta_want ? 1 : 0);
     fprintf(f, "detalhe_res=%d\n", g_detalhe_want ? 1 : 0);
     fprintf(f, "longe_barato=%d\n", g_longe_want ? 1 : 0);
     fprintf(f, "resol_dinamica_chuva=%d\n", g_dynres_want ? 1 : 0);
-    fprintf(f, "contador_fps=%d\n", g_show_fps ? 1 : 0);
-    fprintf(f, "distancia_render=%d\n", g_view_sel);
-    fprintf(f, "camera_dist=%d\n", g_cam_sel);
-    fprintf(f, "touch_botoes=%d\n", g_touch_btns);
     fprintf(f, "padrao_v072=1\n");
-    fprintf(f, "hd_v1214=1\n");
     if (g_cfg_dicas_done) fprintf(f, "dicas=1\n");
     { char ipbuf[16];
       if (g_cfg_last_ip)
@@ -7718,12 +6535,10 @@ static void init_helis() {
 // weighted traffic mix: everyday cars common, exotics/trucks rarer
 static int random_vehicle_type(bool allow_police) {
     // onibus raro no transito (1/24); barco nunca (so nos piers)
-    // v1.1.8: transito com as 3 motos (popular 2/36, chopper
-    // 1/36, esportiva 1/36)
-    static const int MIX[36] = {0,0,0,2,2,2,12,12,13,13,7,1,1,4,14,
+    static const int MIX[32] = {0,0,0,2,2,2,12,12,13,13,7,1,1,4,14,
                                 3,15,5,6,0,2,12,13,14,3,7,4,6,8,9,
-                                10,0,18,19,1,2};
-    int t = MIX[rnd_int(36)];
+                                10,0};
+    int t = MIX[rnd_int(32)];
     if (!allow_police && (t == VT_POLICE || t == VT_POLICE_VAN))
         t = VT_SEDAN;
     return t;
@@ -7733,7 +6548,7 @@ static int random_vehicle_type(bool allow_police) {
 // 1 barco em cada pier. Se sumirem/forem levados, outro nasce
 // no lugar quando o jogador esta longe (>70 m, sem pop-in).
 struct SpecialSpot { float x, z, yaw; int type; uint32_t color; };
-static const SpecialSpot SPECIAL_SPOTS[13] = {
+static const SpecialSpot SPECIAL_SPOTS[7] = {
     {30.0f, 189.5f, 1.5707963f, VT_BUS, 0xF9A825},
     {-60.0f, 84.5f, 1.5707963f, VT_POLICE, 0xECEFF1},
     {CITY_HALF + 26.0f, PIER_EAST_Z + 5.5f, 1.5707963f,
@@ -7747,27 +6562,14 @@ static const SpecialSpot SPECIAL_SPOTS[13] = {
      VT_BOAT, 0xEF5350},
     {ISLANDS[2].x + 5.5f, ISLANDS[2].z - ISLANDS[2].r - 7.0f, 0.0f,
      VT_BOAT, 0xFFCA28},
-    // v1.2.12 transporte aquatico novo nos piers e docas
-    {CITY_HALF + 26.0f, PIER_EAST_Z - 5.5f, 1.5707963f,
-     VT_JETSKI, 0xFF7043},
-    {PIER_SOUTH_X - 5.5f, CITY_HALF + 26.0f, 0.0f,
-     VT_LANCHA, 0xAB47BC},
-    {PIER_SOUTH_X + 11.0f, CITY_HALF + 26.0f, 0.0f,
-     VT_JETSKI, 0x26C6DA},
-    {ISLANDS[0].x - 5.5f, ISLANDS[0].z - ISLANDS[0].r - 7.0f, 0.0f,
-     VT_PESCA, 0x8D6E63},
-    {ISLANDS[1].x - 5.5f, ISLANDS[1].z - ISLANDS[1].r - 7.0f, 0.0f,
-     VT_LANCHA, 0xEF5350},
-    {ISLANDS[2].x - 5.5f, ISLANDS[2].z - ISLANDS[2].r - 7.0f, 0.0f,
-     VT_JETSKI, 0xFFCA28},
 };
 static void ensure_special_vehicles() {
     if (sync_is_guest()) return; // host owns bus/police/boats
-    for (int i = 0; i < 13; i++) {
+    for (int i = 0; i < 7; i++) {
         const SpecialSpot &sp = SPECIAL_SPOTS[i];
         if (dist_nearest_player(sp.x, sp.z) < 70.0f) continue;
         bool present = false;
-        float near_r = is_boat(sp.type) ? 20.0f : 28.0f;
+        float near_r = sp.type == VT_BOAT ? 34.0f : 28.0f;
         for (int j = 0; j < MAX_VEHICLES; j++) {
             const Vehicle &v = g_vehicles[j];
             if (v.active && v.type == sp.type && !v.traffic &&
@@ -7806,8 +6608,8 @@ static void spawn_traffic_far() {
             yaw = dir > 0 ? (float)M_PI * 0.5f : -(float)M_PI * 0.5f;
         }
         // v2.6 director: spawn farther out when high/fast (no pop-in)
-        float min_d = director_tier() == 2 ? 130.0f :
-                      director_tier() == 1 ? 105.0f : 85.0f; // v1.2.14
+        float min_d = director_tier() == 2 ? 95.0f :
+                      director_tier() == 1 ? 75.0f : 55.0f;
         if (len2_xz(x - ax, z - az) < min_d) continue;
         bool gap = true; // do not spawn inside another vehicle
         for (int k = 0; k < MAX_VEHICLES; k++)
@@ -8279,7 +7081,6 @@ static float fall_damage_for(float height) {
     return fminf(120.0f, over * 4.5f + over * over * 0.08f);
 }
 static void land_player(float ground) {
-    g_land_anim_t = 0.55f; // v1.1.9 Jump_Land visual
     float height = g_fall_peak - ground;
     float dmg = fall_damage_for(height);
     if (g_fall_cap > 0 && dmg > g_fall_cap) dmg = g_fall_cap;
@@ -8445,35 +7246,8 @@ static void explode(float x, float y, float z, float radius, float dmg, bool by_
         g_guest_provoked_t = 12.0f;
     } else if (by_player) { add_heat(0.8f); note_provocation(); }
 }
-// v1.1.9 corpo visual da animacao Death01: so desenho por
-// ~2,7 s. O NPC ja morreu p/ gameplay/loot/rede no mesmo
-// instante de antes; isto nao colide nem segura nada.
-struct AnimCorpse {
-    bool active, interior;
-    float x, y, z, yaw, t0;
-    uint32_t color;
-    int seed, kind;
-};
-static AnimCorpse g_corpses[12];
-static void spawn_corpse(float x, float y, float z, float yaw,
-                         uint32_t color, int seed, int kind,
-                         bool interior) {
-    int best = 0;
-    for (int i = 0; i < 12; i++)
-        if (!g_corpses[i].active ||
-            g_corpses[i].t0 < g_corpses[best].t0)
-            best = i;
-    AnimCorpse &c = g_corpses[best];
-    c.active = true; c.interior = interior;
-    c.x = x; c.y = y; c.z = z; c.yaw = yaw; c.t0 = g_time;
-    c.color = color; c.seed = seed; c.kind = kind;
-}
 static void kill_ped(Ped &p, bool by_player) {
     int slot = (int)(&p - g_peds);
-    spawn_corpse(p.x,
-                 p.camp_y > 0 ? p.camp_y : island_height(p.x, p.z),
-                 p.z, p.yaw, p.color,
-                 100 + slot * 37 + p.kind * 11, p.kind, false);
     p.active = false;
     burst(p.x, 1.0f, p.z, 14, 0xA93226, 3.5f, 0.6f, 0.28f);
     // v0.4.15: loot de municao local em qualquer papel (host,
@@ -8642,10 +7416,6 @@ static bool melee_attack(bool knife) {
             burst(n.x, 1.1f, n.z, 8, 0xA93226, 2.6f, 0.45f, 0.24f);
             hit = true;
             if (n.hp <= 0) {
-                spawn_corpse(n.x, 0, n.z, n.yaw,
-                             n.kind == 1 ? 0xC0392B : 0x1ABC9C,
-                             700 + best * 31,
-                             n.kind == 1 ? PED_RIVAL : -1, true);
                 n.active = false;
                 if (n.kind == 1) {
                     drop_ammo(n.x, n.z, 0, W_PISTOL, 12);
@@ -9066,10 +7836,6 @@ static void player_shoot() {
             n.hp -= wd.dmg;
             burst(n.x, 1.0f, n.z, 8, 0xA93226, 3.0f, 0.5f, 0.25f);
             if (n.hp <= 0) {
-                spawn_corpse(n.x, 0, n.z, n.yaw,
-                             n.kind == 1 ? 0xC0392B : 0x1ABC9C,
-                             700 + best * 31,
-                             n.kind == 1 ? PED_RIVAL : -1, true);
                 n.active = false;
                 if (n.kind == 1) {
                     drop_ammo(n.x, n.z, 0, W_PISTOL, 12);
@@ -9153,24 +7919,14 @@ static void player_shoot() {
         return;
     }
     // v3.19 tubarao/patrulha: alvo grande no mar, cone da mira
-    if ((g_shark.active || g_patrol.active ||
-         g_ipatrol[0].active || g_ipatrol[1].active ||
-         g_ipatrol[2].active) && P.aiming) {
+    if ((g_shark.active || g_patrol.active) && P.aiming) {
         float fx3 = fwd_x(g_cam_yaw), fz3 = fwd_z(g_cam_yaw);
         struct SeaT { float x, z, r; int id; };
-        SeaT cand[5] = {{g_shark.x, g_shark.z, 2.6f, 0},
-                        {g_patrol.x, g_patrol.z, 3.6f, 1},
-                        {0, 0, 4.0f, 2}, {0, 0, 4.0f, 3},
-                        {0, 0, 4.0f, 4}};
-        for (int i2 = 0; i2 < 3; i2++) {
-            float ix, iz, iy;
-            ipatrol_pos(i2, ix, iz, iy);
-            cand[2 + i2].x = ix; cand[2 + i2].z = iz;
-        }
-        for (int k = 0; k < 5; k++) {
+        SeaT cand[2] = {{g_shark.x, g_shark.z, 2.6f, 0},
+                        {g_patrol.x, g_patrol.z, 3.6f, 1}};
+        for (int k = 0; k < 2; k++) {
             if (k == 0 && !g_shark.active) continue;
             if (k == 1 && !g_patrol.active) continue;
-            if (k >= 2 && !g_ipatrol[k - 2].active) continue;
             float dx = cand[k].x - P.x, dz = cand[k].z - P.z;
             float d = len2_xz(dx, dz);
             if (d < 2.0f || d > 70.0f) continue;
@@ -9192,19 +7948,6 @@ static void player_shoot() {
                     snprintf(buf, sizeof(buf),
                              "TUBARAO MORTO! +$%d", reward);
                     set_msg(buf);
-                    save_game();
-                }
-            } else if (k >= 2) {
-                IslandPatrol &ip = g_ipatrol[k - 2];
-                ip.hp -= wd.dmg;
-                if (ip.hp <= 0) {
-                    ip.active = false;
-                    ip.respawn_t = 180.0f;
-                    add_money(500);
-                    dist_add_rep(DIST_ILHAS, 5);
-                    set_msg("PATRULHA RIVAL AFUNDADA! +$500");
-                    burst(cand[k].x, 1.0f, cand[k].z, 26,
-                          0xFF7043, 6.0f, 0.9f, 0.4f);
                     save_game();
                 }
             } else {
@@ -9752,7 +8495,7 @@ static int nearest_vehicle(float max_d) {
         // onibus/barco sao compridos: vale a distancia ate a
         // lateral/porta, nao ate o centro
         if (g_vehicles[i].type == VT_BUS ||
-            is_boat(g_vehicles[i].type))
+            g_vehicles[i].type == VT_BOAT)
             d = fmaxf(0.0f, d - veh_def(g_vehicles[i].type).half_l *
                                     0.55f);
         if (d < bd) { bd = d; best = i; }
@@ -10439,8 +9182,8 @@ static int nearest_heli(float max_d) {
 }
 static void garage_store() {
     Vehicle &v = g_vehicles[P.vehicle];
-    if (is_boat(v.type)) { // barco nao cabe na garagem
-        set_msg("TRANSPORTE AQUATICO NAO CABE NA GARAGEM. DEIXE NO PIER.");
+    if (v.type == VT_BOAT) { // barco nao cabe na garagem
+        set_msg("BARCO NAO CABE NA GARAGEM. DEIXE NO PIER.");
         sfx(300, 200, 0.15f, 0.2f, 2);
         return;
     }
@@ -10471,8 +9214,8 @@ static void garage_retrieve() {
         return;
     }
     StoredVehicle sv = g_garage[0];
-    if (is_boat(sv.type)) { // save editado: nao nasce na terra
-        set_msg("TRANSPORTE AQUATICO NAO SAI PELA GARAGEM. USE O PIER.");
+    if (sv.type == VT_BOAT) { // save editado: nao nasce na terra
+        set_msg("BARCO NAO SAI PELA GARAGEM. USE O PIER.");
         sfx(300, 200, 0.15f, 0.2f, 2);
         return;
     }
@@ -10523,8 +9266,8 @@ static int oficina_at(float x, float z) { // drive-in bay zone index
 static void tuning_open() {
     if (P.vehicle < 0) return;
     Vehicle &v = g_vehicles[P.vehicle];
-    if (is_boat(v.type)) { // oficina e de carro (onibus pode)
-        set_msg("OFICINA NAO MEXE EM TRANSPORTE AQUATICO.");
+    if (v.type == VT_BOAT) { // oficina e de carro (onibus pode)
+        set_msg("OFICINA NAO MEXE EM BARCO.");
         sfx(300, 200, 0.15f, 0.2f, 2);
         return;
     }
@@ -10560,10 +9303,7 @@ static int tuning_price_base(int row, const Vehicle &v) {
         float dmg = veh_max_hp(v) - v.hp;
         float dent = veh_dent_max(v);
         if (dmg < 1.0f && dent < 0.03f) return -1;
-        float base_r = fmaxf(50.0f, dmg * 0.8f + dent * 180.0f);
-        if (is_moto(v.type)) // v1.1.8: reparo pelo valor da moto
-            base_r *= clampf(veh_price(v.type) / 3000.0f, 0.6f, 2.2f);
-        return (int)ceilf(base_r);
+        return (int)fmaxf(50.0f, ceilf(dmg * 0.8f + dent * 180.0f));
     }
     default: return 0;
     }
@@ -11244,68 +9984,6 @@ static void story_rb() {
 }
 // ---- v3.19 mar aberto: tubarao + patrulha ----
 static void sea_update(float dt) {
-    // v1.2.12 patrulha das ilhas roda sempre (tambem com o
-    // jogador na ilha/margem, nao so em mar aberto)
-    if (!g_interior) {
-        for (int i = 0; i < 3; i++) {
-            IslandPatrol &ip = g_ipatrol[i];
-            if (!ip.active) {
-                ip.respawn_t -= dt;
-                if (ip.respawn_t <= 0) {
-                    ip.active = true; ip.hp = 220;
-                    ip.mag = 30; ip.reload_t = 0;
-                }
-                continue;
-            }
-            float px, pz, pyaw;
-            ipatrol_pos(i, px, pz, pyaw);
-            float dist = len2_xz(P.x - px, P.z - pz);
-            bool threat = dist < 78.0f && P.heli < 0 &&
-                          !g_dev_invis &&
-                          (in_water(P.x, P.z) ||
-                           island_at(P.x, P.z) == i ||
-                           (P.vehicle >= 0 &&
-                            is_boat(g_vehicles[P.vehicle].type)));
-            float dir = (i & 1) ? -1.0f : 1.0f;
-            float spd = threat ? 3.2f : 7.0f; // ronda / combate
-            ip.angle += dir * spd * dt / (ISLANDS[i].r + 26.0f);
-            ip.warn_cd -= dt;
-            if (threat && ip.warn_cd <= 0) {
-                ip.warn_cd = 25.0f;
-                set_msg("PATRULHA RIVAL DA ILHA ATIRANDO!");
-                sfx(440, 330, 0.3f, 0.2f, 2);
-            }
-            ip.shoot_cd -= dt;
-            if (ip.reload_t > 0) {
-                ip.reload_t -= dt;
-                if (ip.reload_t <= 0) ip.mag = 30;
-            }
-            if (threat && dist < 68.0f && ip.shoot_cd <= 0) {
-                if (ip.mag <= 0) {
-                    ip.reload_t = rnd_range(2.4f, 3.2f);
-                    ip.shoot_cd = ip.reload_t;
-                } else {
-                    ip.mag--;
-                    ip.shoot_cd = (ip.mag % 6 == 0)
-                                      ? rnd_range(0.9f, 1.4f)
-                                      : 0.16f; // rajada montada
-                    sfx(950, 320, 0.08f, 0.12f, 2);
-                    burst(px, 1.6f, pz, 2, 0xFFCA28, 2.0f,
-                          0.15f, 0.2f);
-                    float hit = dist < 30.0f ? 0.30f : 0.18f;
-                    if (rnd_f() < hit) {
-                        if (P.vehicle >= 0)
-                            g_vehicles[P.vehicle].hp -= 5.0f;
-                        else {
-                            set_hurt_cause("PATRULHA RIVAL DA ILHA");
-                            note_damage_source(px, pz);
-                            damage_player_bullet(6.0f);
-                        }
-                    }
-                }
-            }
-        }
-    }
     bool at_sea = !g_interior && P.z > CITY_HALF + 16.0f &&
                   island_at(P.x, P.z) < 0;
     float fog_want = at_sea ? g_weather_intensity : 0.0f;
@@ -11502,10 +10180,6 @@ static void update_player(const Input &in, float dt) {
     P.hurt_t -= dt;
     if (g_hurt_flash > 0) g_hurt_flash = fmaxf(0.0f, g_hurt_flash - dt * 1.6f); // v0.4.12
     if (g_melee_t > 0) g_melee_t -= dt;
-    if (g_shoot_anim_t > 0) g_shoot_anim_t -= dt; // v1.1.9
-    if (g_land_anim_t > 0) g_land_anim_t -= dt;
-    if (g_vehicle_anim_t > 0) g_vehicle_anim_t -= dt;
-    if (g_sitting_exit_t > 0) g_sitting_exit_t -= dt;
     if (g_melee_cd > 0) g_melee_cd -= dt;
     if (g_melee_combo_t > 0) g_melee_combo_t -= dt;
     if (g_smg_heat > 0) g_smg_heat = fmaxf(0, g_smg_heat - dt * 1.8f);
@@ -11589,10 +10263,9 @@ static void update_player(const Input &in, float dt) {
 #ifdef ANDROID
     while (cl_touch_holster_pop()) toggle_holster();
     cl_touch_holstered = P.holstered ? 1 : 0;
-    cl_touch_buttons = g_touch_btns;
     cl_touch_mode = P.heli >= 0 ? 2
                     : P.vehicle >= 0
-                          ? (is_moto(g_vehicles[P.vehicle].type) ? 3 : 1)
+                          ? (g_vehicles[P.vehicle].type == VT_MOTO ? 3 : 1)
                           : 0;
 #endif
     // casa ammo box: free basic ammo when low, 60 s cooldown, so being
@@ -11811,7 +10484,7 @@ static void update_player(const Input &in, float dt) {
     if (P.vehicle >= 0) {
         Vehicle &v = g_vehicles[P.vehicle];
         P.x = v.x; P.z = v.z; P.yaw = v.yaw;
-        P.y = is_boat(v.type)
+        P.y = v.type == VT_BOAT
                   ? sinf(g_time * 1.7f + v.bob_t) * 0.12f : v.y;
         P.aiming = false; P.crouch = false;
         // v3.11/v3.13: tap Y leaves a slow/stopped vehicle (X never);
@@ -11840,9 +10513,9 @@ static void update_player(const Input &in, float dt) {
                 v.nitro_on = false;
                 bail_hold_t = 0;
                 float dmg = clampf((spd - 6.0f) * 1.35f, 4.0f, 52.0f);
-                if (is_boat(v.type)) dmg *= 0.4f; // agua amortece
+                if (v.type == VT_BOAT) dmg *= 0.4f; // agua amortece
                 damage_player(dmg);
-                set_msg(is_boat(v.type)
+                set_msg(v.type == VT_BOAT
                             ? "PULOU DO BARCO! NADE ATE O PIER/MARGEM"
                             : "PULOU DO CARRO EM MOVIMENTO!");
                 sfx(300, 120, 0.25f, 0.3f, 1);
@@ -11853,7 +10526,7 @@ static void update_player(const Input &in, float dt) {
             float side = veh_def(v.type).half_w + 1.25f;
             P.x = v.x + cosf(v.yaw) * side;
             P.z = v.z - sinf(v.yaw) * side;
-            bool boat = is_boat(v.type);
+            bool boat = v.type == VT_BOAT;
             if (boat) { // prefere descer no pier/margem, senao nada
                 const float cand[4][2] = {
                     {cosf(v.yaw), -sinf(v.yaw)},
@@ -11883,7 +10556,6 @@ static void update_player(const Input &in, float dt) {
             P.y = floor_height(P.x, P.z, v.y + 0.6f);
             P.vy = 0; // nao herda queda do veiculo
             P.vehicle = -1;
-            if (!boat) g_sitting_exit_t = 0.6f; // v1.1.9 visual
             v.traffic = false;
             v.engine_on = false; // v3.5: lights off when you leave
             v.brake_light = false; v.indicator = 0; v.nitro_on = false;
@@ -12174,10 +10846,6 @@ static void update_player(const Input &in, float dt) {
              : g_interior == 21 ? sewer_ground(P.z)
              : g_interior ? 0.0f
                           : floor_height(P.x, P.z, P.y + 0.6f);
-    if (!g_interior && !swimming) { // v1.2.1 teto/capo pisavel
-        float vt = vehicle_top_at(P.x, P.z, P.y);
-        if (vt > 0.0f && vt > ground) ground = vt;
-    }
     // v3.13: X jumps on foot (even next to a vehicle -- it never
     // enters it; Y tap does). B jumps too. A is run, no jump.
     if ((in.pressed(XEX_PAD_X) || in.pressed(XEX_PAD_B)) &&
@@ -12218,10 +10886,6 @@ static void update_player(const Input &in, float dt) {
              : g_interior == 21 ? sewer_ground(P.z)
              : g_interior ? 0.0f
                           : floor_height(P.x, P.z, P.y + 0.6f);
-    if (!g_interior && !swimming) { // v1.2.1 pousa no teto/capo
-        float vt = vehicle_top_at(P.x, P.z, P.y);
-        if (vt > 0.0f && vt > ground) ground = vt;
-    }
     if (swimming) { // agua amortece a queda: nada, nao machuca
         ground = -0.6f;
         if (P.y < 0.2f) {
@@ -12295,15 +10959,6 @@ static void update_player(const Input &in, float dt) {
         collide_buildings(P.x, P.z, 0.45f, P.y);
         g_metro_pass = false;
         g_fire_pass = false;
-        // v1.2.1: carro/moto barra o corpo (antes atravessava a
-        // carroceria e ficava dentro do capo); em cima do teto
-        // nao empurra. Segunda passada de predio p/ o empurrao
-        // do veiculo nao jogar o jogador p/ dentro da parede.
-        if (!swimming && !in_stair_corridor(P.x, P.z, P.y)) {
-            collide_vehicles_circle(P.x, P.z, 0.45f, P.y, -1);
-            collide_buildings(P.x, P.z, 0.45f, P.y);
-            collide_vehicles_circle(P.x, P.z, 0.45f, P.y, -1);
-        }
         // v3.20: reached the stair foot -> underground, same point
         // returns on exit (tunnel_exit spawns at the foot)
         for (int idx = 0; idx < 2; idx++) {
@@ -12397,7 +11052,6 @@ static void update_player(const Input &in, float dt) {
                 g_sync_veh_taken_t[vi] = g_time;
             }
             P.vehicle = vi;
-            g_vehicle_anim_t = 0.8f; // v1.1.9 Sitting_Enter visual
             g_vehicles[vi].traffic = false;
             g_vehicles[vi].engine_on = true; // v3.5: lights on
             if (parked_steal) {
@@ -12423,8 +11077,8 @@ static void update_player(const Input &in, float dt) {
                 set_msg(VEHICLE_NAMES[g_vehicles[vi].type]);
             }
             enforce_one_hand_in_car(); // v3.11 (minigun fica fora)
-            if (is_boat(g_vehicles[vi].type))
-                set_msg("AGUA: RT ACELERA LT FREIO/RE Y SAI NO PIER");
+            if (g_vehicles[vi].type == VT_BOAT)
+                set_msg("BARCO: RT ACELERA LT FREIO/RE Y SAI NO PIER");
             else if (g_vehicles[vi].type == VT_BUS)
                 set_msg("ONIBUS: PESADO E LENTO, FREIE CEDO");
             else if (g_vehicles[vi].type == VT_POLICE ||
@@ -12684,9 +11338,7 @@ static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
                    (1.0f - 0.18f * g_weather_intensity); // v3.14 rain
     // v0.4.12 teto plausivel do transito (moto NPC a 52 km/h
     // parecia foguete): cidade ~40 km/h, moto um pouco menos
-    float cruise_cap = v.type == VT_CHOPPER ? 9.0f :
-                       v.type == VT_MOTO_SPORT ? 10.5f :
-                       is_moto(v.type) ? 10.0f : 11.5f;
+    float cruise_cap = v.type == VT_MOTO ? 10.0f : 11.5f;
     if (cruise > cruise_cap) cruise = cruise_cap;
     float target = cruise;
     bool blocker = false, lead_slow = false;
@@ -13007,8 +11659,7 @@ static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
     // steering with a type/speed-limited turn rate (trucks swing wide)
     float want_yaw = atan2f(steer_tx - v.x, steer_tz - v.z);
     float turn_rate = ((v.type == VT_TRUCK || v.type == VT_BUS) ? 0.55f :
-                       v.type == VT_CHOPPER ? 0.95f :
-                       is_moto(v.type) ? 1.30f :
+                       v.type == VT_MOTO ? 1.25f :
                        v.turning ? 1.25f : 0.95f) *
                       clampf(fabsf(v.speed) / 6.0f, 0.35f, 1.0f);
     float dyaw = wrap_angle(want_yaw - v.yaw);
@@ -13059,7 +11710,7 @@ static void update_vehicles(const Input &in, float dt) {
         if (sync_is_guest() && g_sync_veh_replica[i]) {
             // host-owned: position comes from snapshots; only
             // local fx (burning smoke, siren tone, boat bob)
-            if (is_boat(v.type)) v.bob_t += dt;
+            if (v.type == VT_BOAT) v.bob_t += dt;
             if (v.burning && rnd_f() < dt * 22.0f)
                 spawn_particle(v.x + rnd_range(-1, 1), 1.0f,
                                v.z + rnd_range(-1, 1), 0,
@@ -13138,29 +11789,26 @@ static void update_vehicles(const Input &in, float dt) {
             float brake = (g_wheel_open || g_wheel_trigger_guard)
                               ? 0.0f
                               : trigger_axis(in.pad.left_trigger);
-            if (v.flipped) throttle = 0; // v1.2.5 capotado nao anda
             if (g_race.state == RACE_COUNTDOWN) { // held on the grid
                 throttle = 0; brake = 1.0f;
                 v.speed = 0; v.vx = 0; v.vz = 0;
             }
-            // v1.1.8 (Arthur): A NAO empina mais a moto; empinar
-            // e so no analogico (puxar p/ baixo). A na moto vira
-            // derrapar (freio traseiro), igual freio de mao do
-            // carro; no barco continua ancora.
-            bool hand = in.held(XEX_PAD_A);
+            // v3.16: on a motorcycle A is the wheelie button
+            // (hold A moving); in cars/boat A stays handbrake/anchor
+            bool hand = in.held(XEX_PAD_A) && v.type != VT_MOTO;
             const VehicleDef &def = veh_def(v.type);
             float max_speed = def.top * (1.0f + v.mods.engine * 0.09f);
             float accel = def.accel * (1.0f + v.mods.engine * 0.22f);
             // v3.14 empty tank: weak and slow, never fully stuck
             // (barco nao consome combustivel: sem posto no mar)
-            bool fuel_empty = !is_boat(v.type) && v.fuel <= 0.0f;
+            bool fuel_empty = v.type != VT_BOAT && v.fuel <= 0.0f;
             if (fuel_empty) {
                 accel *= 0.25f;
                 if (max_speed > 7.0f) max_speed = 7.0f;
             }
             // nitro (oficina): hold B while installed + charged
             // (v3.12; LB is the weapon wheel, horn is LTHUMB)
-            v.nitro_on = !fuel_empty && !is_boat(v.type) &&
+            v.nitro_on = !fuel_empty && v.type != VT_BOAT &&
                          v.mods.nitro && v.nitro > 0 &&
                          in.held(XEX_PAD_B) && throttle > 0.05f &&
                          v.speed > 2.0f;
@@ -13179,13 +11827,11 @@ static void update_vehicles(const Input &in, float dt) {
             // v3.14 slow fuel consumption while driving (traffic
             // and parked vehicles keep their tank: no stranded AI)
             if (throttle > 0.03f && v.fuel > 0 &&
-                !is_boat(v.type)) {
+                v.type != VT_BOAT) {
                 float before = v.fuel;
-                // v1.2.5: tanque dura ~4x mais (antes ~8 min
-                // acelerando; agora ~35 min)
                 v.fuel = fmaxf(0.0f, v.fuel -
-                    (0.012f + 0.032f * throttle +
-                     (v.nitro_on ? 0.05f : 0.0f)) * vdt);
+                    (0.06f + 0.14f * throttle +
+                     (v.nitro_on ? 0.15f : 0.0f)) * vdt);
                 if (v.fuel <= 0 && before > 0)
                     set_msg("SEM COMBUSTIVEL! PROCURE UM POSTO (BOMBA)");
                 else if (v.fuel < 15.0f && !v.fuel_warned) {
@@ -13197,26 +11843,22 @@ static void update_vehicles(const Input &in, float dt) {
                 if (v.speed > 0.6f) v.speed -= (24.0f + v.mods.brakes * 7.0f) *
                     weather_brake_factor() * brake * vdt; // v3.14 wet
                 else v.speed = fmaxf(v.speed - 10.0f * brake * vdt,
-                                     is_boat(v.type) ? -5.0f : -11.0f);
+                                     v.type == VT_BOAT ? -5.0f : -11.0f);
             }
-            if (hand) // barco ancora; moto derrapa sem travar
-                v.speed -= v.speed *
-                           (is_moto(v.type) ? 0.55f : 1.7f) * vdt;
-            // v1.1.8 wheelie SO no analogico esquerdo: puxar
-            // p/ baixo levanta proporcional, empurrar p/ cima
-            // abaixa, LT abaixa. Esportiva empina mais facil
-            // (menos velocidade, sobe rapido), chopper pesada
-            // empina mais dificil. A = derrapar (hand acima).
-            if (is_moto(v.type)) {
+            if (hand) v.speed -= v.speed * 1.7f * vdt; // barco: ancora
+            // v3.16 wheelie: hold A on the moto above ~7 m/s.
+            // Balance point ~0.6 rad; full throttle held too long
+            // keeps lifting past it and loops out. LT brings the
+            // front down, releasing A settles it, low speed drops it.
+            if (v.type == VT_MOTO) {
+                // v3.23: empina no analogico esquerdo -- puxar
+                // p/ baixo levanta proporcional, empurrar p/
+                // cima abaixa. A continua como alternativa.
                 float pull = clampf((-sy - 0.18f) / 0.82f, 0, 1);
                 float push = clampf((sy - 0.25f) / 0.75f, 0, 1);
-                float w_min = v.type == VT_MOTO_SPORT ? 6.0f :
-                              v.type == VT_CHOPPER ? 8.5f : 7.0f;
-                float w_gain = v.type == VT_MOTO_SPORT ? 1.10f :
-                               v.type == VT_CHOPPER ? 0.78f : 1.0f;
-                bool want_wheelie = pull > 0.02f &&
-                                    v.speed > w_min && !v.airborne &&
-                                    !hand; // derrapando nao empina
+                bool want_wheelie = (pull > 0.02f ||
+                                     in.held(XEX_PAD_A)) &&
+                                    v.speed > 7.0f && !v.airborne;
                 if (want_wheelie && pull > 0.85f &&
                     throttle > 0.72f)
                     v.wheelie_t += vdt;
@@ -13225,7 +11867,9 @@ static void update_vehicles(const Input &in, float dt) {
                                         v.wheelie_t - vdt * 1.6f);
                 float target = 0.0f;
                 if (want_wheelie) {
-                    float base = (0.12f + pull * 0.68f) * w_gain;
+                    float base = pull > 0.02f
+                        ? 0.12f + pull * 0.68f
+                        : 0.56f; // A segurado = altura classica
                     target = base + throttle * 0.08f -
                              brake * 0.40f - push * 0.85f +
                              fmaxf(0.0f, v.wheelie_t - 2.1f) *
@@ -13233,10 +11877,7 @@ static void update_vehicles(const Input &in, float dt) {
                     if (target < 0) target = 0;
                 }
                 float rate = push > 0.1f ? 4.2f :
-                             target > v.wheelie
-                                 ? (v.type == VT_MOTO_SPORT ? 2.6f :
-                                    v.type == VT_CHOPPER ? 1.2f : 1.9f)
-                                 : 3.1f;
+                             target > v.wheelie ? 1.9f : 3.1f;
                 v.wheelie += clampf(target - v.wheelie,
                                     -rate * vdt, rate * vdt);
                 if (v.wheelie > 1.02f) { // exagerou: loop out
@@ -13260,15 +11901,14 @@ static void update_vehicles(const Input &in, float dt) {
                 v.wheelie = 0; v.wheelie_t = 0;
             }
             v.speed -= v.speed *
-                (is_boat(v.type) ? 0.55f : 0.22f) * vdt; // drag
+                (v.type == VT_BOAT ? 0.55f : 0.22f) * vdt; // drag
             if (fabsf(v.speed) < 0.08f && throttle < 0.03f && brake < 0.03f) v.speed = 0;
             // v0.4.9 fisica: cada modelo curva diferente e a
             // velocidade endurece a direcao (subesterco)
             static const float MODEL_STEER[VT_COUNT] = {
                 1.00f, 1.20f, 0.92f, 1.15f, 0.78f, 0.85f,
                 0.58f, 0.72f, 1.02f, 0.72f, 0.45f, 0.70f,
-                0.80f, 0.80f, 0.92f, 1.12f, 0.88f, 0.62f,
-                0.82f, 1.28f, 1.25f, 0.85f, 0.55f}; // aquaticos
+                0.80f, 0.80f, 0.92f, 1.12f, 0.88f, 0.62f};
             float model_steer = MODEL_STEER[
                 v.type < 0 || v.type >= VT_COUNT ? 0 : v.type];
             float spd = fabsf(v.speed);
@@ -13294,13 +11934,7 @@ static void update_vehicles(const Input &in, float dt) {
                             fmaxf(spd, 1.0f);
             if (!hand && !v.airborne)
                 yaw_rate = clampf(yaw_rate, -max_yaw, max_yaw);
-            else if (hand && is_moto(v.type) && !v.airborne)
-                // v1.1.8: derrapar de moto com teto de giro
-                // (sem isso o A rodava a moto no lugar)
-                yaw_rate = clampf(yaw_rate, -max_yaw * 1.7f,
-                                  max_yaw * 1.7f);
             v.yaw += yaw_rate * vdt;
-            v.lat_acc = yaw_rate * v.speed; // v1.2.5 p/ capotamento
             // v0.4.10: aderencia de verdade -- a velocidade e
             // decomposta em frente/lateral e so a lateral e
             // apagada pelos pneus. Virando forte em velocidade
@@ -13312,9 +11946,8 @@ static void update_vehicles(const Input &in, float dt) {
             float v_fwd = v.vx * fx2 + v.vz * fz2;
             float v_lat = v.vx * rx2 + v.vz * rz2;
             float grip_lat;
-            if (is_boat(v.type)) grip_lat = hand ? 3.5f : def.grip;
-            else if (hand)
-                grip_lat = is_moto(v.type) ? 1.55f : 1.05f;
+            if (v.type == VT_BOAT) grip_lat = hand ? 3.5f : def.grip;
+            else if (hand) grip_lat = 1.05f; // freio de mao solta a traseira
             else {
                 grip_lat = (def.grip * 0.42f + v.mods.wheels * 0.35f) *
                            weather_grip_factor();
@@ -13327,15 +11960,12 @@ static void update_vehicles(const Input &in, float dt) {
             v_lat *= expf(-grip_lat * vdt);
             // derrapando gasta velocidade (atrito do pneu de lado)
             float slip = fabsf(v_lat);
-            if (slip > 2.5f && !is_boat(v.type))
-                // v1.1.8: derrapar de moto nao pode matar a
-                // velocidade (drift controlavel com A)
-                v.speed -= v.speed * clampf((slip - 2.5f) * 0.05f, 0, 0.55f) *
-                           (is_moto(v.type) && hand ? 0.30f : 1.0f) * vdt;
+            if (slip > 2.5f && v.type != VT_BOAT)
+                v.speed -= v.speed * clampf((slip - 2.5f) * 0.05f, 0, 0.55f) * vdt;
             v_fwd = lerpf(v_fwd, v.speed, clampf(6.0f * vdt, 0, 1));
             v.vx = fx2 * v_fwd + rx2 * v_lat;
             v.vz = fz2 * v_fwd + rz2 * v_lat;
-            if (slip > 3.2f && spd > 8.0f && !is_boat(v.type) &&
+            if (slip > 3.2f && spd > 8.0f && v.type != VT_BOAT &&
                 !v.airborne && rnd_f() < vdt * 36.0f)
                 spawn_particle(v.x - fx2 * def.half_l * 0.7f, 0.25f,
                                v.z - fz2 * def.half_l * 0.7f,
@@ -13347,7 +11977,7 @@ static void update_vehicles(const Input &in, float dt) {
                             throttle * 26.0f + v.mods.engine * 7.0f +
                             (v.nitro_on ? 35.0f : 0.0f);
             v.brake_light = brake > 0.08f && v.speed > 0.6f;
-            if (is_boat(v.type) && fabsf(v.speed) > 4.0f &&
+            if (v.type == VT_BOAT && fabsf(v.speed) > 4.0f &&
                 rnd_f() < vdt * 40.0f)
                 spawn_particle(v.x - fwd_x(v.yaw) * def.half_l,
                                0.05f,
@@ -13357,17 +11987,6 @@ static void update_vehicles(const Input &in, float dt) {
                                0xE1F5FE, 0.5f); // esteira de espuma
             if (hand && fabsf(v.speed) > 9.0f && rnd_f() < vdt * 30.0f)
                 spawn_particle(v.x, 0.3f, v.z, rnd_range(-1, 1), 1.0f, rnd_range(-1, 1), 0.7f, 0xCCCCCC, 0.7f);
-            // v1.1.8 derrapar de moto (A): fumaca na roda
-            // traseira ao deslizar de lado em curva
-            if (hand && is_moto(v.type) && fabsf(v.speed) > 6.0f &&
-                fabsf(v.steer) > 0.25f && rnd_f() < vdt * 46.0f) {
-                float bx = v.x - fx2 * def.half_l * 0.85f;
-                float bz = v.z - fz2 * def.half_l * 0.85f;
-                spawn_particle(bx, 0.22f, bz,
-                               rnd_range(-0.7f, 0.7f), 0.9f,
-                               rnd_range(-0.7f, 0.7f), 0.75f,
-                               0xDDDDDD, 0.75f);
-            }
         } else if (v.camp_role != 0 && campaign_vehicle_ai(i, vdt)) {
             // v0.5.0 IA da campanha/guerra (jeep, escolta, fuga)
         } else if (v.traffic) {
@@ -13387,7 +12006,7 @@ static void update_vehicles(const Input &in, float dt) {
 
         if (v.col_cd > 0) v.col_cd -= vdt;
         if (v.alarm_t > 0) v.alarm_t -= vdt; // v3.5 alarm blink
-        if (is_boat(v.type)) v.bob_t += vdt;
+        if (v.type == VT_BOAT) v.bob_t += vdt;
         if (v.siren_on) { // sirene dois tons, discreta
             v.siren_t -= vdt;
             float sd = len2_xz(v.x - P.x, v.z - P.z);
@@ -13416,7 +12035,7 @@ static void update_vehicles(const Input &in, float dt) {
         v.x += v.vx * vdt;
         v.z += v.vz * vdt;
         bool boat_hit = false;
-        if (!is_boat(v.type)) {
+        if (v.type != VT_BOAT) {
             // v3.16 ramp sides/back are solid; the slope itself
             // is drivable. Entering low or already on the slope
             // is fine, hitting the high back/side crumples.
@@ -13551,86 +12170,9 @@ static void update_vehicles(const Input &in, float dt) {
             }
             float want_roll = clampf(-v.steer *
                 clampf(fabsf(v.speed) / 34.0f, 0.0f, 1.0f) *
-                (v.type == VT_CHOPPER ? 0.22f :
-                 v.type == VT_MOTO_SPORT ? 0.38f :
-                 is_moto(v.type) ? 0.30f : 0.07f), -0.40f, 0.40f);
-            if (is_moto(v.type)) {
-                v.roll = lerpf(v.roll,
-                               v.airborne ? v.roll * 0.92f : want_roll,
-                               clampf(vdt * 7.0f, 0, 1));
-                v.roll_vel = 0; v.flipped = false;
-            } else {
-                // v1.2.5 fisica de capotamento: aceleracao
-                // lateral alem do limite (centro de massa alto
-                // capota mais facil: onibus/van/SUV) gera
-                // velocidade angular; passando de ~50 graus a
-                // gravidade termina de virar ate o teto.
-                // Parado de teto, desvira devagar (arcade, sem
-                // ficar preso) e avisa uma vez.
-                const VehicleDef &rdef = veh_def(v.type);
-                float cg = veh_height(v.type) * 0.62f;
-                float tip_lim = 9.8f * rdef.half_w / cg * 1.08f;
-                float lat = fabsf(v.lat_acc);
-                bool tipping = !v.airborne && lat > tip_lim &&
-                               fabsf(v.speed) > 11.0f && !v.flipped &&
-                               fabsf(v.roll) < 0.85f;
-                if (tipping) {
-                    // suspensao saturou: a carroceria continua
-                    // inclinando enquanto a curva forcar
-                    float rate = clampf((lat - tip_lim) * 0.30f,
-                                        0.08f, 0.90f);
-                    v.roll_vel = (want_roll >= 0 ? 1.0f : -1.0f) *
-                                 rate;
-                    v.roll += v.roll_vel * vdt;
-                }
-                float ar = fabsf(v.roll);
-                if (tipping) {
-                    // roll ja avancou acima; sem mola nesta fase
-                } else if (ar < 0.85f && !v.flipped) {
-                    // suspensao: mola p/ o lean + amortecimento
-                    v.roll_vel += ((want_roll - v.roll) * 14.0f -
-                                   v.roll_vel * 5.5f) * vdt;
-                } else if (ar < 2.75f) {
-                    // passou do ponto: gravidade vira
-                    v.roll_vel += (v.roll >= 0 ? 1.0f : -1.0f) *
-                                  4.2f * vdt;
-                    v.roll_vel *= 1.0f - vdt * 0.6f;
-                } else {
-                    // de teto: assenta em +-pi
-                    float tgt = v.roll >= 0 ? 3.14159265f
-                                            : -3.14159265f;
-                    v.roll_vel += ((tgt - v.roll) * 10.0f -
-                                   v.roll_vel * 6.0f) * vdt;
-                }
-                if (!tipping) v.roll += v.roll_vel * vdt;
-                if (v.roll > 3.14159265f) v.roll -= 6.2831853f;
-                if (v.roll < -3.14159265f) v.roll += 6.2831853f;
-                bool now_flip = cosf(v.roll) < -0.25f;
-                if (now_flip && !v.flipped) {
-                    v.hp -= 12.0f / (1.0f + v.mods.armor * 0.35f);
-                    veh_apply_dent(v, v.x, v.z, 16.0f);
-                    burst(v.x, 0.8f, v.z, 12, 0xF7DC6F, 3.5f,
-                          0.45f, 0.2f);
-                    sfx(150, 60, 0.3f, 0.35f, 1);
-                    if (driven) {
-                        damage_player(7.0f);
-                        set_msg("CAPOTOU! PARE QUE ELE DESVIRA.");
-                    }
-                }
-                v.flipped = now_flip;
-                if (v.flipped) {
-                    v.speed *= 1.0f - vdt * 2.4f;
-                    v.vx *= 1.0f - vdt * 2.4f;
-                    v.vz *= 1.0f - vdt * 2.4f;
-                    if (fabsf(v.speed) < 1.6f) {
-                        // desvira devagar pelo lado mais curto
-                        float dir = v.roll >= 0 ? -1.0f : 1.0f;
-                        v.roll += dir * 0.55f * vdt;
-                        v.roll_vel = dir * 0.55f;
-                    }
-                }
-                if (!driven) v.lat_acc = 0;
-            }
+                (v.type == VT_MOTO ? 0.30f : 0.07f), -0.32f, 0.32f);
+            v.roll = lerpf(v.roll, v.airborne ? v.roll * 0.92f : want_roll,
+                           clampf(vdt * 7.0f, 0, 1));
         } else {
             v.y = 0; v.vy = 0; v.airborne = false;
             // v3.19 ondas/corrente: clima balanca e empurra o barco
@@ -13643,7 +12185,7 @@ static void update_vehicles(const Input &in, float dt) {
                 v.z += cur * 0.45f * vdt; // e p/ sul (mar aberto)
             }
         }
-        if (is_boat(v.type)) {
+        if (v.type == VT_BOAT) {
             // barco fica no anel de agua: margem/areia e os
             // piers empurram de volta, nunca entra na cidade
             float m = fmaxf(fabsf(v.x), fabsf(v.z));
@@ -13657,9 +12199,9 @@ static void update_vehicles(const Input &in, float dt) {
                 boat_hit = true;
             }
             const float piers[2][4] = { // x0,z0,x1,z1
-                {CITY_HALF + 15.0f, PIER_EAST_Z - 3.0f,
+                {CITY_HALF - 8.0f, PIER_EAST_Z - 3.0f,
                  CITY_HALF + 33.0f, PIER_EAST_Z + 3.0f},
-                {PIER_SOUTH_X - 3.0f, CITY_HALF + 15.0f,
+                {PIER_SOUTH_X - 3.0f, CITY_HALF - 8.0f,
                  PIER_SOUTH_X + 3.0f, CITY_HALF + 33.0f}};
             for (int k = 0; k < 2; k++) {
                 float cx2 = clampf(v.x, piers[k][0], piers[k][2]);
@@ -13711,35 +12253,8 @@ static void update_vehicles(const Input &in, float dt) {
             v.x = clampf(v.x, -CITY_HALF - 12, CITY_HALF + 12);
             v.z = clampf(v.z, -CITY_HALF - 12, CITY_HALF + 12);
         }
-        // v1.2.1: veiculo x predio/prop/arvore/poste como
-        // capsula (circulos ao longo do eixo, raio = meia-
-        // largura): o focinho/traseira nao penetra mais a
-        // parede (circulo unico de raio fixo era curto) e a
-        // moto nao atravessa objeto na faixa.
-        bool static_hit = false;
-        if (!is_boat(v.type)) {
-            const VehicleDef &sdef = veh_def(v.type);
-            float fx2 = sinf(v.yaw), fz2 = cosf(v.yaw);
-            float span = fmaxf(0.0f, sdef.half_l - sdef.half_w);
-            int nc = 1 + (int)ceilf(span * 2.0f /
-                                    fmaxf(0.3f, sdef.half_w * 1.1f));
-            if (nc > 9) nc = 9;
-            for (int pass = 0; pass < 2; pass++)
-                for (int c = 0; c < nc; c++) {
-                    float lon = nc == 1 ? 0.0f
-                        : -span + 2.0f * span * c / (nc - 1);
-                    float cx2 = v.x + fx2 * lon;
-                    float cz2 = v.z + fz2 * lon;
-                    float ox2 = cx2, oz2 = cz2;
-                    if (collide_buildings(cx2, cz2,
-                                          sdef.half_w, v.y)) {
-                        v.x += cx2 - ox2;
-                        v.z += cz2 - oz2;
-                        static_hit = true;
-                    }
-                }
-        }
-        if (static_hit) {
+        if (v.type != VT_BOAT &&
+            collide_buildings(v.x, v.z, radius, v.y)) {
             float impact = len2_xz(v.vx, v.vz);
             // v3.16: contact point = obstacle if tree/post, else
             // the nose/side facing the velocity (building/prop)
@@ -13781,13 +12296,13 @@ static void update_vehicles(const Input &in, float dt) {
             Vehicle &o = g_vehicles[j];
             if (!o.active) continue;
             if (fabsf(v.y - o.y) > 2.0f) continue; // v3.16 flying over
-            // v1.2.1: caixa orientada x caixa orientada (SAT);
-            // circulo deixava focinho/traseira penetrar e
-            // empurrava de lado longe demais.
-            float nx, nz;
-            float pen = veh_obb_pen(v, o, nx, nz);
-            if (pen > 0) {
-                float push = pen * 0.5f;
+            float dx = o.x - v.x, dz = o.z - v.z;
+            float min_d = radius + veh_def(o.type).radius;
+            float d2 = dist2_xz(dx, dz);
+            if (d2 > 0.0001f && d2 < min_d * min_d) {
+                float d = sqrtf(d2);
+                float push = (min_d - d) * 0.5f;
+                float nx = dx / d, nz = dz / d;
                 float mv = veh_def(v.type).mass, mo = veh_def(o.type).mass;
                 v.x -= nx * push * 2.0f * mo / (mv + mo);
                 v.z -= nz * push * 2.0f * mo / (mv + mo);
@@ -13837,23 +12352,6 @@ static void update_vehicles(const Input &in, float dt) {
                     sfx(160, 70, 0.22f, 0.32f, 1);
                     if (driven || j == P.vehicle) add_heat(0.25f);
                 }
-                // v1.2.5 batida lateral forte empurra o roll
-                // (normal n aponta de v p/ o; lado atingido
-                // levanta, carro vira p/ o lado oposto)
-                if (rel > 7.0f && !is_moto(v.type) &&
-                    !is_boat(v.type)) {
-                    float rxv = cosf(v.yaw), rzv = -sinf(v.yaw);
-                    float side = nx * rxv + nz * rzv;
-                    v.roll_vel += side * (rel - 6.0f) * 0.22f /
-                                  veh_def(v.type).mass;
-                }
-                if (rel > 7.0f && !is_moto(o.type) &&
-                    !is_boat(o.type)) {
-                    float rxo = cosf(o.yaw), rzo = -sinf(o.yaw);
-                    float side = -(nx * rxo + nz * rzo);
-                    o.roll_vel += side * (rel - 6.0f) * 0.22f /
-                                  veh_def(o.type).mass;
-                }
                 float tvx = v.vx, tvz = v.vz;
                 v.vx = lerpf(v.vx, o.vx, 0.45f); v.vz = lerpf(v.vz, o.vz, 0.45f);
                 o.vx = lerpf(o.vx, tvx, 0.45f); o.vz = lerpf(o.vz, tvz, 0.45f);
@@ -13861,28 +12359,13 @@ static void update_vehicles(const Input &in, float dt) {
                 if (j == P.vehicle) o.speed = o.vx * fwd_x(o.yaw) + o.vz * fwd_z(o.yaw);
             }
         }
-        // run over peds / player (v1.2.1: contato pela caixa
-        // orientada; devagar empurra p/ fora sem dano, rapido
-        // atropela como antes)
+        // run over peds / player
         float spd = len2_xz(v.vx, v.vz);
-        if (v.y < 1.25f) {
+        if (spd > 4.0f && v.y < 1.25f) {
             for (int j = 0; j < MAX_PEDS; j++) {
                 Ped &p = g_peds[j];
-                if (!p.active || p.riding) continue;
-                float pnx, pnz;
-                float ppen = veh_circle_pen(v, p.x, p.z, 0.45f,
-                                            pnx, pnz);
-                if (ppen <= 0) continue;
-                if (spd <= 4.0f) { // empurrao lento, sem dano
-                    if (!(sync_is_guest() &&
-                          g_sync_ped_replica[j])) {
-                        p.x += pnx * ppen;
-                        p.z += pnz * ppen;
-                    }
-                    continue;
-                }
-                if (p.kind == PED_ALLY) continue;
-                {
+                if (!p.active || p.kind == PED_ALLY) continue;
+                if (len2_xz(p.x - v.x, p.z - v.z) < radius + 0.5f) {
                     if (sync_is_guest() && g_sync_ped_replica[j]) {
                         if (driven && v.col_cd <= 0) {
                             v.col_cd = 0.5f;
@@ -13901,27 +12384,17 @@ static void update_vehicles(const Input &in, float dt) {
                     if (driven) { add_heat(0.4f); note_provocation(); }
                 }
             }
-            if (!driven && P.vehicle < 0 && P.heli < 0 &&
-                !g_interior && P.y < v.y + veh_height(v.type) - 0.3f) {
-                float pnx, pnz;
-                float ppen = veh_circle_pen(v, P.x, P.z, 0.45f,
-                                            pnx, pnz);
-                if (ppen > 0 && spd > 4.0f) {
-                    set_hurt_cause("ATROPELADO");
-                    note_damage_source(v.x, v.z); // v0.4.12
-                    damage_player(spd * 1.6f);
-                    P.x += v.vx * 0.4f; P.z += v.vz * 0.4f;
-                } else if (ppen > 0) { // transito encostando
-                    P.x += pnx * ppen;
-                    P.z += pnz * ppen;
-                }
+            if (!driven && P.vehicle < 0 && P.y < 2.0f &&
+                len2_xz(P.x - v.x, P.z - v.z) < radius + 0.5f) {
+                set_hurt_cause("ATROPELADO");
+                note_damage_source(v.x, v.z); // v0.4.12
+                damage_player(spd * 1.6f);
+                P.x += v.vx * 0.4f; P.z += v.vz * 0.4f;
             }
-            float gnx, gnz;
             if (sync_is_host() && !driven && g_guest_active &&
                 g_guest_mode == 0 && g_guest_y < 2.0f && !g_guest_dead &&
-                v.col_cd <= 0 && spd > 4.0f &&
-                veh_circle_pen(v, g_guest_x, g_guest_z, 0.45f,
-                               gnx, gnz) > 0) {
+                v.col_cd <= 0 &&
+                len2_xz(g_guest_x - v.x, g_guest_z - v.z) < radius + 0.5f) {
                 v.col_cd = 0.8f;
                 sync_on_guest_damage(spd * 1.6f, v.x, v.z);
             }
@@ -13933,12 +12406,15 @@ static void update_vehicles(const Input &in, float dt) {
         for (int j = 0; j < SYNC_VEH_SLOTS; j++) {
             if (!g_sync_veh_replica[j] || !g_vehicles[j].active) continue;
             Vehicle &o = g_vehicles[j];
+            float rr = veh_def(o.type).radius;
             if (P.vehicle >= 0 && P.vehicle != j) {
                 Vehicle &v = g_vehicles[P.vehicle];
-                float onx, onz; // normal de o p/ v
-                float push = veh_obb_pen(o, v, onx, onz);
-                if (push > 0) {
-                    v.x += onx * push; v.z += onz * push;
+                float dx = v.x - o.x, dz = v.z - o.z;
+                float min_d = veh_def(v.type).radius + rr;
+                float d = len2_xz(dx, dz);
+                if (d > 0.01f && d < min_d) {
+                    float push = min_d - d;
+                    v.x += dx / d * push; v.z += dz / d * push;
                     float rel = len2_xz(v.vx - o.vx, v.vz - o.vz);
                     if (rel > 5.0f && v.col_cd <= 0) {
                         v.col_cd = 0.8f;
@@ -13952,19 +12428,17 @@ static void update_vehicles(const Input &in, float dt) {
                     }
                     v.speed *= 0.7f; v.vx *= 0.7f; v.vz *= 0.7f;
                 }
-            } else if (P.vehicle < 0 &&
-                       P.y < o.y + veh_height(o.type) - 0.3f) {
+            } else if (P.vehicle < 0 && P.y < 2.0f) {
+                float dx = P.x - o.x, dz = P.z - o.z;
+                float d = len2_xz(dx, dz);
                 float ospd = len2_xz(o.vx, o.vz);
-                float onx, onz;
-                float open_ = veh_circle_pen(o, P.x, P.z, 0.45f,
-                                             onx, onz);
-                if (open_ > 0) {
+                if (d > 0.01f && d < rr + 0.5f) {
                     if (ospd > 4.0f) { // run over by synced traffic
                         damage_player(ospd * 1.6f);
                         P.x += o.vx * 0.4f; P.z += o.vz * 0.4f;
                     } else { // basic body collision: push out
-                        P.x += onx * open_;
-                        P.z += onz * open_;
+                        P.x = o.x + dx / d * (rr + 0.5f);
+                        P.z = o.z + dz / d * (rr + 0.5f);
                     }
                 }
             }
@@ -14422,7 +12896,7 @@ static void ped_shoot(Ped &p, float dmg, float spread, int ally_idx = -1,
     int hit_veh = -1;
     for (int i = 0; i < MAX_VEHICLES; i++) {
         const Vehicle &v = g_vehicles[i];
-        if (!v.active || is_moto(v.type)) continue;
+        if (!v.active || v.type == VT_MOTO) continue;
         float tv = ray_vehicle_one(o, d, dist, v);
         if (tv > 0.3f && (tb <= 0 || tv < tb)) {
             tb = tv; hit_veh = i;
@@ -14495,7 +12969,7 @@ static void ally_shoot(Ped &a, Ped &tgt) {
     float tb = ray_buildings(o, d, dist);
     for (int i = 0; i < MAX_VEHICLES; i++) { // v0.4.15 carro barra
         const Vehicle &v = g_vehicles[i];
-        if (!v.active || is_moto(v.type)) continue;
+        if (!v.active || v.type == VT_MOTO) continue;
         float tv = ray_vehicle_one(o, d, dist, v);
         if (tv > 0.3f && (tb <= 0 || tv < tb)) tb = tv;
     }
@@ -14672,16 +13146,16 @@ static void update_peds(float dt) {
     if (!sync_is_guest() && rival_timer <= 0 && g_spawn_budget_t <= 0) {
         rival_timer = rnd_range(9, 16) * rate;
         if (count_peds(PED_RIVAL) < caps.rival) {
-            spawn_ped_near(PED_RIVAL, dtier == 2 ? 95 : 68,
-                           dtier == 2 ? 145 : 110); // v1.2.14 longe
+            spawn_ped_near(PED_RIVAL, dtier == 2 ? 70 : 46,
+                           dtier == 2 ? 110 : 68);
             g_spawn_budget_t = 0.6f;
         }
     }
     if (!sync_is_guest() && civ_timer <= 0 && g_spawn_budget_t <= 0) {
         civ_timer = 2.5f * rate;
         if (count_peds(PED_CIV) < caps.civ) {
-            spawn_ped_near(PED_CIV, dtier == 2 ? 85 : 58,
-                           dtier == 2 ? 135 : 100); // v1.2.14 longe
+            spawn_ped_near(PED_CIV, dtier == 2 ? 60 : 35,
+                           dtier == 2 ? 100 : 70);
             g_spawn_budget_t = 0.6f;
         }
     }
@@ -14690,8 +13164,8 @@ static void update_peds(float dt) {
         police_timer = (stars >= 5 ? 2.2f : stars == 4 ? 2.8f :
                         stars == 3 ? 3.5f : 4.5f) * rate;
         if (count_peds(PED_POLICE) < caps.police) {
-            spawn_ped_near(PED_POLICE, dtier == 2 ? 95 : 66,
-                           dtier == 2 ? 145 : 108); // v1.2.14 longe
+            spawn_ped_near(PED_POLICE, dtier == 2 ? 70 : 44,
+                           dtier == 2 ? 110 : 64);
             g_spawn_budget_t = 0.6f;
         }
     }
@@ -14765,13 +13239,10 @@ static void update_peds(float dt) {
             // host-owned replica: snapshots move it; advance the
             // walk phase locally so legs do not freeze at 10 Hz
             if (!p.crouching) p.phase += dt * (p.fleeing ? 11.0f : 5.0f);
-            p.anim_speed = p.crouching ? 0
-                           : p.fleeing ? 5.2f : 2.4f; // v1.1.9
             if (p.shoot_t > 0) p.shoot_t -= dt;
             continue;
         }
         if (p.hp <= 0) { kill_ped(p, false); continue; }
-        float ped_sx = p.x, ped_sz = p.z; // v1.1.7 trava flash
         { // v3.19: NPC de ilha nao entra no mar
             int isl = p.camp_y > 8.0f ? -1 : island_at(p.x, p.z);
             if (isl >= 0) {
@@ -14933,11 +13404,7 @@ static void update_peds(float dt) {
                 face_x = tpx; face_z = tpz; face_target = true;
             }
         } else if (p.kind == PED_CIV) {
-            // v1.1.7: nao apagar state_t>=900 (marcador de
-            // recuperacao do watchdog): apagar fazia a
-            // recuperacao repetir todo frame e o NPC
-            // atravessava a cidade tipo flash (2,2 m/frame)
-            if (!p.fleeing && p.state_t < 900.0f) p.state_t = 0;
+            if (!p.fleeing) p.state_t = 0;
             if (g_dev_invis) p.fleeing = false; // v3.18: nao percebe
             if (is_mission_ped(i)) { // taxi passenger waits / rides hidden
                 tx = p.x; tz = p.z; move_speed = 0;
@@ -15416,7 +13883,6 @@ static void update_peds(float dt) {
             }
             } // v3.18 invis else
         }
-        p.anim_speed = 0; // v1.1.9 (sobe se andar abaixo)
         float mdx = tx - p.x, mdz = tz - p.z;
         float md = len2_xz(mdx, mdz);
         if (move_speed > 0 && md > 0.4f) {
@@ -15439,9 +13905,7 @@ static void update_peds(float dt) {
                                    : atan2f(vx, vz);
             p.yaw = angle_lerp(p.yaw, target_yaw, pdt * 10.0f);
             p.phase += pdt * move_speed * 2.1f;
-            p.anim_speed = move_speed; // v1.1.9 so visual
         } else if (face_target) {
-            p.anim_speed = 0; // v1.1.9
             p.yaw = angle_lerp(p.yaw, atan2f(face_x - p.x, face_z - p.z), pdt * 8.0f);
         } else if (armed && p.kind != PED_ALLY && !g_dev_invis) {
             p.yaw = angle_lerp(p.yaw, atan2f(dx, dz), pdt * 8.0f);
@@ -15474,28 +13938,23 @@ static void update_peds(float dt) {
                     p.state_t < 900.0f) {
                     p.state_t = 999.0f; // one recovery attempt
                     p.fleeing = false;
-                    // v1.1.7: sem teleporte (era 2,2 m de uma
-                    // vez, repetindo = NPC flash). So muda o
-                    // alvo: sai andando p/ a rua mais perto
-                    // ou de lado do canto.
-                    p.think_t = 3.0f;
+                    p.think_t = 0;
                     if (point_in_building(p.x, 1.0f, p.z)) {
-                        p.tx = floorf(p.x / PITCH + 0.5f) * PITCH;
-                        p.tz = floorf(p.z / PITCH + 0.5f) * PITCH;
-                    } else {
-                        p.tx = p.x + cosf(p.yaw) * 7.0f;
-                        p.tz = p.z - sinf(p.yaw) * 7.0f;
+                        p.x = floorf(p.x / PITCH + 0.5f) * PITCH;
+                        p.z = floorf(p.z / PITCH + 0.5f) * PITCH;
+                    } else { // sidestep out of the corner
+                        p.x += cosf(p.yaw) * 2.2f;
+                        p.z -= sinf(p.yaw) * 2.2f;
+                        collide_buildings(p.x, p.z, 0.45f, 0);
                     }
-                    if (!point_in_building(p.x, 1.0f, p.z)) {
-                        // deterministic (no RNG: world gen stable)
-                        uint32_t wh = hash2(i * 131 + (int)g_time,
-                                            (int)(p.x * 10) + 77);
-                        p.tx = clampf(p.x + (float)(wh % 100) - 50.0f,
-                                      -CITY_HALF + 8, CITY_HALF - 8);
-                        p.tz = clampf(p.z + (float)((wh >> 8) % 100) -
-                                      50.0f, -CITY_HALF + 8,
-                                      CITY_HALF - 8);
-                    }
+                    // deterministic (no RNG: keeps world gen stable)
+                    uint32_t wh = hash2(i * 131 + (int)g_time,
+                                        (int)(p.x * 10) + 77);
+                    p.tx = clampf(p.x + (float)(wh % 100) - 50.0f,
+                                  -CITY_HALF + 8, CITY_HALF - 8);
+                    p.tz = clampf(p.z + (float)((wh >> 8) % 100) -
+                                  50.0f, -CITY_HALF + 8,
+                                  CITY_HALF - 8);
                     p.last_x = p.x; p.last_z = p.z;
                 } else if (p.stuck_t > 5.0f) {
                     p.stuck_t = 0; p.state_t = 0;
@@ -15503,16 +13962,12 @@ static void update_peds(float dt) {
                         p.x = P.x; p.z = P.z; // back to the player
                     } else if (p.kind == PED_CORRUPT) {
                         p.x = p.tx; p.z = p.tz; // back to his spot
-                    } else if (!is_mission_ped(i) &&
-                               dist_near > 45.0f) {
+                    } else if (!is_mission_ped(i)) {
                         p.active = false; // respawn far via director
                         continue;
                     } else {
-                        // v1.1.7 perto da vista nao some nem
-                        // teleporta: novo alvo e tenta de novo
-                        p.think_t = 3.0f;
-                        p.tx = floorf(p.x / PITCH + 0.5f) * PITCH;
-                        p.tz = floorf(p.z / PITCH + 0.5f) * PITCH;
+                        p.x = floorf(p.x / PITCH + 0.5f) * PITCH;
+                        p.z = floorf(p.z / PITCH + 0.5f) * PITCH;
                     }
                     p.last_x = p.x; p.last_z = p.z;
                 }
@@ -15521,27 +13976,6 @@ static void update_peds(float dt) {
             p.stuck_t = 0;
             p.last_x = p.x; p.last_z = p.z;
             if (p.state_t >= 900.0f) p.state_t = 0;
-        }
-        // v1.1.7 trava anti-flash: nenhum NPC comum anda
-        // mais que velocidade humana neste update, venha o
-        // empurrao de onde vier (colisao, watchdog, knock).
-        if (p.kind != PED_ALLY && !is_mission_ped(i) &&
-            !is_campaign_ped(i)) {
-            float ddx = p.x - ped_sx, ddz = p.z - ped_sz;
-            float dd = len2_xz(ddx, ddz);
-            float lim = 10.0f * pdt + 0.25f;
-            if (dd > lim && dd > 0.001f) {
-                p.x = ped_sx + ddx / dd * lim;
-                p.z = ped_sz + ddz / dd * lim;
-            }
-        }
-        // v1.2.1: NPC nao atravessa veiculo (antes so predio
-        // barrava); aliado pegando carona (riding) fica dentro
-        // do carro do jogador e nao e empurrado. camp_y>0 =
-        // NPC em telhado/ilha, fora do plano dos veiculos.
-        if (!p.riding && p.camp_y <= 0.0f) {
-            collide_vehicles_circle(p.x, p.z, 0.45f, 0, -1);
-            collide_buildings(p.x, p.z, 0.45f, 0);
         }
         // fire patches hurt everyone except allies
         if (p.kind == PED_ALLY) continue;
@@ -18621,7 +17055,7 @@ static void campaign_update(const Input &in, float dt) {
         if (g_camp.phase == 1) {
             g_camp.ox = g_camp.dx; g_camp.oz = g_camp.dz;
             if (P.vehicle >= 0 &&
-                is_boat(g_vehicles[P.vehicle].type))
+                g_vehicles[P.vehicle].type == VT_BOAT)
                 g_camp.flags = 1;
             if (camp_dist(g_camp.dx, g_camp.dz) < 13.0f &&
                 g_camp.flags)
@@ -20211,12 +18645,12 @@ static void v070_pillar(float x, float z, float base_y, uint32_t col,
         quad_world(V3(x + ox, base_y, z + oz),
                    V3(x + ox2, base_y, z + oz2),
                    V3(x + ox2, base_y + 16.0f, z + oz2),
-                   V3(x + ox, base_y + 16.0f, z + oz), col, pillar_alpha(x, z, 42));
+                   V3(x + ox, base_y + 16.0f, z + oz), col, 42);
     }
     quad_world(V3(x - 3.4f, base_y + 0.10f, z - 3.4f),
                V3(x + 3.4f, base_y + 0.10f, z - 3.4f),
                V3(x + 3.4f, base_y + 0.10f, z + 3.4f),
-               V3(x - 3.4f, base_y + 0.10f, z + 3.4f), col, pillar_alpha(x, z, 80));
+               V3(x - 3.4f, base_y + 0.10f, z + 3.4f), col, 80);
     draw_box(V3(x, base_y + 5.2f + bob, z), 0.7f, 0.7f, 0.7f,
              g_time * 2.2f, col);
     if (label) draw_label_world(x, base_y + 7.0f, z, label, col, 1);
@@ -20405,12 +18839,12 @@ static void camp_draw_pillar(float x, float z, float base_y,
         quad_world(V3(x + ox, base_y, z + oz),
                    V3(x + ox2, base_y, z + oz2),
                    V3(x + ox2, base_y + 16.0f, z + oz2),
-                   V3(x + ox, base_y + 16.0f, z + oz), col, pillar_alpha(x, z, 42));
+                   V3(x + ox, base_y + 16.0f, z + oz), col, 42);
     }
     quad_world(V3(x - 3.4f, base_y + 0.10f, z - 3.4f),
                V3(x + 3.4f, base_y + 0.10f, z - 3.4f),
                V3(x + 3.4f, base_y + 0.10f, z + 3.4f),
-               V3(x - 3.4f, base_y + 0.10f, z + 3.4f), col, pillar_alpha(x, z, 80));
+               V3(x - 3.4f, base_y + 0.10f, z + 3.4f), col, 80);
     draw_box(V3(x, base_y + 5.2f + bob, z), 0.7f, 0.7f, 0.7f,
              g_time * 2.2f, col);
     if (label) draw_label_world(x, base_y + 7.0f, z, label, col, 1);
@@ -20571,33 +19005,32 @@ static void cam_faces(const Building &b, F fn) {
 // v2.7 streetlights at road intersections: pole + arm always, warm
 // glow sprite + light pool on the asphalt at night. Near camera only.
 static void draw_streetlights() {
-    float grid_r = 155.0f * view_mul(); // v1.2.14 poste longe
-    int i0 = clampi(block_index(cam_pos.x - grid_r), 0, GRID);
-    int i1 = clampi(block_index(cam_pos.x + grid_r) + 1, 0, GRID);
-    int j0 = clampi(block_index(cam_pos.z - grid_r), 0, GRID);
-    int j1 = clampi(block_index(cam_pos.z + grid_r) + 1, 0, GRID);
+    int i0 = clampi(block_index(cam_pos.x - 122.0f), 0, GRID);
+    int i1 = clampi(block_index(cam_pos.x + 122.0f) + 1, 0, GRID);
+    int j0 = clampi(block_index(cam_pos.z - 122.0f), 0, GRID);
+    int j1 = clampi(block_index(cam_pos.z + 122.0f) + 1, 0, GRID);
     for (int i = i0; i <= i1; i++) {
         for (int j = j0; j <= j1; j++) {
             float x = road_line(i) + 6.5f, z = road_line(j) + 6.5f;
             float d2 = dist2_xz(x - cam_pos.x, z - cam_pos.z);
-            if (d2 > 150.0f * 150.0f) continue;
+            if (d2 > 118.0f * 118.0f) continue;
             if (!sphere_visible(x, 3.4f, z, 9.0f)) continue;
             draw_box(V3(x, 3.4f, z), 0.14f, 3.4f, 0.14f, 0, 0x37474F);
             draw_box(V3(x - 1.1f, 6.85f, z), 1.1f, 0.10f, 0.14f, 0, 0x37474F);
             // v0.7.1: base do poste de perto; banner do bairro e
             // semaforo em cruzamentos alternados (mesmo alcance
             // do poste, sem pop-in novo)
-            if (d2 < 60.0f * 60.0f)
+            if (d2 < 38.0f * 38.0f)
                 draw_box(V3(x, 0.45f, z), 0.30f, 0.45f, 0.30f, 0,
                          0x263238);
             int dist71 = district_at(x, z);
-            if (((i + j) & 3) == 0 && d2 < 125.0f * 125.0f &&
+            if (((i + j) & 3) == 0 && d2 < 95.0f * 95.0f &&
                 (dist71 == DIST_CENTRO || dist71 == DIST_LESTE))
                 draw_box(V3(x + 0.55f, 4.9f, z), 0.42f, 0.95f,
                          0.05f, 0, DIST_COL[dist71],
                          shade(DIST_COL[dist71], 1.15f));
             if ((i & 1) == 0 && (j & 1) == 0 &&
-                d2 < 115.0f * 115.0f) {
+                d2 < 85.0f * 85.0f) {
                 // semaforo pendurado na ponta do braco
                 draw_box(V3(x - 2.1f, 5.95f, z), 0.30f, 0.62f,
                          0.30f, 0, 0x1B1B1B);
@@ -20615,16 +19048,6 @@ static void draw_streetlights() {
                            V3(x - 1.97f, 6.21f, z - 0.32f),
                            V3(x - 2.23f, 6.21f, z - 0.32f), sig71);
                 if (g_darkness > 0.22f) g_no_tint--;
-            }
-            // v1.1.4 escora do braco + carcaça da luminaria
-            if (d2 < 70.0f * 70.0f) {
-                quad_world(V3(x, 5.55f, z - 0.07f),
-                           V3(x, 5.85f, z - 0.07f),
-                           V3(x - 1.85f, 6.92f, z - 0.07f),
-                           V3(x - 1.85f, 6.72f, z - 0.07f),
-                           0x37474F);
-                draw_box(V3(x - 2.1f, 6.95f, z), 0.50f, 0.10f,
-                         0.38f, 0, 0x263238);
             }
             bool lit = g_darkness > 0.22f;
             // v0.7.1: luz branca no porto/leste, quente no resto
@@ -20654,6 +19077,55 @@ static void draw_streetlights() {
     }
 }
 
+// v1.2.0: sinalizacao e ferragens de rua do Downtown City
+// MegaKit num cruzamento (x,z). So chamado perto da camera.
+static void pack_street(int i, int j, float x, float z, float d2) {
+    float mx = x + (((i * 7 + j * 13) & 1) ? 2.8f : -2.8f);
+    float mz = z + (((i * 11 + j * 5) & 1) ? -3.4f : 3.4f);
+    fac_decal(DEC_MANHOLE, mx, 0.085f, mz, 1, 0, 0, 1, 1.4f);
+    if (d2 > 46.0f * 46.0f) return;
+    // ralos junto ao meio-fio
+    fac_decal(DEC_DRAIN, x + 5.9f, 0.085f, z + 13.2f, 1, 0, 0, 1, 1.5f);
+    fac_decal(DEC_DRAIN, x - 5.9f, 0.085f, z - 13.2f, 1, 0, 0, 1, 1.5f);
+    // 4 entradas do cruzamento, na faixa de quem chega (mao direita)
+    static const float FWD[4][2] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+    for (int a = 0; a < 4; a++) {
+        const float fx = FWD[a][0], fz = FWD[a][1];
+        const float rx = -fz, rz = fx; // direita de quem dirige
+        const uint32_t h = hash2(i * 31 + a, j * 17 + 5);
+        auto put = [&](int dec, float back, float side) {
+            float px = x - fx * back + rx * (3.4f + side);
+            float pz = z - fz * back + rz * (3.4f + side);
+            if (fabsf(px) < CITY_HALF && fabsf(pz) < CITY_HALF &&
+                sphere_visible(px, 0, pz, 2.2f))
+                fac_decal(dec, px, 0.085f, pz, rx, rz, -fx, -fz);
+        };
+        switch (h % 5u) {
+        case 0: put(DEC_STOP, 14.0f, 0); break;
+        case 1:
+            put(DEC_ONLY, 14.0f, 0);
+            put(DEC_ARROW_S + (int)((h >> 4) % 3u), 17.4f, 0);
+            break;
+        case 2: put(DEC_SLOW, 14.2f, 0); break;
+        case 3: put(DEC_ARROW_S, 15.0f, 0); break;
+        default: break;
+        }
+        if ((h >> 8) % 6u == 0) put(DEC_BIKE, 21.5f, 1.5f);
+    }
+    // balizadores pretos nas esquinas (Prop_Bollard)
+    if (d2 < 30.0f * 30.0f)
+        for (int c = 0; c < 4; c++) {
+            float sx = (c & 1) ? 1.0f : -1.0f, sz = (c & 2) ? 1.0f : -1.0f;
+            for (int k = 0; k < 2; k++) {
+                float px = x + sx * (k ? 8.6f : 7.0f);
+                float pz = z + sz * (k ? 7.0f : 8.6f);
+                if (!sphere_visible(px, 0.6f, pz, 0.8f)) continue;
+                draw_box(V3(px, 0.55f, pz), 0.10f, 0.45f, 0.10f, 0,
+                         0x2A2D31, 0x44484E);
+            }
+        }
+}
+
 static void draw_ground() {
     // v3.8: ground base as strips/tiles with frustum culling. The
     // old water + sand + asphalt were three near-full-screen quads
@@ -20674,10 +19146,7 @@ static void draw_ground() {
             else if (side == 2) { x0 = -EXT; x1 = -S; z0 = a0; z1 = a1; }
             else { x0 = S; x1 = EXT; z0 = a0; z1 = a1; }
             float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
-            float prop_cut = (detail_tight() ? 190.0f : 320.0f) *
-                             view_mul();
-            if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) >
-                prop_cut * prop_cut)
+            if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) > (detail_tight() ? 190.0f : 320.0f) * (detail_tight() ? 190.0f : 320.0f))
                 continue;
             if (!sphere_visible(cx, 0, cz, 130.0f)) continue;
             uint32_t c = ((i + side) & 1) ? 0x3578B5 : 0x2E6DA8;
@@ -20685,29 +19154,20 @@ static void draw_ground() {
                        V3(x1, -0.55f, z1), V3(x0, -0.55f, z1), c);
         }
     }
-    // sand ring between city edge and water (v1.2.13: pedacos
-    // de 48 m p/ a areia texturizada entrar so perto)
+    // sand ring between city edge and water
     {
         const float ring[4][4] = {
             {-S, -S, S, -CITY_HALF}, {-S, CITY_HALF, S, S},
             {-S, -CITY_HALF, -CITY_HALF, CITY_HALF},
             {CITY_HALF, -CITY_HALF, S, CITY_HALF}};
         for (int i = 0; i < 4; i++) {
-            bool horiz = ring[i][2] - ring[i][0] >
-                         ring[i][3] - ring[i][1];
-            float a0 = horiz ? ring[i][0] : ring[i][1];
-            float a1 = horiz ? ring[i][2] : ring[i][3];
-            for (float a = a0; a < a1; a += 48.0f) {
-                float b = a + 48.0f < a1 ? a + 48.0f : a1;
-                float x0 = horiz ? a : ring[i][0];
-                float x1 = horiz ? b : ring[i][2];
-                float z0 = horiz ? ring[i][1] : a;
-                float z1 = horiz ? ring[i][3] : b;
-                float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
-                if (!sphere_visible(cx, 0, cz, 40.0f)) continue;
-                quad_ground(x0, z0, x1, z1, -0.08f, TEX_SAND,
-                            9.0f);
-            }
+            float cx = (ring[i][0] + ring[i][2]) * 0.5f;
+            float cz = (ring[i][1] + ring[i][3]) * 0.5f;
+            if (!sphere_visible(cx, 0, cz, CITY_HALF)) continue;
+            quad_world(V3(ring[i][0], -0.08f, ring[i][1]),
+                       V3(ring[i][2], -0.08f, ring[i][1]),
+                       V3(ring[i][2], -0.08f, ring[i][3]),
+                       V3(ring[i][0], -0.08f, ring[i][3]), 0xE4D29A);
         }
     }
     // far asphalt tiles (only where slabs no longer reach)
@@ -20715,18 +19175,12 @@ static void draw_ground() {
         for (int j = 0; j < 9; j++) {
             float x0 = -CITY_HALF + i * 96.0f, z0 = -CITY_HALF + j * 96.0f;
             float cx = x0 + 48.0f, cz = z0 + 48.0f;
-            // v1.2.4: sem corte por distancia aqui. Antes o tile
-            // so entrava com centro >185 m, mas a laje corta em
-            // 105 m (detail_tight/APK) ou 198 m: sobrava um anel
-            // sem chao e o ceu (por do sol) aparecia como faixa
-            // escura atravessando a rua (foto do Arthur 30/12).
-            // O tile e a base de asfalto; laje/rua desenham por
-            // cima e o zb resolve.
+            if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) < 185.0f * 185.0f)
+                continue; // slabs + road strips cover this area
             if (!sphere_visible(cx, 0, cz, 70.0f)) continue;
             quad_world(V3(x0, -0.02f, z0), V3(x0 + 96.0f, -0.02f, z0),
                        V3(x0 + 96.0f, -0.02f, z0 + 96.0f),
-                       V3(x0, -0.02f, z0 + 96.0f),
-                       tex_flat_color(TEX_ASPHALT, 0xFFFFFF));
+                       V3(x0, -0.02f, z0 + 96.0f), 0x3B4046);
         }
     }
     // asphalt road strips (14 m roads between the block slabs),
@@ -20736,32 +19190,18 @@ static void draw_ground() {
         for (int seg = 0; seg < 9; seg++) {
             float a0 = -CITY_HALF + seg * 96.0f, a1 = a0 + 96.0f;
             float mid = (a0 + a1) * 0.5f;
-            float road_r = (detail_tight() ? 160.0f : 240.0f) * view_mul();
+            float road_r = detail_tight() ? 115.0f : 215.0f;
             if (dist2_xz(line - cam_pos.x, mid - cam_pos.z) > road_r * road_r &&
                 dist2_xz(mid - cam_pos.x, line - cam_pos.z) > road_r * road_r)
                 continue;
-            // v1.2.13 asfalto texturizado em pedacos de 12 m
-            // (o corte por pedaco evita a rua inteira pipocar)
-            if (sphere_visible(line, 0, mid, 56.0f)) {
-                if (tex_near_xz(line, mid, 18.0f))
-                    for (float a = a0; a < a1; a += 12.0f)
-                        quad_ground(line - 7.2f, a, line + 7.2f,
-                                    a + 12.0f, 0.0f, TEX_ASPHALT,
-                                    8.0f);
-                else
-                    quad_ground(line - 7.2f, a0, line + 7.2f, a1,
-                                0.0f, TEX_ASPHALT, 8.0f);
-            }
-            if (sphere_visible(mid, 0, line, 56.0f)) {
-                if (tex_near_xz(mid, line, 18.0f))
-                    for (float a = a0; a < a1; a += 12.0f)
-                        quad_ground(a, line - 7.2f, a + 12.0f,
-                                    line + 7.2f, 0.0f, TEX_ASPHALT,
-                                    8.0f);
-                else
-                    quad_ground(a0, line - 7.2f, a1, line + 7.2f,
-                                0.0f, TEX_ASPHALT, 8.0f);
-            }
+            if (sphere_visible(line, 0, mid, 56.0f))
+                quad_world(V3(line - 7.2f, 0.0f, a0), V3(line + 7.2f, 0, a0),
+                           V3(line + 7.2f, 0, a1), V3(line - 7.2f, 0, a1),
+                           0x3B4046);
+            if (sphere_visible(mid, 0, line, 56.0f))
+                quad_world(V3(a0, 0.0f, line - 7.2f), V3(a1, 0, line - 7.2f),
+                           V3(a1, 0, line + 7.2f), V3(a0, 0, line + 7.2f),
+                           0x3B4046);
         }
     }
     // lane dashes along road lines near the camera (range-limited)
@@ -20859,26 +19299,30 @@ static void draw_ground() {
                 // v0.7.1 linha de parada antes da faixa + bueiro
                 if (dist2_xz(x - cam_pos.x, z - cam_pos.z) <
                     56.0f * 56.0f) {
-                    quad_world(V3(x - 6.4f, 0.09f, z + 11.6f),
-                               V3(x - 0.4f, 0.09f, z + 11.6f),
-                               V3(x - 0.4f, 0.09f, z + 12.05f),
-                               V3(x - 6.4f, 0.09f, z + 12.05f),
+                    quad_world(V3(x + 0.4f, 0.09f, z + 11.6f),
+                               V3(x + 6.4f, 0.09f, z + 11.6f),
+                               V3(x + 6.4f, 0.09f, z + 12.05f),
+                               V3(x + 0.4f, 0.09f, z + 12.05f),
                                0xE8E8E0);
-                    quad_world(V3(x + 0.4f, 0.09f, z - 12.05f),
-                               V3(x + 6.4f, 0.09f, z - 12.05f),
-                               V3(x + 6.4f, 0.09f, z - 11.6f),
-                               V3(x + 0.4f, 0.09f, z - 11.6f),
+                    quad_world(V3(x - 6.4f, 0.09f, z - 12.05f),
+                               V3(x - 0.4f, 0.09f, z - 12.05f),
+                               V3(x - 0.4f, 0.09f, z - 11.6f),
+                               V3(x - 6.4f, 0.09f, z - 11.6f),
                                0xE8E8E0);
-                    quad_world(V3(x + 11.6f, 0.09f, z + 0.4f),
-                               V3(x + 12.05f, 0.09f, z + 0.4f),
-                               V3(x + 12.05f, 0.09f, z + 6.4f),
-                               V3(x + 11.6f, 0.09f, z + 6.4f),
+                    quad_world(V3(x + 11.6f, 0.09f, z - 6.4f),
+                               V3(x + 12.05f, 0.09f, z - 6.4f),
+                               V3(x + 12.05f, 0.09f, z - 0.4f),
+                               V3(x + 11.6f, 0.09f, z - 0.4f),
                                0xE8E8E0);
-                    quad_world(V3(x - 12.05f, 0.09f, z - 6.4f),
-                               V3(x - 11.6f, 0.09f, z - 6.4f),
-                               V3(x - 11.6f, 0.09f, z - 0.4f),
-                               V3(x - 12.05f, 0.09f, z - 0.4f),
+                    quad_world(V3(x - 12.05f, 0.09f, z + 0.4f),
+                               V3(x - 11.6f, 0.09f, z + 0.4f),
+                               V3(x - 11.6f, 0.09f, z + 6.4f),
+                               V3(x - 12.05f, 0.09f, z + 6.4f),
                                0xE8E8E0);
+                    if (facades_on()) {
+                        pack_street(i, j, x, z,
+                                    dist2_xz(x - cam_pos.x, z - cam_pos.z));
+                    } else {
                     // tampa de bueiro deslocada do centro
                     float mx71 = x + (((i * 7 + j * 13) & 1)
                                           ? 2.8f : -2.8f);
@@ -20889,6 +19333,7 @@ static void draw_ground() {
                                V3(mx71 + 0.65f, 0.085f, mz71 + 0.65f),
                                V3(mx71 - 0.65f, 0.085f, mz71 + 0.65f),
                                0x2E3238);
+                    }
                 }
                 // stripes across the 4 arms, just outside the junction
                 for (int arm = 0; arm < 4; arm++) {
@@ -20927,19 +19372,11 @@ static void draw_ground() {
                 if (d2 > R * R) continue;
                 if (!sphere_visible(cx, 0, cz, 30.0f)) continue;
                 int kind = g_block_kind[i * GRID + j];
-                // v1.2.13 textura da laje por tipo de quarteirao
-                int slab_tex = kind == 1 || kind == 12 || kind == 4
-                                   ? TEX_GRASS
-                               : kind == 5 ? TEX_PLAZA
-                               : kind == 6 || kind == 8
-                                   ? TEX_ASPHALT
-                                   : TEX_SIDEWALK;
-                float slab_tile = slab_tex == TEX_GRASS ? 6.0f
-                                  : slab_tex == TEX_ASPHALT ? 8.0f
-                                                            : 4.8f;
-                uint32_t slab_tint = kind == 4 ? 0xC8D8C0
-                                     : kind == 12 ? 0xE8F0D8
-                                                  : 0xFFFFFF;
+                uint32_t c = kind == 1 || kind == 12 ? 0x5E9E4A :
+                             kind == 4 ? 0xA8B8A0 :
+                             kind == 5 ? 0xB8AC96 :
+                             kind == 6 || kind == 8 ? 0x4A4F55 : 0x9AA0A4;
+                if (facades_on() && c == 0x9AA0A4) c = 0xA6A8A3;
                 float h = BLOCK_HALF + 0.4f;
                 // v3.20: cut the metro stair opening out of the slab
                 int metro_hole = -1;
@@ -20948,36 +19385,21 @@ static void draw_ground() {
                         block_index(METRO_ENT[mi].cz) == j)
                         metro_hole = mi;
                 if (metro_hole < 0) {
-                    if (tex_near_xz(cx, cz, 10.0f)) {
-                        // 4x4 pedacos: a textura entra/sai por
-                        // pedaco, sem o quarteirao pipocar
-                        for (int tx = 0; tx < 4; tx++)
-                            for (int tz = 0; tz < 4; tz++) {
-                                float x0 = cx - h + tx * (2 * h / 4);
-                                float z0 = cz - h + tz * (2 * h / 4);
-                                quad_ground(x0, z0, x0 + 2 * h / 4,
-                                            z0 + 2 * h / 4, 0.09f,
-                                            slab_tex, slab_tile,
-                                            slab_tint);
-                            }
-                    } else {
-                        quad_ground(cx - h, cz - h, cx + h, cz + h,
-                                    0.09f, slab_tex, slab_tile,
-                                    slab_tint);
-                    }
+                    quad_world(V3(cx - h, 0.09f, cz - h), V3(cx + h, 0.09f, cz - h),
+                               V3(cx + h, 0.09f, cz + h), V3(cx - h, 0.09f, cz + h), c);
                 } else {
                     float hx0 = METRO_ENT[metro_hole].cx - METRO_HALF_W;
                     float hx1 = METRO_ENT[metro_hole].cx + METRO_HALF_W;
                     float hz0 = METRO_ENT[metro_hole].cz - METRO_LEN / 2;
                     float hz1 = METRO_ENT[metro_hole].cz + METRO_LEN / 2;
-                    quad_ground(cx - h, cz - h, hx0, cz + h, 0.09f,
-                                slab_tex, slab_tile, slab_tint);
-                    quad_ground(hx1, cz - h, cx + h, cz + h, 0.09f,
-                                slab_tex, slab_tile, slab_tint);
-                    quad_ground(hx0, cz - h, hx1, hz0, 0.09f,
-                                slab_tex, slab_tile, slab_tint);
-                    quad_ground(hx0, hz1, hx1, cz + h, 0.09f,
-                                slab_tex, slab_tile, slab_tint);
+                    quad_world(V3(cx - h, 0.09f, cz - h), V3(hx0, 0.09f, cz - h),
+                               V3(hx0, 0.09f, cz + h), V3(cx - h, 0.09f, cz + h), c);
+                    quad_world(V3(hx1, 0.09f, cz - h), V3(cx + h, 0.09f, cz - h),
+                               V3(cx + h, 0.09f, cz + h), V3(hx1, 0.09f, cz + h), c);
+                    quad_world(V3(hx0, 0.09f, cz - h), V3(hx1, 0.09f, cz - h),
+                               V3(hx1, 0.09f, hz0), V3(hx0, 0.09f, hz0), c);
+                    quad_world(V3(hx0, 0.09f, hz1), V3(hx1, 0.09f, hz1),
+                               V3(hx1, 0.09f, cz + h), V3(hx0, 0.09f, cz + h), c);
                 }
                 if (d2 > (detail_tight() ? 70.0f : 92.0f) * (detail_tight() ? 70.0f : 92.0f)) continue; // detail near only
                 // curb strips around the slab edge
@@ -21015,27 +19437,15 @@ static void draw_ground() {
                 }
                 if ((kind == 1 && !is_helipad_block(i, j)) || kind == 12) {
                     // park paths crossing at the centre
-                    // (v1.2.13 terra batida texturizada)
-                    for (int sg = 0; sg < 4; sg++) {
-                        float a = cx - h + sg * (2 * h / 4);
-                        quad_ground(a, cz - 1.6f, a + 2 * h / 4,
-                                    cz + 1.6f, 0.11f, TEX_DIRT, 4.0f);
-                        float b = cz - h + sg * (2 * h / 4);
-                        quad_ground(cx - 1.6f, b, cx + 1.6f,
-                                    b + 2 * h / 4, 0.11f, TEX_DIRT,
-                                    4.0f);
-                    }
+                    quad_world(V3(cx - h, 0.11f, cz - 1.6f), V3(cx + h, 0.11f, cz - 1.6f),
+                               V3(cx + h, 0.11f, cz + 1.6f), V3(cx - h, 0.11f, cz + 1.6f), 0xC9B87A);
+                    quad_world(V3(cx - 1.6f, 0.11f, cz - h), V3(cx + 1.6f, 0.11f, cz - h),
+                               V3(cx + 1.6f, 0.11f, cz + h), V3(cx - 1.6f, 0.11f, cz + h), 0xC9B87A);
                 } else if (kind == 5) { // plaza paving cross
-                    for (int sg = 0; sg < 4; sg++) {
-                        float a = cx - h + sg * (2 * h / 4);
-                        quad_ground(a, cz - 2.6f, a + 2 * h / 4,
-                                    cz + 2.6f, 0.11f, TEX_PLAZA,
-                                    4.8f, 0xFFF4E0);
-                        float b = cz - h + sg * (2 * h / 4);
-                        quad_ground(cx - 2.6f, b, cx + 2.6f,
-                                    b + 2 * h / 4, 0.11f, TEX_PLAZA,
-                                    4.8f, 0xFFF4E0);
-                    }
+                    quad_world(V3(cx - h, 0.11f, cz - 2.6f), V3(cx + h, 0.11f, cz - 2.6f),
+                               V3(cx + h, 0.11f, cz + 2.6f), V3(cx - h, 0.11f, cz + 2.6f), 0xCFC2A8);
+                    quad_world(V3(cx - 2.6f, 0.11f, cz - h), V3(cx + 2.6f, 0.11f, cz - h),
+                               V3(cx + 2.6f, 0.11f, cz + h), V3(cx - 2.6f, 0.11f, cz + h), 0xCFC2A8);
                 } else if (kind == 6) { // parking bay lines
                     for (int cix = 0; cix <= 4; cix++) {
                         float lx = cx - 16.0f + cix * 8.0f;
@@ -21055,9 +19465,10 @@ static void draw_ground() {
                 (detail_tight() ? 70.0f : 92.0f))
                 continue;
             if (!sphere_visible(a.x, 0, a.z, a.hx + a.hz + 2.0f)) continue;
-            quad_ground(a.x - a.hx, a.z - a.hz, a.x + a.hx,
-                        a.z + a.hz, 0.11f, TEX_CONCRETE, 6.0f,
-                        0x8A8F96);
+            quad_world(V3(a.x - a.hx, 0.11f, a.z - a.hz),
+                       V3(a.x + a.hx, 0.11f, a.z - a.hz),
+                       V3(a.x + a.hx, 0.11f, a.z + a.hz),
+                       V3(a.x - a.hx, 0.11f, a.z + a.hz), 0x6E7278);
         }
     }
     // garage pad (blue, like the original marker) + helipads with an H
@@ -21093,6 +19504,180 @@ static void draw_ground() {
         quad_world(V3(hx - 1.4f, 0.20f, hz - 0.6f), V3(hx + 1.4f, 0.20f, hz - 0.6f),
                    V3(hx + 1.4f, 0.20f, hz + 0.6f), V3(hx - 1.4f, 0.20f, hz + 0.6f), 0xFFDD00);
     }
+}
+
+// v1.2.0: predios com as fachadas do Downtown City MegaKit
+// (Quaternius, CC0). Perto: terreo, andares, ultimo andar,
+// cornija saliente e quinas texturizados; longe: cor media da
+// fachada em caixa lisa (mesmo custo do desenho antigo).
+static int facade_style_of(const Building &b, int dist) {
+    if (b.kind == 9) return FAC_PEDRA;      // banco
+    if (b.kind == 10) return FAC_COLUNAS;   // delegacia
+    if (b.kind == 11) return FAC_CALCARIO;  // hospital
+    static const uint8_t PICK[DIST_N][8] = {
+        {FAC_COLUNAS, FAC_PEDRA, FAC_CALCARIO, FAC_ARCOS,   // centro
+         FAC_QUINAS, FAC_PEDRA, FAC_COLUNAS, FAC_TIJOLO},
+        {FAC_TIJOLO, FAC_ARCOS, FAC_PEDRA, FAC_QUINAS,      // norte
+         FAC_TIJOLO, FAC_ARCOS, FAC_CALCARIO, FAC_PEDRA},
+        {FAC_TIJOLO, FAC_COLUNAS, FAC_ARCOS, FAC_TIJOLO,    // porto
+         FAC_COLUNAS, FAC_METAL, FAC_ARCOS, FAC_TIJOLO},
+        {FAC_TIJOLO, FAC_ARCOS, FAC_TIJOLO, FAC_QUINAS,     // oeste
+         FAC_ARCOS, FAC_TIJOLO, FAC_PEDRA, FAC_QUINAS},
+        {FAC_METAL, FAC_CALCARIO, FAC_METAL, FAC_COLUNAS,   // leste
+         FAC_CALCARIO, FAC_METAL, FAC_QUINAS, FAC_PEDRA},
+        {FAC_CALCARIO, FAC_TIJOLO, FAC_QUINAS, FAC_CALCARIO, // ilhas
+         FAC_ARCOS, FAC_TIJOLO, FAC_CALCARIO, FAC_QUINAS},
+    };
+    int st = PICK[clampi(dist, 0, DIST_N - 1)][(b.seed >> 3) & 7u];
+    if (st == FAC_METAL && b.h < 14.0f) st = FAC_ARCOS; // vidro: so torres
+    return st;
+}
+// face virada p/ rua (borda do quarteirao) ganha o terreo com loja
+static bool face_on_street(const Building &b, int face) {
+    float cx = block_center(block_index(b.x));
+    float cz = block_center(block_index(b.z));
+    if (fabsf(b.x - cx) > BLOCK_HALF + 8.0f ||
+        fabsf(b.z - cz) > BLOCK_HALF + 8.0f)
+        return true; // ilhas/fora da grade
+    const float edge = BLOCK_HALF - 4.0f;
+    switch (face) {
+    case 0: return b.x + b.hx >= cx + edge;
+    case 1: return b.x - b.hx <= cx - edge;
+    case 2: return b.z + b.hz >= cz + edge;
+    default: return b.z - b.hz <= cz - edge;
+    }
+}
+static void facade_hd(const Building &b, int dist, float d2) {
+    const int st = facade_style_of(b, dist);
+    const FacStyleInfo &si = FAC_STYLE[st];
+    const uint32_t roofc = mixc(0x4A4D52, shade(FAC_AVG[st], 0.62f), 0.25f);
+    float tex_r = g_detail_windows * (g_fx_level > 0 ? 1.05f : 1.35f);
+    if (b.h > 22.0f) tex_r *= 1.25f; // torre domina o horizonte
+    if (d2 > tex_r * tex_r) { // longe: caixa lisa na cor do estilo
+        draw_box(V3(b.x, b.h * 0.5f, b.z), b.hx, b.h * 0.5f, b.hz, 0,
+                 shade(FAC_AVG[st], 1.12f), roofc);
+        if (d2 < g_detail_windows * g_detail_windows * 1.69f)
+            cam_faces(b, [&](int face) {
+                float fw = (face < 2 ? b.hz : b.hx);
+                facade_quad(b, face, b.h - 0.55f, b.h + 0.10f, -fw - 0.14f,
+                            fw + 0.14f, 0.14f, shade(FAC_AVG[st], 1.3f));
+            });
+        return;
+    }
+    const float ch = fminf(si.cornice_h, b.h * 0.18f);
+    const float gh = fminf(si.ground_h, b.h * 0.6f);
+    const float ah = b.h >= gh + 9.0f + ch ? 3.0f : 0.0f;
+    const int tint = (int)((b.seed >> 11) % 3u);
+    const bool night = g_darkness > 0.30f;
+    const bool near = d2 < 70.0f * 70.0f;
+    for (int face = 0; face < 4; face++) {
+        float nx = face == 0 ? 1.0f : face == 1 ? -1.0f : 0.0f;
+        float nz = face == 2 ? 1.0f : face == 3 ? -1.0f : 0.0f;
+        if (nx * (cam_pos.x - b.x) + nz * (cam_pos.z - b.z) <=
+            (face < 2 ? b.hx : b.hz))
+            continue; // de costas p/ a camera
+        const float hw = face < 2 ? b.hz : b.hx, fw = 2.0f * hw;
+        // canto esquerdo e direcao "direita" vistos de fora
+        float lx, lz, ax, az;
+        if (face == 0) { lx = b.x + b.hx; lz = b.z + b.hz; ax = 0; az = -1; }
+        else if (face == 1) { lx = b.x - b.hx; lz = b.z - b.hz; ax = 0; az = 1; }
+        else if (face == 2) { lx = b.x - b.hx; lz = b.z + b.hz; ax = 1; az = 0; }
+        else { lx = b.x + b.hx; lz = b.z - b.hz; ax = -1; az = 0; }
+        const uint8_t var = (uint8_t)(tint + ((face & 1) ? 3 : 0));
+        const uint32_t hs = hash2((int)b.seed, face + 77);
+        const uint8_t *lit = night ? g_fac_lit[hs & 15u] : 0;
+        const uint16_t base = (uint16_t)(st * FACP_N);
+        auto band = [&](float a0, float a1, float y0, float y1, float proud,
+                        float u0, float u1, float v0, float v1,
+                        const FacDraw &d) {
+            float x0 = lx + ax * a0 + nx * proud, z0 = lz + az * a0 + nz * proud;
+            float x1 = lx + ax * a1 + nx * proud, z1 = lz + az * a1 + nz * proud;
+            fac_quad(V3(x0, y1, z0), V3(x1, y1, z1), V3(x1, y0, z1),
+                     V3(x0, y0, z0), u0, u1, v0, v1, d);
+        };
+        // faixa lisa horizontal (beiral/forro) da parede ate proud
+        auto ledge = [&](float y, float proud, uint32_t col) {
+            float x0 = lx - ax * proud, z0 = lz - az * proud;
+            float x1 = lx + ax * (fw + proud), z1 = lz + az * (fw + proud);
+            quad_world(V3(x0, y, z0), V3(x1, y, z1),
+                       V3(x1 + nx * proud, y, z1 + nz * proud),
+                       V3(x0 + nx * proud, y, z0 + nz * proud), col);
+        };
+        int nb = (int)(fw * 0.25f + 0.5f);
+        if (nb < 1) nb = 1;
+        const bool street = face_on_street(b, face);
+        const float g_top = street ? gh : 0.0f;
+        const float mid_top = b.h - ch - ah;
+        const float mid = mid_top - g_top;
+        if (street && gh > 0.5f) {
+            FacDraw d = {(uint16_t)(base + FACP_GROUND), var, 0,
+                         night ? g_fac_lit[16] : 0};
+            band(0, fw, 0.0f, gh, 0.0f, 0.0f, nb * 256.0f, 0.0f, 256.0f, d);
+        }
+        if (mid > 0.2f) {
+            int nf = (int)(mid / 3.0f + 0.5f);
+            if (nf < 1) nf = 1;
+            float u0 = (float)(((hs >> 8) & 1u) * 128u);
+            FacDraw d = {(uint16_t)(base + FACP_FLOOR), var, 0, lit};
+            band(0, fw, g_top, mid_top, 0.0f, u0, u0 + nb * 128.0f, 0.0f,
+                 nf * 128.0f, d);
+            // ar-condicionado do pacote embaixo de algumas janelas
+            if (near && d2 < 36.0f * 36.0f && st != FAC_METAL &&
+                st != FAC_COLUNAS && st != FAC_CALCARIO) {
+                float bay = fw / nb, fh = mid / nf;
+                int made = 0;
+                for (int j = 0; j < nf && j < 6 && made < 3; j++)
+                    for (int k = 0; k < nb && made < 3; k++) {
+                        if (hash2((int)b.seed + j * 31 + k, face) % 9u)
+                            continue;
+                        made++;
+                        float a = (k + 0.5f) * bay + 0.35f;
+                        float y = g_top + j * fh + 0.10f;
+                        float px = lx + ax * a + nx * 0.19f;
+                        float pz = lz + az * a + nz * 0.19f;
+                        draw_box(V3(px, y + 0.27f, pz),
+                                 face < 2 ? 0.18f : 0.44f, 0.27f,
+                                 face < 2 ? 0.44f : 0.18f, 0, 0x8C8A80,
+                                 0xA9A69A);
+                        FacDraw ac = {
+                            (uint16_t)(FAC_STYLE_N * FACP_N + DEC_ACUNIT),
+                            (uint8_t)((face & 1) ? 3 : 0), FACF_KEY, 0};
+                        band(a - 0.44f, a + 0.44f, y, y + 0.54f, 0.375f,
+                             0.5f, 63.5f, 0.5f, 31.5f, ac);
+                    }
+            }
+        }
+        if (ah > 0) {
+            float u0 = (float)(((hs >> 9) & 1u) * 128u);
+            FacDraw d = {(uint16_t)(base + FACP_ATTIC), var, 0, lit};
+            band(0, fw, mid_top, mid_top + ah, 0.0f, u0, u0 + nb * 128.0f,
+                 0.0f, 128.0f, d);
+        }
+        // cornija saliente (silhueta do pacote)
+        {
+            const float p = 0.26f, bay = fw / nb;
+            FacDraw d = {(uint16_t)(base + FACP_CORNICE), var, 0, 0};
+            band(-p, fw + p, b.h - ch, b.h + 0.18f, p, -p / bay * 128.0f,
+                 (fw + p) / bay * 128.0f, 0.0f, 32.0f, d);
+            if (near && cam_pos.y < b.h - ch)
+                ledge(b.h - ch, p, shade(FAC_AVG[st], 0.48f));
+            else if (cam_pos.y > b.h + 0.2f)
+                ledge(b.h + 0.18f, p, shade(FAC_AVG[st], 1.05f));
+        }
+        if (near && si.corner_w > 0.0f && mid > 1.5f) { // quinas/pilastras
+            float cw = fminf(si.corner_w, hw * 0.35f);
+            float cv = (b.h - ch - g_top) / 3.0f * 128.0f;
+            FacDraw d = {(uint16_t)(base + FACP_CORNER), var, 0, 0};
+            band(0, cw, g_top, b.h - ch, 0.07f, 0.0f, 32.0f, 0.0f, cv, d);
+            band(fw - cw, fw, g_top, b.h - ch, 0.07f, 32.0f, 0.0f, 0.0f, cv,
+                 d);
+        }
+    }
+    if (cam_pos.y > b.h + 0.05f)
+        quad_world(V3(b.x - b.hx, b.h, b.z - b.hz),
+                   V3(b.x + b.hx, b.h, b.z - b.hz),
+                   V3(b.x + b.hx, b.h, b.z + b.hz),
+                   V3(b.x - b.hx, b.h, b.z + b.hz), roofc);
 }
 
 static void draw_building(const Building &b) {
@@ -21154,68 +19739,20 @@ static void draw_building(const Building &b) {
     if (b.kind == 4) {
         // house: walls, pitched roof, door/windows, blue marker;
         // garage canopy + sign beside it
-        // v1.2.13 casa: reboco na parede, telha no telhado
-        bool house_tex = tex_near_xz(b.x, b.z, 8.0f);
-        if (house_tex)
-            draw_box_tex(V3(b.x, 2.6f, b.z), b.hx, 2.6f, b.hz,
-                         TEX_PLASTER, 6.0f, shade(b.color, 1.10f),
-                         TEX_CONCRETE, 6.0f, shade(b.color, 0.85f));
-        else
-            draw_box(V3(b.x, 2.6f, b.z), b.hx, 2.6f, b.hz, 0,
-                     b.color);
+        draw_box(V3(b.x, 2.6f, b.z), b.hx, 2.6f, b.hz, 0, b.color);
         float ry = 5.2f, peak = 8.2f;
-        if (house_tex) {
-            float slope = sqrtf((b.hx + 0.8f) * (b.hx + 0.8f) +
-                                (peak - ry) * (peak - ry)) / 3.2f;
-            float u0 = (b.z - b.hz - 0.8f) / 3.2f;
-            float u1 = (b.z + b.hz + 0.8f) / 3.2f;
-            quad_world_tex(
-                V3(b.x - b.hx - 0.8f, ry, b.z - b.hz - 0.8f),
-                V3(b.x, peak, b.z - b.hz - 0.8f),
-                V3(b.x, peak, b.z + b.hz + 0.8f),
-                V3(b.x - b.hx - 0.8f, ry, b.z + b.hz + 0.8f),
-                u0, slope, u0, 0, u1, 0, u1, slope,
-                TEX_ROOF, 0xD8D8D8);
-            quad_world_tex(
-                V3(b.x, peak, b.z - b.hz - 0.8f),
-                V3(b.x + b.hx + 0.8f, ry, b.z - b.hz - 0.8f),
-                V3(b.x + b.hx + 0.8f, ry, b.z + b.hz + 0.8f),
-                V3(b.x, peak, b.z + b.hz + 0.8f),
-                u0, 0, u0, slope, u1, slope, u1, 0,
-                TEX_ROOF, 0xFFFFFF);
-        } else {
-            quad_world(V3(b.x - b.hx - 0.8f, ry, b.z - b.hz - 0.8f),
-                       V3(b.x, peak, b.z - b.hz - 0.8f),
-                       V3(b.x, peak, b.z + b.hz + 0.8f),
-                       V3(b.x - b.hx - 0.8f, ry, b.z + b.hz + 0.8f),
-                       tex_flat_color(TEX_ROOF, 0xD8D8D8));
-            quad_world(V3(b.x, peak, b.z - b.hz - 0.8f),
-                       V3(b.x + b.hx + 0.8f, ry, b.z - b.hz - 0.8f),
-                       V3(b.x + b.hx + 0.8f, ry, b.z + b.hz + 0.8f),
-                       V3(b.x, peak, b.z + b.hz + 0.8f),
-                       tex_flat_color(TEX_ROOF, 0xFFFFFF));
-        }
-        if (house_tex) {
-            tri_world_tex(V3(b.x - b.hx, ry, b.z + b.hz),
-                          V3(b.x + b.hx, ry, b.z + b.hz),
-                          V3(b.x, peak, b.z + b.hz),
-                          (b.x - b.hx) / 6.0f, -ry / 6.0f,
-                          (b.x + b.hx) / 6.0f, -ry / 6.0f,
-                          b.x / 6.0f, -peak / 6.0f,
-                          TEX_PLASTER, shade(b.color, 1.01f));
-            tri_world_tex(V3(b.x + b.hx, ry, b.z - b.hz),
-                          V3(b.x - b.hx, ry, b.z - b.hz),
-                          V3(b.x, peak, b.z - b.hz),
-                          (b.x + b.hx) / 6.0f, -ry / 6.0f,
-                          (b.x - b.hx) / 6.0f, -ry / 6.0f,
-                          b.x / 6.0f, -peak / 6.0f,
-                          TEX_PLASTER, shade(b.color, 0.94f));
-        } else {
-            tri_world(V3(b.x - b.hx, ry, b.z + b.hz), V3(b.x + b.hx, ry, b.z + b.hz),
-                      V3(b.x, peak, b.z + b.hz), shade(b.color, 0.92f));
-            tri_world(V3(b.x + b.hx, ry, b.z - b.hz), V3(b.x - b.hx, ry, b.z - b.hz),
-                      V3(b.x, peak, b.z - b.hz), shade(b.color, 0.85f));
-        }
+        quad_world(V3(b.x - b.hx - 0.8f, ry, b.z - b.hz - 0.8f),
+                   V3(b.x, peak, b.z - b.hz - 0.8f),
+                   V3(b.x, peak, b.z + b.hz + 0.8f),
+                   V3(b.x - b.hx - 0.8f, ry, b.z + b.hz + 0.8f), 0x8E4A38);
+        quad_world(V3(b.x, peak, b.z - b.hz - 0.8f),
+                   V3(b.x + b.hx + 0.8f, ry, b.z - b.hz - 0.8f),
+                   V3(b.x + b.hx + 0.8f, ry, b.z + b.hz + 0.8f),
+                   V3(b.x, peak, b.z + b.hz + 0.8f), 0xA85A44);
+        tri_world(V3(b.x - b.hx, ry, b.z + b.hz), V3(b.x + b.hx, ry, b.z + b.hz),
+                  V3(b.x, peak, b.z + b.hz), shade(b.color, 0.92f));
+        tri_world(V3(b.x + b.hx, ry, b.z - b.hz), V3(b.x - b.hx, ry, b.z - b.hz),
+                  V3(b.x, peak, b.z - b.hz), shade(b.color, 0.85f));
         // v0.7.1 chamine + caminho de pedra ate a porta
         draw_box(V3(b.x - 3.4f, 8.0f, b.z - 4.2f), 0.55f, 1.15f,
                  0.55f, 0, 0x8E4A38, 0x6D3527);
@@ -21223,22 +19760,6 @@ static void draw_building(const Building &b) {
                    V3(b.x + b.hx + 6.5f, 0.14f, b.z - 1.1f),
                    V3(b.x + b.hx + 6.5f, 0.14f, b.z + 1.1f),
                    V3(b.x + b.hx, 0.14f, b.z + 1.1f), 0xC9B87A);
-        // v1.1.4 venezianas, varanda e degrau da casa
-        if (dist2 < 70.0f * 70.0f) {
-            for (int wz = -1; wz <= 1; wz += 2)
-                for (int sd = -1; sd <= 1; sd += 2)
-                    draw_box(V3(b.x + b.hx + 0.16f, 3.2f,
-                                b.z + wz * 4.5f + sd * 1.45f),
-                             0.08f, 0.95f, 0.32f, 0, 0x2E7D6B);
-            for (int pz = -1; pz <= 1; pz += 2)
-                draw_box(V3(b.x + b.hx + 1.9f, 1.7f,
-                            b.z + pz * 1.9f),
-                         0.14f, 1.7f, 0.14f, 0, 0xECEFF1);
-            draw_box(V3(b.x + b.hx + 1.05f, 3.55f, b.z), 1.15f,
-                     0.14f, 2.3f, 0, 0x8E4A38, 0xA85A44);
-            draw_box(V3(b.x + b.hx + 0.75f, 0.22f, b.z), 0.85f,
-                     0.22f, 1.25f, 0, 0xB0BEC5);
-        }
         // door + windows on the garage-facing (+x) wall
         draw_box(V3(b.x + b.hx + 0.18f, 1.5f, b.z), 0.12f, 1.5f, 0.9f, 0, 0x5D4037);
         if (g_darkness > 0.30f) g_no_tint++;
@@ -21287,97 +19808,21 @@ static void draw_building(const Building &b) {
         if ((b.seed >> 9) % 4 == 0)
             roof71 = mixc(roof71, 0x8E4A38, 0.35f); // telha
     }
-    {
-        // v1.2.13 fachada texturizada por distrito/tipo perto
-        // (corte = tex_range + 14 m); longe, cor solida da
-        // media da textura p/ nao pipocar na transicao.
-        // Janelas/vitrines/platibanda seguem por cima, nos
-        // offsets que ja tinham (sem z-fight com a parede).
-        unsigned sel = (b.seed >> 3) % 4;
-        int ftex;
-        if (b.kind == 0) {
-            switch (dist_b71) {
-            case DIST_PORTO:
-                ftex = sel == 1 ? TEX_CONCRETE :
-                       sel == 3 ? TEX_PLASTER : TEX_BRICKD;
-                break;
-            case DIST_OESTE:
-                ftex = sel == 0 ? TEX_BRICK2 :
-                       sel == 2 ? TEX_BRICK : TEX_PLASTER;
-                break;
-            case DIST_NORTE:
-                ftex = sel == 1 ? TEX_BRICK2 :
-                       sel == 3 ? TEX_BRICK : TEX_PLASTER;
-                break;
-            case DIST_LESTE:
-                ftex = sel & 1 ? TEX_PLASTER : TEX_CONCRETE;
-                break;
-            case DIST_ILHAS:
-                ftex = TEX_PLASTER;
-                break;
-            default: // centro
-                ftex = sel == 1 ? TEX_PLASTER :
-                       sel == 2 ? TEX_BRICK : TEX_CONCRETE;
-                break;
-            }
-        } else if (b.kind == 2 || b.kind == 3) {
-            ftex = sel < 2 ? TEX_PLASTER : TEX_BRICK2;
-        } else {
-            ftex = sel & 1 ? TEX_CONCRETE : TEX_PLASTER;
-        }
-        bool brick = ftex == TEX_BRICK || ftex == TEX_BRICK2 ||
-                     ftex == TEX_BRICKD;
-        float ftile = brick ? 1.6f : 6.0f;
-        uint32_t ftint, far_col = facade71;
-        if (brick) {
-            // tijolo tem cor propria; tint so tinge de leve
-            // com a cor do predio normalizada, e a cor de
-            // longe vira a media do tijolo
-            int fr = (int)((facade71 >> 16) & 255);
-            int fg = (int)((facade71 >> 8) & 255);
-            int fb = (int)(facade71 & 255);
-            int mx = fr > fg ? (fr > fb ? fr : fb)
-                             : (fg > fb ? fg : fb);
-            float nf = mx > 0 ? 255.0f / mx : 1.0f;
-            ftint = mixc(0xFFFFFF,
-                         rgb((int)(fr * nf), (int)(fg * nf),
-                             (int)(fb * nf)),
-                         0.32f);
-            far_col = mixc(facade71,
-                           tex_flat_color(ftex, ftint), 0.82f);
-        } else if (ftex == TEX_PLASTER) {
-            ftint = shade(facade71, 1.10f); // media ~0.90
-        } else {
-            ftint = shade(facade71, 1.22f); // media ~0.81
-        }
-        // telhado: casa baixa do oeste/norte com telha; resto
-        // laje de concreto tingida com a cor do telhado
-        bool tile_roof = b.kind == 0 && b.h < 8.0f &&
-                         (dist_b71 == DIST_OESTE ||
-                          dist_b71 == DIST_NORTE) &&
-                         (b.seed % 3) != 0;
-        int rtex = tile_roof ? TEX_ROOF : TEX_CONCRETE;
-        float rtile = tile_roof ? 3.2f : 6.0f;
-        uint32_t rtint = tile_roof ? 0xF2F2F2
-                                   : shade(roof71, 1.22f);
-        uint32_t far_roof = tile_roof
-                                ? tex_flat_color(TEX_ROOF, rtint)
-                                : roof71;
-        if (tex_near_xz(b.x, b.z, 8.0f))
-            draw_box_tex(V3(b.x, b.h * 0.5f, b.z), b.hx,
-                         b.h * 0.5f, b.hz, ftex, ftile, ftint,
-                         rtex, rtile, rtint);
-        else
-            draw_box(V3(b.x, b.h * 0.5f, b.z), b.hx,
-                     b.h * 0.5f, b.hz, 0, far_col, far_roof);
-    }
+    const bool hd = facades_on() &&
+                    (b.kind == 0 || b.kind == 2 || b.kind == 3 ||
+                     (b.kind >= 9 && b.kind <= 11));
+    if (hd)
+        facade_hd(b, dist_b71, dist2);
+    else
+        draw_box(V3(b.x, b.h * 0.5f, b.z), b.hx, b.h * 0.5f, b.hz, 0,
+                 facade71, roof71);
     if (b.kind == 0 || b.kind == 2 || b.kind == 3) {
         // platibanda (cornice): silhueta no alcance do predio,
         // 1 quad fino por face virada p/ camera
         uint32_t corn71 = b.kind == 0
                               ? shade(facade71, 1.14f)
                               : shade(b.color, 0.78f);
-        if (dist2 < g_detail_windows * g_detail_windows * 1.69f)
+        if (!hd && dist2 < g_detail_windows * g_detail_windows * 1.69f)
             cam_faces(b, [&](int face) {
                 float fw = (face < 2 ? b.hz : b.hx);
                 facade_quad(b, face, b.h - 0.55f, b.h + 0.10f,
@@ -21386,14 +19831,14 @@ static void draw_building(const Building &b) {
             });
         if (b.kind == 0) {
             float store_r71 = detail_tight() ? 72.0f : 92.0f;
-            if (dist2 < store_r71 * store_r71)
+            if (!hd && dist2 < store_r71 * store_r71)
                 cam_faces(b, [&](int face) {
                     float fw = (face < 2 ? b.hz : b.hx);
                     // base escura do terreo
                     facade_quad(b, face, 0.0f, 0.95f, -fw, fw,
                                 0.10f, shade(facade71, 0.74f));
                 });
-            if (dist2 < g_detail_windows * g_detail_windows)
+            if (!hd && dist2 < g_detail_windows * g_detail_windows)
                 cam_faces(b, [&](int face) {
                     float fw = (face < 2 ? b.hz : b.hx);
                     // faixa que separa o terreo dos andares
@@ -21532,7 +19977,7 @@ static void draw_building(const Building &b) {
                      0, 0x90A4AE); // degraus
             bool lit = g_darkness > 0.30f;
             if (lit) g_no_tint++;
-            for (int wx = -2; wx <= 2; wx++) {
+            for (int wx = -2; wx <= 2 && !hd; wx++) {
                 if (wx == 0) continue;
                 draw_box(V3(b.x + wx * 4.6f, 2.6f, fz + 0.18f),
                          1.5f, 1.15f, 0.10f, 0,
@@ -21604,26 +20049,16 @@ static void draw_building(const Building &b) {
         float fz = b.z + (south ? b.hz : -b.hz);
         float dir = south ? 1.0f : -1.0f;
         bool lit = g_darkness > 0.30f;
-        if (lit) g_no_tint++;
-        draw_box(V3(b.x, 1.7f, fz + dir * 0.10f), b.hx * 0.86f, 1.55f,
-                 0.10f, 0, lit ? 0xFFE3A3 : 0x22384A);
-        if (lit) g_no_tint--;
+        if (!hd) { // HD: a vitrine ja vem na textura do terreo
+            if (lit) g_no_tint++;
+            draw_box(V3(b.x, 1.7f, fz + dir * 0.10f), b.hx * 0.86f, 1.55f,
+                     0.10f, 0, lit ? 0xFFE3A3 : 0x22384A);
+            if (lit) g_no_tint--;
+        }
         draw_box(V3(b.x, 3.45f, fz + dir * 0.85f), b.hx * 0.9f, 0.16f,
                  0.9f, 0, awn, shade(awn, 1.15f));
         draw_box(V3(b.x, 4.15f, fz + dir * 0.16f), b.hx * 0.7f, 0.5f,
                  0.14f, 0, shade(awn, 0.75f));
-        // v1.1.4 montantes da vitrine + porta de entrada
-        if (dist2 < 55.0f * 55.0f) {
-            for (int mi = -2; mi <= 2; mi++)
-                draw_box(V3(b.x + mi * b.hx * 0.36f, 1.7f,
-                            fz + dir * 0.22f),
-                         0.09f, 1.55f, 0.06f, 0,
-                         shade(facade71, 1.15f));
-            draw_box(V3(b.x, 1.45f, fz + dir * 0.24f), 0.85f,
-                     1.45f, 0.08f, 0, 0x263238);
-            draw_box(V3(b.x + 0.55f, 1.45f, fz + dir * 0.30f),
-                     0.05f, 0.28f, 0.05f, 0, 0xCFD8DC);
-        }
         // v0.7.1 listras claras na marquise (so de perto) e
         // letreiro vertical na esquina em metade dos predios
         float near71 = detail_tight() ? 48.0f : 64.0f;
@@ -21650,19 +20085,7 @@ static void draw_building(const Building &b) {
                      0.20f, 0.64f, 0, 0xF5EFE0);
         }
     }
-    if (dist2 > g_detail_windows * g_detail_windows) return;
-    // v1.2.9: face com vitrine no terreo nao desenha a janela
-    // do terreo. A vitrine (frente a 0,20 m da parede) cobre o
-    // vidro da janela (0,16 m) e a cruzeta de 4 cm caia exata
-    // no plano da frente da vitrine: z-fighting so nas janelas
-    // de baixo, as de cima firmaram na v1.2.8 (video do Arthur).
-    int store_face129 = -1;
-    {
-        float store_r129 = detail_tight() ? 88.0f : 108.0f;
-        if (dist2 < store_r129 * store_r129 &&
-            (b.h < 10.0f || b.seed % 3 == 0))
-            store_face129 = cam_pos.z > b.z ? 2 : 3;
-    }
+    if (hd || dist2 > g_detail_windows * g_detail_windows) return;
     // window grid on the two faces turned toward the camera
     int floors = (int)(b.h / 3.4f);
     if (floors > 9) floors = 9;
@@ -21677,7 +20100,6 @@ static void draw_building(const Building &b) {
         // fewer, larger windows at low tiers / far away
         int win_step = dist2 > (detail_tight() ? 34.0f : 58.0f) * (detail_tight() ? 34.0f : 58.0f) ? 3 : (detail_tight() && dist2 > 16.0f * 16.0f) || g_rw <= 640 ? 2 : 1; // v0.4.12
         for (int fl = 0; fl < floors; fl += win_step) {
-            if (fl == 0 && face == store_face129) continue;
             float wy = 2.2f + fl * 3.4f;
             if (wy > b.h - 1.4f) break;
             for (int c = 0; c < cols; c += win_step) {
@@ -21719,31 +20141,6 @@ static void draw_building(const Building &b) {
                 if (lit) g_no_tint++;
                 quad_world(p0, p1, p2, p3, wc);
                 if (lit) g_no_tint--;
-                // v1.1.4 moldura/cruzeta/peitoril da janela de
-                // perto (ref. Downtown City MegaKit, CC0)
-                if (win_step == 1 && dist2 < 42.0f * 42.0f) {
-                    uint32_t trim114 = shade(facade71, 1.18f);
-                    // v1.2.8: cruzeta/peitoril 4 cm p/ fora do
-                    // plano do vidro. No mesmo plano era
-                    // z-fighting: a cruz sumia e voltava entre
-                    // quadros com a camera andando (video do
-                    // Arthur, Porto Sul, v1.2.7).
-                    V3 out128 = V3(nx, 0, nz) * 0.04f;
-                    V3 m0 = p0 + (p1 - p0) * 0.47f + out128;
-                    V3 m1 = p0 + (p1 - p0) * 0.53f + out128;
-                    V3 m2 = p3 + (p2 - p3) * 0.53f + out128;
-                    V3 m3 = p3 + (p2 - p3) * 0.47f + out128;
-                    quad_world(m0, m1, m2, m3, trim114);
-                    V3 n0 = p0 + (p3 - p0) * 0.47f + out128;
-                    V3 n1 = p1 + (p2 - p1) * 0.47f + out128;
-                    V3 n2 = p1 + (p2 - p1) * 0.53f + out128;
-                    V3 n3 = p0 + (p3 - p0) * 0.53f + out128;
-                    quad_world(n0, n1, n2, n3, trim114);
-                    V3 s0 = p0 + (p3 - p0) * -0.06f + out128;
-                    V3 s1 = p1 + (p2 - p1) * -0.06f + out128;
-                    quad_world(s0, s1, p1 + out128, p0 + out128,
-                               trim114);
-                }
                 // v0.7.1 sacada (centro/leste) e ar-condicionado
                 // esparsos, so no LOD de perto (win_step 1)
                 if (win_step == 1 && fl >= 1 &&
@@ -21811,9 +20208,8 @@ static void draw_vehicle(const Vehicle &v, bool is_player);
 // parked cars, fountain. Drawn per visible block from draw_scene.
 static void draw_prop(const Prop &p) {
     float d2 = dist2_xz(p.x - cam_pos.x, p.z - cam_pos.z);
-    float prop_r = (detail_tight() ? (p.kind == 6 ? 150.0f : 130.0f)
-                                     : (p.kind == 6 ? 190.0f : 165.0f))
-                   * view_mul(); // v1.2.14 objeto longe, sem pop-in
+    float prop_r = detail_tight() ? (p.kind == 6 ? 125.0f : 95.0f)
+                                     : (p.kind == 6 ? 165.0f : 135.0f); // v0.4.12
     if (d2 > prop_r * prop_r)
         return;
     if (!sphere_visible(p.x, p.y + p.h * 0.5f, p.z,
@@ -21942,11 +20338,6 @@ static void draw_prop(const Prop &p) {
         return;
     }
     if (p.kind == 4) { // planter: box + green top
-        // v1.1.4 borda da floreira (ref. Prop_Planter CC0)
-        if (d2 < 60.0f * 60.0f)
-            draw_box(V3(p.x, p.h + 0.04f, p.z), p.hx + 0.10f,
-                     0.09f, p.hz + 0.10f, 0,
-                     shade(p.color, 1.22f));
         draw_box(V3(p.x, p.h * 0.5f, p.z), p.hx, p.h * 0.5f, p.hz, 0, p.color);
         draw_box(V3(p.x, p.h + 0.28f, p.z), p.hx * 0.92f, 0.28f,
                  p.hz * 0.92f, 0, 0x388E3C, 0x43A047);
@@ -21979,16 +20370,6 @@ static void draw_prop(const Prop &p) {
         for (int sx = -1; sx <= 1; sx += 2)
             draw_box(V3(p.x + sx * (p.hx - 0.3f), 0.25f, p.z), 0.1f, 0.25f,
                      p.hz * 0.8f, 0, 0x37474F);
-        // v1.1.4 ripas do assento/encosto
-        if (d2 < 55.0f * 55.0f) {
-            for (int i = -1; i <= 1; i++)
-                draw_box(V3(p.x, 0.60f, p.z + i * p.hz * 0.55f),
-                         p.hx * 0.98f, 0.03f, p.hz * 0.16f, 0,
-                         shade(p.color, 1.18f));
-            draw_box(V3(p.x, 1.02f, p.z - p.hz - 0.02f),
-                     p.hx * 0.98f, 0.07f, 0.05f, 0,
-                     shade(p.color, 1.18f));
-        }
         // v0.7.1 bracos do banco de perto
         if (d2 < 55.0f * 55.0f)
             for (int sx = -1; sx <= 1; sx += 2)
@@ -22002,16 +20383,6 @@ static void draw_prop(const Prop &p) {
     if (p.kind == 3) {
         draw_box(V3(p.x, p.y + p.h + 0.07f, p.z), p.hx * 1.02f, 0.07f,
                  p.hz * 1.02f, 0, shade(p.color, 0.75f));
-            // v1.1.4 rodinhas + dobradica da tampa
-            if (d2 < 60.0f * 60.0f) {
-                for (int sx = -1; sx <= 1; sx += 2)
-                    draw_box(V3(p.x + sx * (p.hx - 0.3f), 0.16f,
-                                p.z + p.hz * 0.7f),
-                             0.16f, 0.16f, 0.16f, 0.785f, 0x1B1B1B);
-                draw_box(V3(p.x, p.y + p.h + 0.16f,
-                            p.z - p.hz * 0.92f),
-                         p.hx * 0.9f, 0.05f, 0.08f, 0, 0x37474F);
-            }
         // v0.7.1 faixa clara da cacamba
         if (d2 < 60.0f * 60.0f)
             quad_world(V3(p.x - p.hx * 0.8f, p.y + p.h * 0.62f,
@@ -22026,83 +20397,21 @@ static void draw_prop(const Prop &p) {
     }
 }
 
-
-// v1.2.0 arvores exatas do Stylized Tree Pack (Quaternius
-// CC0): mesh inteiro sem simplificar de perto (<62 m), cores
-// amostradas das texturas originais. Longe cai no desenho
-// leve procedural (LOD), palmeira do porto/ilhas segue
-// procedural (o pacote nao tem palmeira).
-static int qtree_pick(int dist, uint32_t h) {
-    // indices em QTREES: 0-3 comum, 4-6 birch, 7-11 pinheiro,
-    // 12-15 morta. Cada bairro com a sua cara.
-    int r = (int)(h % 100);
-    if (dist == DIST_NORTE) {          // pinheiro + birch
-        if (r < 55) return 7 + (h >> 3) % 5;
-        if (r < 90) return 4 + (h >> 3) % 3;
-        return 12 + (h >> 3) % 4;
-    }
-    if (dist == DIST_OESTE) {          // birch + morta esparsa
-        if (r < 55) return 4 + (h >> 3) % 3;
-        if (r < 85) return (h >> 3) % 4;
-        return 12 + (h >> 3) % 4;
-    }
-    if (dist == DIST_LESTE) {          // comum + birch
-        if (r < 65) return (h >> 3) % 4;
-        return 4 + (h >> 3) % 3;
-    }
-    if (dist == DIST_PORTO || dist == DIST_ILHAS) {
-        if (r < 60) return (h >> 3) % 4;
-        return 7 + (h >> 3) % 5;
-    }
-    // centro: comum, birch de praca
-    if (r < 75) return (h >> 3) % 4;
-    return 4 + (h >> 3) % 3;
-}
-static void draw_qtree(const Tree &t, int dist, uint32_t h) {
-    const QTree &q = *QTREES[qtree_pick(dist, h)];
-    // altura alvo por tipo (m) x escala da arvore
-    float target = q.kind == 1 ? 7.6f : q.kind == 2 ? 7.2f
-                   : q.kind == 3 ? 5.6f : 6.0f;
-    float sc = target * t.s / q.height;
-    float yaw = (h % 628) * 0.01f;
-    float cy = cosf(yaw), sy = sinf(yaw);
-    float gy = island_height(t.x, t.z);
-    static V3 qcam[1750];
-    static float qsx[1750], qsy[1750], qiz[1750];
-    static uint8_t qin[1750];
-    float kx = cam_tan * CAM_ASPECT * 1.002f;
-    float ky = cam_tan * 1.002f;
-    for (int i = 0; i < q.nverts; i++) {
-        const float *vv = &q.verts[i * 3];
-        float lx = vv[0] * sc, lz = vv[2] * sc;
-        V3 w(t.x + lx * cy + lz * sy,
-             gy + (vv[1] - q.ymin) * sc,
-             t.z - lx * sy + lz * cy);
-        V3 cp = to_cam(w);
-        qcam[i] = cp;
-        qin[i] = cam_inside(cp, kx, ky) ? 1 : 0;
-        if (qin[i]) proj_cam(cp, qsx[i], qsy[i], qiz[i]);
-    }
-    for (int ti = 0; ti < q.ntris; ti++) {
-        int a = q.tris[ti * 3], b = q.tris[ti * 3 + 1],
-            d = q.tris[ti * 3 + 2];
-        uint32_t col = q.cols[ti];
-        if (qin[a] && qin[b] && qin[d]) {
-            float area = (qsx[b] - qsx[a]) * (qsy[d] - qsy[a]) -
-                         (qsy[b] - qsy[a]) * (qsx[d] - qsx[a]);
-            if (area >= 0) continue; // v1.1.7 sinal da face
-            raster_tri(qsx[a], qsy[a], qiz[a], qsx[b], qsy[b],
-                       qiz[b], qsx[d], qsy[d], qiz[d],
-                       tint_ambient(col), 255);
-        } else {
-            tri_cam(qcam[a], qcam[b], qcam[d], col, 255);
-        }
-    }
-}
 static void draw_tree(const Tree &t) {
     float d2 = dist2_xz(t.x - cam_pos.x, t.z - cam_pos.z);
     if (d2 > g_detail_trees * g_detail_trees) return;
     if (!sphere_visible(t.x, 2.6f * t.s, t.z, 4.5f * t.s)) return;
+    if (facades_on() && d2 < 40.0f * 40.0f) { // Sidewalk_Planter
+        int bi = clampi(block_index(t.x), 0, GRID - 1);
+        int bj = clampi(block_index(t.z), 0, GRID - 1);
+        float ex = fabsf(t.x - block_center(bi));
+        float ez = fabsf(t.z - block_center(bj));
+        int kind = g_block_kind[bi * GRID + bj];
+        if ((kind == 0 || kind == 5) && ex < BLOCK_HALF + 0.4f &&
+            ez < BLOCK_HALF + 0.4f &&
+            (ex > BLOCK_HALF - 3.5f || ez > BLOCK_HALF - 3.5f))
+            fac_decal(DEC_PLANTER, t.x, 0.135f, t.z, 1, 0, 0, 1, 0.95f);
+    }
     if (d2 < 46.0f * 46.0f) draw_shadow_blob(t.x, t.z, 1.35f * t.s);
     uint32_t th71 = hash2((int)(t.x * 2.0f), (int)(t.z * 2.0f));
     int tdist71 = district_at(t.x, t.z);
@@ -22141,10 +20450,6 @@ static void draw_tree(const Tree &t) {
         }
         return;
     }
-    if (d2 < 62.0f * 62.0f) { // v1.2.0 modelo exato de perto
-        draw_qtree(t, tdist71, th71);
-        return;
-    }
     draw_box(V3(t.x, 1.1f * t.s, t.z), 0.22f * t.s, 1.1f * t.s, 0.22f * t.s, 0, 0x6D4C41);
     float r = 1.9f * t.s, y0 = 2.0f * t.s, y1 = 5.2f * t.s;
     // v0.7.1 tom da copa varia por arvore (zero tri)
@@ -22155,23 +20460,6 @@ static void draw_tree(const Tree &t) {
     tri_world(c1, c2, top, shade(0x388E3C, tone71));
     tri_world(c2, c3, top, shade(0x43A047, tone71));
     tri_world(c3, c0, top, shade(0x33691E, tone71));
-    // v1.1.4 galhos + frutas de perto
-    if (d2 < 34.0f * 34.0f) {
-        for (int i = 0; i < 4; i++) {
-            float a114 = i * 1.5708f + (th71 % 10) * 0.1f;
-            float bx = t.x + cosf(a114) * 1.15f * t.s;
-            float bz = t.z + sinf(a114) * 1.15f * t.s;
-            quad_world(V3(t.x, 1.9f * t.s, t.z),
-                       V3(t.x, 2.25f * t.s, t.z),
-                       V3(bx, 3.3f * t.s, bz),
-                       V3(bx, 3.0f * t.s, bz), 0x5D4037);
-            if ((th71 >> i) & 1)
-                draw_box(V3(bx, 2.75f * t.s, bz), 0.13f * t.s,
-                         0.13f * t.s, 0.13f * t.s, 0.6f, 0xFF7043);
-        }
-        draw_box(V3(t.x, 0.16f * t.s, t.z), 0.42f * t.s,
-                 0.16f * t.s, 0.42f * t.s, 0.4f, 0x5D4037);
-    }
     // copa interna menor de perto
     if (d2 < 34.0f * 34.0f) {
         float r2 = 1.25f * t.s, yy0 = 3.1f * t.s;
@@ -22192,387 +20480,6 @@ static void draw_tree(const Tree &t) {
 // Tapered polygonal rings form pelvis/waist/chest/shoulders and
 // articulated limbs; each facet gets its own flat shade. LOD is by
 // camera distance: 8-sided near, 6-sided mid, 4-sided far.
-// ---- v1.1.9 animacoes Universal Animation Library (Quaternius
-// CC0, pacote enviado pelo Arthur) retargetadas p/ os
-// personagens procedurais. So visual: nao muda hitbox,
-// velocidade, dano nem protocolo. Clipes sem equivalente no
-// pacote (chute, faca/bastao como arma, rifle/escopeta/
-// sniper/RPG/minigun, entrar/sair de carro como transicao de
-// gameplay) seguem procedurais ou adaptados do tronco da
-// pistola/soco, como anotado no README.
-struct PersonAnim {
-    int clip; float t;            // clipe base + segundos
-    int clip2; float t2; float w2; // mistura da base (velocidade)
-    int upper; float upper_t; float upper_w;   // tronco/braco
-    int upper2; float upper2_t; float upper2_w; // mistura do tronco
-    bool aim_grip;   // leva as maos do tronco ate a arma
-    float grip_y;    // altura da mao da arma (agachado menor)
-    float upper_y;   // desloca o tronco (recarregar agachado)
-    PersonAnim()
-        : clip(-1), t(0), clip2(-1), t2(0), w2(0), upper(-1),
-          upper_t(0), upper_w(0), upper2(-1), upper2_t(0),
-          upper2_w(0), aim_grip(false), grip_y(1.45f),
-          upper_y(0) {}
-};
-static void qanim_sample(int clip, float t,
-                         float out[QJ_COUNT][3]) {
-    const QAnimClip &c = QANIM_CLIPS[clip];
-    float ft;
-    if (c.loop) {
-        float tt = fmodf(t, c.dur);
-        if (tt < 0) tt += c.dur;
-        ft = tt / c.dur * c.frames;
-    } else {
-        ft = clampf(t / c.dur, 0.0f, 1.0f) * (c.frames - 1);
-    }
-    int f0 = (int)ft;
-    float fr = ft - f0;
-    int f1 = c.loop ? (f0 + 1) % c.frames
-                    : (f0 + 1 < c.frames ? f0 + 1 : f0);
-    const int16_t *a = c.data + f0 * QJ_COUNT * 3;
-    const int16_t *b = c.data + f1 * QJ_COUNT * 3;
-    for (int j = 0; j < QJ_COUNT; j++)
-        for (int k = 0; k < 3; k++)
-            out[j][k] = lerpf(a[j * 3 + k], b[j * 3 + k], fr) *
-                        0.001f;
-}
-static void person_anim_pose(const PersonAnim &an,
-                             float out[QJ_COUNT][3]) {
-    qanim_sample(an.clip, an.t, out);
-    if (an.clip2 >= 0 && an.w2 > 0.001f) {
-        float o2[QJ_COUNT][3];
-        qanim_sample(an.clip2, an.t2, o2);
-        float w = clampf(an.w2, 0.0f, 1.0f);
-        for (int j = 0; j < QJ_COUNT; j++)
-            for (int k = 0; k < 3; k++)
-                out[j][k] = lerpf(out[j][k], o2[j][k], w);
-    }
-    if (an.upper >= 0 && an.upper_w > 0.001f) {
-        float up[QJ_COUNT][3];
-        qanim_sample(an.upper, an.upper_t, up);
-        if (an.upper2 >= 0 && an.upper2_w > 0.001f) {
-            float u2[QJ_COUNT][3];
-            qanim_sample(an.upper2, an.upper2_t, u2);
-            float w = clampf(an.upper2_w, 0.0f, 1.0f);
-            for (int j = 0; j < QJ_COUNT; j++)
-                for (int k = 0; k < 3; k++)
-                    up[j][k] = lerpf(up[j][k], u2[j][k], w);
-        }
-        // tronco/cabeca/bracos do clipe de cima; pernas da base
-        float w = clampf(an.upper_w, 0.0f, 1.0f);
-        float dy = an.upper_y;
-        if (an.aim_grip) dy += an.grip_y - 1.45f;
-        for (int j = QJ_CHEST; j <= QJ_WRIST_R; j++) {
-            for (int k = 0; k < 3; k++)
-                out[j][k] = lerpf(out[j][k], up[j][k] +
-                                   (k == 1 ? dy : 0.0f), w);
-        }
-        if (an.aim_grip) {
-            // mao direita na arma (mesmo ponto de sempre:
-            // x 0,34 / z 0,74); cotovelos acompanham metade,
-            // ombros quase nada, p/ nao descolar do tronco.
-            float dx = (0.34f - up[QJ_WRIST_R][0]) * w;
-            float dz = (0.74f - up[QJ_WRIST_R][2]) * w;
-            static const int ARM_J[6] = {QJ_SHOULDER_L, QJ_ELBOW_L,
-                QJ_WRIST_L, QJ_SHOULDER_R, QJ_ELBOW_R, QJ_WRIST_R};
-            static const float ARM_W[6] = {0.12f, 0.55f, 1.0f,
-                                           0.12f, 0.55f, 1.0f};
-            for (int i = 0; i < 6; i++) {
-                out[ARM_J[i]][0] += dx * ARM_W[i];
-                out[ARM_J[i]][2] += dz * ARM_W[i];
-            }
-        }
-    }
-    // v1.2.0 postura (Arthur: "pescoco muito pra dentro,
-    // ficaram todos meio cacunda"): o retarget deixava a
-    // cabeca baixa e p/ frente, afundada nos ombros.
-    // Levanta pescoco/cabeca, puxa o tronco p/ tras e
-    // endireita, sem mudar o movimento dos clipes. Morte,
-    // nado, sentado/dirigindo e rolamento ficam como estao.
-    if (an.clip != QANIM_DEATH_I && an.clip != QANIM_SWIM_FWD_I &&
-        an.clip != QANIM_SWIM_IDLE_I &&
-        an.clip != QANIM_SITTING_IDLE_I &&
-        an.clip != QANIM_SITTING_ENTER_I &&
-        an.clip != QANIM_SITTING_EXIT_I &&
-        an.clip != QANIM_DRIVING_I && an.clip != QANIM_ROLL_I) {
-        out[QJ_CHEST][2] -= 0.03f;
-        out[QJ_NECK][1] += 0.07f; out[QJ_NECK][2] -= 0.04f;
-        out[QJ_HEAD][1] += 0.09f; out[QJ_HEAD][2] -= 0.045f;
-        out[QJ_SHOULDER_L][1] += 0.03f;
-        out[QJ_SHOULDER_L][2] -= 0.03f;
-        out[QJ_SHOULDER_R][1] += 0.03f;
-        out[QJ_SHOULDER_R][2] -= 0.03f;
-    }
-}
-static float anim_smooth(float a, float b, float v) {
-    float t = clampf((v - a) / (b - a), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-// base andar/correr/parado/agachado pela velocidade visual;
-// o ciclo segue a phase de sempre (sincroniza com o passo)
-static PersonAnim loco_anim(float speed, float phase, int seed,
-                            bool crouch) {
-    PersonAnim an;
-    float frac = phase / 6.2831853f;
-    float clock = g_time + (seed & 31) * 0.37f;
-    if (crouch) {
-        an.clip = QANIM_CROUCH_IDLE_I;
-        an.t = clock;
-        if (speed > 0.15f) {
-            an.clip2 = QANIM_CROUCH_FWD_I;
-            an.t2 = frac * QANIM_CLIPS[an.clip2].dur;
-            an.w2 = anim_smooth(0.15f, 0.9f, speed);
-        }
-        return an;
-    }
-    if (speed < 2.6f) {
-        an.clip = (seed % 3 == 0) ? QANIM_TALK_I : QANIM_IDLE_I;
-        an.t = clock;
-        an.clip2 = QANIM_WALK_I;
-        an.t2 = frac * QANIM_CLIPS[an.clip2].dur;
-        an.w2 = anim_smooth(0.12f, 1.1f, speed);
-    } else if (speed < 5.4f) {
-        an.clip = QANIM_WALK_I;
-        an.t = frac * QANIM_CLIPS[an.clip].dur;
-        an.clip2 = QANIM_JOG_I;
-        an.t2 = frac * QANIM_CLIPS[an.clip2].dur;
-        an.w2 = anim_smooth(2.8f, 4.4f, speed);
-    } else {
-        an.clip = QANIM_JOG_I;
-        an.t = frac * QANIM_CLIPS[an.clip].dur;
-        an.clip2 = QANIM_SPRINT_I;
-        an.t2 = frac * QANIM_CLIPS[an.clip2].dur;
-        an.w2 = anim_smooth(5.8f, 7.4f, speed);
-    }
-    return an;
-}
-static void aim_upper(PersonAnim &an, float pitch, bool crouch,
-                      float shoot01) {
-    // pitch da camera: negativo olha p/ cima (mira p/ cima)
-    an.upper_w = 1.0f;
-    an.aim_grip = true;
-    an.grip_y = crouch ? 1.13f : 1.45f;
-    if (shoot01 >= 0) {
-        an.upper = QANIM_PISTOL_SHOOT_I;
-        an.upper_t = shoot01 * 0.40f; // recuo do comeco do clipe
-        return;
-    }
-    if (pitch < -0.06f) {
-        an.upper = QANIM_AIM_NEUTRAL_I;
-        an.upper2 = QANIM_AIM_UP_I;
-        an.upper2_w = anim_smooth(-0.06f, -0.45f, pitch);
-    } else {
-        an.upper = QANIM_AIM_NEUTRAL_I;
-        an.upper2 = QANIM_AIM_DOWN_I;
-        an.upper2_w = anim_smooth(0.10f, 0.55f, pitch);
-    }
-    an.upper_t = an.upper2_t = 0;
-}
-static PersonAnim player_anim() {
-    PersonAnim an;
-    float speed = g_player_speed_smooth;
-    bool swim = !g_interior && in_water(P.x, P.z) && P.y < 0.4f;
-    if (g_bail_roll_t > 0) { // rolamento ao pular do veiculo
-        an.clip = QANIM_ROLL_I;
-        float prog = clampf(1.0f - g_bail_roll_t / 0.9f, 0, 1);
-        an.t = prog * QANIM_CLIPS[an.clip].dur * 0.92f;
-        return an;
-    }
-    if (swim) {
-        if (speed > 0.45f) {
-            an.clip = QANIM_SWIM_FWD_I;
-            an.t = P.walk_phase / 6.2831853f *
-                   QANIM_CLIPS[an.clip].dur;
-        } else {
-            an.clip = QANIM_SWIM_IDLE_I;
-            an.t = g_time;
-        }
-        return an;
-    }
-    if (g_land_anim_t > 0) {
-        an = loco_anim(0, P.walk_phase, 1001, P.crouch);
-        an.clip2 = -1; an.w2 = 0;
-        an.upper = QANIM_JUMP_LAND_I; // absorve com o corpo todo
-        an.upper_t = (0.55f - g_land_anim_t) * 1.6f;
-        an.upper_w = clampf(g_land_anim_t / 0.30f, 0.0f, 1.0f);
-        // pernas do pouso tambem: mistura na base
-        an.clip2 = QANIM_JUMP_LAND_I;
-        an.t2 = an.upper_t;
-        an.w2 = an.upper_w;
-        an.upper = -1; an.upper_w = 0;
-        return an;
-    }
-    if (P.vy > 2.2f) { // subindo do pulo (2a metade do clipe)
-        an.clip = QANIM_JUMP_START_I;
-        float f = clampf(1.0f - (P.vy - 2.2f) / 4.2f, 0, 1);
-        an.t = lerpf(0.50f, 0.98f, f) *
-               QANIM_CLIPS[an.clip].dur;
-    } else if (P.vy < -1.2f || g_glider) { // caindo/planando
-        an.clip = QANIM_JUMP_LOOP_I;
-        an.t = g_time;
-    } else {
-        an = loco_anim(speed, P.walk_phase, 1001, P.crouch);
-        if (g_sitting_exit_t > 0 && speed < 1.2f) {
-            // acabou de descer: Sitting_Exit so visual
-            float prog = clampf(1.0f - g_sitting_exit_t / 0.6f,
-                                0.0f, 1.0f);
-            an.clip2 = QANIM_SITTING_EXIT_I;
-            an.t2 = prog * QANIM_CLIPS[an.clip2].dur;
-            an.w2 = 1.0f - prog;
-        }
-    }
-    if (g_melee_t > 0 && g_melee_kind != 2) {
-        float prog = 1.0f - g_melee_t / g_melee_dur;
-        an.upper = g_melee_kind == 1 ? QANIM_PUNCH_JAB_I
-                                     : QANIM_PUNCH_CROSS_I;
-        an.upper_t = prog * QANIM_CLIPS[an.upper].dur * 0.92f;
-        an.upper_w = 1.0f;
-        an.upper_y = P.crouch ? -0.30f : 0;
-    } else if (P.aiming && g_melee_t <= 0) {
-        float s01 = g_shoot_anim_t > 0
-                        ? 1.0f - g_shoot_anim_t / 0.28f : -1.0f;
-        aim_upper(an, g_cam_pitch, P.crouch, s01);
-    } else if (P.weapon == W_REVOLVER && !P.holstered &&
-               P.shoot_cd > 0.55f) { // recarga do revolver
-        an.upper = QANIM_PISTOL_RELOAD_I;
-        an.upper_t = clampf((1.4f - P.shoot_cd) / 1.4f, 0, 1) *
-                     QANIM_CLIPS[an.upper].dur;
-        an.upper_w = 1.0f;
-        an.upper_y = P.crouch ? -0.30f : 0;
-    } else if (g_assist_using >= 0) { // usando kit/colete/municao
-        an.upper = QANIM_INTERACT_I;
-        an.upper_t = fmodf(g_time, QANIM_CLIPS[an.upper].dur);
-        an.upper_w = 0.9f;
-    } else if (!P.holstered && P.weapon != W_KNIFE &&
-               P.weapon != W_GRENADE && P.weapon != W_MOLOTOV &&
-               P.weapon != W_C4 && P.weapon != W_SMOKE &&
-               speed < 5.4f) { // arma na mao, sem mirar
-        an.upper = QANIM_PISTOL_IDLE_I;
-        an.upper_t = g_time;
-        an.upper_w = 0.85f;
-        an.upper_y = P.crouch ? -0.30f : 0;
-    }
-    if (P.hurt_t > 0.05f && g_melee_t <= 0 && !P.aiming) {
-        an.upper = QANIM_HIT_CHEST_I;
-        an.upper_t = clampf(0.35f - P.hurt_t, 0.0f, 0.33f);
-        an.upper_w = 0.8f;
-        an.aim_grip = false;
-    }
-    return an;
-}
-static PersonAnim ped_anim(const Ped &p, bool armed, bool aiming,
-                           int seed) {
-    PersonAnim an;
-    if (p.knock_t > 0) { // derrubado: comeco do Death01
-        an.clip = QANIM_DEATH_I;
-        an.t = clampf((0.9f - p.knock_t) * 1.5f, 0.0f, 1.25f);
-        return an;
-    }
-    an = loco_anim(p.anim_speed, p.phase, seed, p.crouching);
-    if (p.melee_t > 0) {
-        float prog = clampf(1.0f - p.melee_t / 0.32f, 0, 1);
-        an.upper = (p.melee_kind == 3 || p.melee_kind == 4 ||
-                    (seed & 1))
-                       ? QANIM_PUNCH_CROSS_I : QANIM_PUNCH_JAB_I;
-        an.upper_t = prog * QANIM_CLIPS[an.upper].dur * 0.92f;
-        an.upper_w = 1.0f;
-        an.upper_y = p.crouching ? -0.30f : 0;
-    } else if (p.reload_t > 0) {
-        an.upper = QANIM_PISTOL_RELOAD_I;
-        float prog = clampf(1.0f - p.reload_t / 2.2f, 0, 1);
-        an.upper_t = prog * QANIM_CLIPS[an.upper].dur;
-        an.upper_w = 1.0f;
-        an.upper_y = p.crouching ? -0.30f : 0;
-    } else if (aiming) {
-        float s01 = p.shoot_t > 0.18f
-                        ? clampf(1.0f - (p.shoot_t - 0.18f) / 0.2f,
-                                 0.0f, 1.0f)
-                        : -1.0f;
-        aim_upper(an, 0.05f, p.crouching, s01);
-    } else if (armed && p.anim_speed < 5.4f) {
-        an.upper = QANIM_PISTOL_IDLE_I;
-        an.upper_t = g_time + (seed & 15) * 0.21f;
-        an.upper_w = 0.85f;
-        an.upper_y = p.crouching ? -0.30f : 0;
-    }
-    if (p.stagger_t > 0.05f && p.melee_t <= 0) {
-        an.upper = (seed & 2) ? QANIM_HIT_HEAD_I
-                              : QANIM_HIT_CHEST_I;
-        an.upper_t = clampf(0.45f - p.stagger_t, 0.0f, 0.40f);
-        an.upper_w = 0.85f;
-        an.aim_grip = false;
-        an.upper_y = p.crouching ? -0.30f : 0;
-    }
-    return an;
-}
-static PersonAnim peer_anim(int slot, float phase, bool aiming,
-                            bool crouch, bool holstered) {
-    // protocolo v7 nao manda velocidade: estima pela phase
-    static float last_phase[8] = {0};
-    static float last_t[8] = {0};
-    static float speed_sm[8] = {0};
-    float now = g_time;
-    if (slot >= 0 && slot < 8 && now > last_t[slot] + 0.01f) {
-        float d = phase - last_phase[slot];
-        while (d > 3.14159f) d -= 6.2831853f;
-        while (d < -3.14159f) d += 6.2831853f;
-        float inst = fabsf(d) / (now - last_t[slot]) / 1.9f;
-        if (inst > 12.0f) inst = 0;
-        speed_sm[slot] = lerpf(speed_sm[slot], inst, 0.35f);
-        last_phase[slot] = phase;
-        last_t[slot] = now;
-    }
-    float speed = (slot >= 0 && slot < 8) ? speed_sm[slot] : 0;
-    PersonAnim an = loco_anim(speed, phase, 1002 + slot, crouch);
-    if (aiming) aim_upper(an, 0.05f, crouch, -1.0f);
-    else if (!holstered && speed < 5.4f) {
-        an.upper = QANIM_PISTOL_IDLE_I;
-        an.upper_t = g_time;
-        an.upper_w = 0.85f;
-        an.upper_y = crouch ? -0.30f : 0;
-    }
-    return an;
-}
-static PersonAnim seated_anim(int rider_style, bool is_player) {
-    // pilotando: Driving_Loop no tronco; maos/pernas seguem a
-    // posicao de cada moto (procedural, como na v1.1.8)
-    PersonAnim an;
-    an.clip = QANIM_DRIVING_I;
-    an.t = g_time;
-    if (is_player && g_vehicle_anim_t > 0) {
-        // entrou agora: Sitting_Enter so visual, sem atrasar
-        float prog = clampf(1.0f - g_vehicle_anim_t / 0.8f, 0, 1);
-        an.clip2 = QANIM_SITTING_ENTER_I;
-        an.t2 = prog * QANIM_CLIPS[an.clip2].dur;
-        an.w2 = 1.0f - prog;
-    }
-    (void)rider_style;
-    return an;
-}
-static PersonAnim idle_anim(int seed, bool talk) {
-    PersonAnim an;
-    an.clip = talk ? QANIM_TALK_I : QANIM_IDLE_I;
-    an.t = g_time + (seed & 31) * 0.37f;
-    return an;
-}
-static PersonAnim guard_anim(float hurt_t) {
-    PersonAnim an = idle_anim(900, false);
-    aim_upper(an, 0.05f, false, -1.0f);
-    if (hurt_t > 0.03f) {
-        an.upper = QANIM_HIT_CHEST_I;
-        an.upper2 = -1; an.upper2_w = 0;
-        an.aim_grip = false;
-        an.upper_t = clampf(0.30f - hurt_t, 0.0f, 0.33f);
-        an.upper_w = 0.85f;
-    }
-    return an;
-}
-static PersonAnim death_anim(float t) {
-    PersonAnim an;
-    an.clip = QANIM_DEATH_I;
-    an.t = t;
-    return an;
-}
 enum PersonPose { POSE_NORMAL = 0, POSE_RUN, POSE_SEATED, POSE_SWIM,
                   POSE_ROLL, POSE_DEAD };
 static int g_person_tris = 0; // host/perf accounting (submitted quads*2)
@@ -22581,17 +20488,7 @@ static int g_person_tris = 0; // host/perf accounting (submitted quads*2)
 // swings with the walk/run phase instead of floating in front.
 static V3 person_right_wrist(float x, float y, float z, float yaw,
                              float phase, bool aiming, bool crouch,
-                             int seed, int pose = POSE_NORMAL,
-                             const PersonAnim *anim = nullptr) {
-    if (anim && anim->clip >= 0) { // v1.1.9 mao do clipe
-        float aj[QJ_COUNT][3];
-        person_anim_pose(*anim, aj);
-        float wx = aj[QJ_WRIST_R][0], wy = aj[QJ_WRIST_R][1];
-        float wz = aj[QJ_WRIST_R][2];
-        float ss = sinf(yaw), cc = cosf(yaw);
-        return V3(x + wx * cc + wz * ss, y + wy,
-                  z - wx * ss + wz * cc);
-    }
+                             int seed, int pose = POSE_NORMAL) {
     unsigned h = (unsigned)(seed * 2654435761u + 97u);
     bool female = (seed == 1001) ||
                   (seed != 1002 && ((h >> 7) & 1u));
@@ -22646,20 +20543,13 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                         float body_pitch = 0,
                         float melee_prog = -1.0f, int melee_kind = 0,
                         uint32_t pants_override = 0,
-                        uint32_t cap_col = 0,
-                        int rider_style = 0, // v1.1.8 moto 1/2/3
-                        const PersonAnim *anim = nullptr) {
+                        uint32_t cap_col = 0) { // v0.7.0 roupa
     float dx = x - cam_pos.x, dz = z - cam_pos.z;
     float dist2 = dx * dx + dz * dz;
-    float actor_cut = 210.0f * view_mul();
-    if (dist2 > actor_cut * actor_cut) return;
+    if (dist2 > 210.0f * 210.0f) return;
     if (!sphere_visible(x, y + 1.0f, z, 2.6f)) return;
-    // v1.2.14 modelo bem definido: anel de 12 lados de perto
-    // (silhueta redonda, sem cara de bloco), 8 no medio
-    int sides = dist2 < 9.0f * 9.0f ? 12
-                : dist2 < 38.0f * 38.0f ? 8
-                : dist2 < 75.0f * 75.0f ? 6 : 4;
-    bool detail = sides >= 8 && dist2 < 22.0f * 22.0f; // rosto/roupa so onde se ve
+    int sides = dist2 < 30.0f * 30.0f ? 8 : dist2 < 70.0f * 70.0f ? 6 : 4;
+    bool detail = sides == 8;
     unsigned h = (unsigned)(seed * 2654435761u + 97u);
     bool female = (seed == 1001) || (seed != 1002 && ((h >> 7) & 1u));
     static const uint32_t SKIN[6] = {0xF1C27D, 0xE8B88A, 0xC68642,
@@ -22688,30 +20578,13 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
     uint32_t sleeve71 = (civ71 && ((h >> 4) % 4) == 1) ? skin
                                                         : shirt;
     float s = sinf(yaw), c = cosf(yaw);
-    // v1.1.9 juntas do clipe (se houver); piloto de moto mantem
-    // maos/pernas na posicao de cada moto, tronco do Driving
-    bool use_anim = anim && anim->clip >= 0;
-    float aj[QJ_COUNT][3];
-    if (use_anim) person_anim_pose(*anim, aj);
-    bool anim_limbs = use_anim &&
-                      !(pose == POSE_SEATED && rider_style > 0);
     float hip_y = crouch ? 0.60f : 0.92f;
     if (pose == POSE_SEATED) hip_y = 0.58f;
     if (pose == POSE_SWIM) hip_y = 0.42f;
-    if (use_anim) hip_y = aj[QJ_PELVIS][1];
     float lean = crouch ? 0.34f : aiming ? 0.10f :
                  pose == POSE_RUN ? 0.27f : pose == POSE_SWIM ? 1.15f : 0.05f; // v0.4.12 inclinacao correndo
-    // v1.1.8 postura por moto: popular ereto, chopper
-    // reclinado, esportiva inclinado p/ frente
-    if (pose == POSE_SEATED && rider_style == 1) lean = 0.06f;
-    if (pose == POSE_SEATED && rider_style == 2) lean = -0.16f;
-    if (pose == POSE_SEATED && rider_style == 3) lean = 0.80f;
     lean += body_pitch; // v3.16 rider follows moto pitch/wheelie
-    if (use_anim && pose != POSE_SEATED)
-        lean = body_pitch * 0.5f; // inclinacao ja vem do clipe
-    float roll_a = use_anim ? 0.0f
-                   : pose == POSE_ROLL ? phase
-                   : pose == POSE_DEAD ? 1.52f : 0;
+    float roll_a = pose == POSE_ROLL ? phase : pose == POSE_DEAD ? 1.52f : 0;
     // v0.6.5 CENA RAPIDA: sin/cos do lean 1x por personagem
     // (antes: 2 trig por ponto, centenas por personagem perto)
     float lean_a = lean + roll_a;
@@ -22728,10 +20601,8 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             ry = ny; rz = nz;
         }
         float wy = y + hip_y + ry;
-        if (!use_anim && pose == POSE_DEAD)
-            wy = y + 0.18f + (ly * 0.12f);
-        if (!use_anim && pose == POSE_ROLL)
-            wy = y + 0.45f + ry * 0.55f;
+        if (pose == POSE_DEAD) wy = y + 0.18f + (ly * 0.12f);
+        if (pose == POSE_ROLL) wy = y + 0.45f + ry * 0.55f;
         return V3(x + lx * c + rz * s, wy, z - lx * s + rz * c);
     };
     auto facet = [&](const V3 &a, const V3 &b, const V3 &cc, const V3 &d,
@@ -22741,70 +20612,43 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         float nx = e1.y * e2.z - e1.z * e2.y;
         float ny = e1.z * e2.x - e1.x * e2.z;
         float nz = e1.x * e2.y - e1.y * e2.x;
-        // v1.2.13 1/sqrt aproximado (luz nao precisa exata;
-        // sqrt por faceta pesava na multidao)
-        float nl2 = nx * nx + ny * ny + nz * nz + 1e-8f;
-        uint32_t ib;
-        memcpy(&ib, &nl2, 4);
-        ib = 0x5f3759dfu - (ib >> 1);
-        float inv_nl;
-        memcpy(&inv_nl, &ib, 4);
-        inv_nl *= 1.5f - 0.5f * nl2 * inv_nl * inv_nl;
-        // v1.2.14 luz mais suave: forma definida sem banda dura
-        float lit = 0.80f + 0.27f * fabsf((nx * -0.45f + ny * 0.78f +
-                                           nz * 0.35f) * inv_nl);
+        float nl = sqrtf(nx * nx + ny * ny + nz * nz) + 0.0001f;
+        float lit = 0.72f + 0.38f * fabsf((nx * -0.45f + ny * 0.78f +
+                                           nz * 0.35f) / nl);
         g_person_tris += 2;
         quad_world(a, b, cc, d, shade(col, lit));
     };
     // tapered ring segment between two joints (ellipse cross-section)
     // v0.4: tabelas de anel pre-computadas (antes sin/cos por
     // faceta: centenas de trig por personagem perto)
-    static float ring_c[4][13], ring_s[4][13];
+    static float ring_c[3][9], ring_s[3][9];
     static bool ring_ready = false;
     if (!ring_ready) {
         ring_ready = true;
-        const int SIDES[4] = {4, 6, 8, 12};
-        for (int k = 0; k < 4; k++)
+        const int SIDES[3] = {4, 6, 8};
+        for (int k = 0; k < 3; k++)
             for (int i = 0; i <= SIDES[k]; i++) {
                 float a = (float)i / SIDES[k] * 6.2831853f;
                 ring_c[k][i] = cosf(a);
                 ring_s[k][i] = sinf(a);
             }
     }
-    const float *rc = ring_c[sides == 12 ? 3 : sides == 8 ? 2
-                             : sides == 6 ? 1 : 0];
-    const float *rs = ring_s[sides == 12 ? 3 : sides == 8 ? 2
-                             : sides == 6 ? 1 : 0];
+    const float *rc = ring_c[sides == 8 ? 2 : sides == 6 ? 1 : 0];
+    const float *rs = ring_s[sides == 8 ? 2 : sides == 6 ? 1 : 0];
     auto segment = [&](float x0, float y0, float z0, float rx0, float rz0,
                        float x1, float y1, float z1, float rx1, float rz1,
                        uint32_t col) {
         // ring plane roughly perpendicular to segment: use local axes,
         // segments are mostly vertical/forward so this reads well
-        // v1.2.13 aneis calculados 1x (antes cada ponto de
-        // fronteira era refeito pela faceta vizinha)
-        V3 ring0[13], ring1[13];
-        for (int i = 0; i <= sides; i++) {
-            ring0[i] = P3(x0 + rc[i] * rx0, y0, z0 + rs[i] * rz0);
-            ring1[i] = P3(x1 + rc[i] * rx1, y1, z1 + rs[i] * rz1);
-        }
-        // v1.2.13 faceta do anel virada p/ longe da camera nao
-        // entra (metade do personagem); margem na silhueta e
-        // sem corte deitado/nadando (lean grande)
-        bool cull_ring = pose != POSE_DEAD && pose != POSE_ROLL &&
-                         pose != POSE_SWIM;
-        float to_cam_x = cam_pos.x - x, to_cam_z = cam_pos.z - z;
         for (int i = 0; i < sides; i++) {
-            if (cull_ring) {
-                float ox = (rc[i] + rc[i + 1]) * 0.5f;
-                float oz = (rs[i] + rs[i + 1]) * 0.5f;
-                float wx = ox * c + oz * s;
-                float wz = -ox * s + oz * c;
-                if (wx * to_cam_x + wz * to_cam_z < -0.18f *
-                        len2_xz(to_cam_x, to_cam_z))
-                    continue;
-            }
-            facet(ring0[i], ring0[i + 1], ring1[i + 1], ring1[i],
-                  col);
+            float c0 = rc[i], s0 = rs[i], c1 = rc[i + 1], s1 = rs[i + 1];
+            // skip facets facing fully away (cheap backface by angle
+            // vs camera in local space is complex; depth handles it,
+            // but far LOD halves sides already)
+            facet(P3(x0 + c0 * rx0, y0, z0 + s0 * rz0),
+                  P3(x0 + c1 * rx0, y0, z0 + s1 * rz0),
+                  P3(x1 + c1 * rx1, y1, z1 + s1 * rz1),
+                  P3(x1 + c0 * rx1, y1, z1 + s0 * rz1), col);
         }
     };
     auto limb = [&](float x0, float y0, float z0, float xm, float ym,
@@ -22823,19 +20667,7 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         float ph = side < 0 ? swing : -swing;
         float hx = side * (female ? 0.105f : 0.11f);
         float kx, ky, kz, ax, ay, az;
-        if (pose == POSE_SEATED && rider_style == 1) {
-            // popular: joelho dobrado, pe na pedaleira central
-            kx = side * 0.18f; ky = hip_y - 0.06f; kz = 0.36f;
-            ax = side * 0.20f; ay = 0.10f; az = 0.28f;
-        } else if (pose == POSE_SEATED && rider_style == 2) {
-            // chopper: perna esticada, pe avancado (pre-lean)
-            kx = side * 0.21f; ky = 0.44f; kz = 0.48f;
-            ax = side * 0.22f; ay = 0.10f; az = 0.85f;
-        } else if (pose == POSE_SEATED && rider_style == 3) {
-            // esportiva: joelho alto, pe recuado (pre-lean)
-            kx = side * 0.20f; ky = 0.64f; kz = 0.45f;
-            ax = side * 0.21f; ay = 0.34f; az = 0.36f;
-        } else if (pose == POSE_SEATED) {
+        if (pose == POSE_SEATED) {
             kx = hx; ky = hip_y - 0.05f; kz = 0.42f;
             ax = hx; ay = 0.08f; az = 0.46f;
         } else if (pose == POSE_SWIM) {
@@ -22851,63 +20683,14 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             kz = ph * amp * 0.62f + 0.06f + lift * 0.16f;
             ax = hx; ay = 0.08f + lift * 0.16f; az = ph * amp;
         }
-        if (anim_limbs) { // v1.1.9 quadril/joelho/tornozelo
-            int jh = side < 0 ? QJ_HIP_L : QJ_HIP_R;
-            int jk = side < 0 ? QJ_KNEE_L : QJ_KNEE_R;
-            int ja = side < 0 ? QJ_ANKLE_L : QJ_ANKLE_R;
-            hx = aj[jh][0];
-            kx = aj[jk][0]; ky = aj[jk][1]; kz = aj[jk][2];
-            ax = aj[ja][0]; ay = aj[ja][1]; az = aj[ja][2];
-        }
         if (melee_prog >= 0 && melee_kind == 2 && side > 0) {
             float sw2 = sinf(melee_prog * 3.14159f); // chute
             kx = hx; ky = 0.62f; kz = 0.30f * sw2;
             ax = hx; ay = 0.25f + 0.75f * sw2; az = 0.95f * sw2;
         }
-        // v1.2.14 perna definida: coxa afina p/ joelho,
-        // panturrilha cheia atras e canela fina no tornozelo
-        {
-            float hyy = anim_limbs
-                            ? aj[side < 0 ? QJ_HIP_L : QJ_HIP_R][1]
-                            : hip_y + base;
-            float hzz = anim_limbs
-                            ? aj[side < 0 ? QJ_HIP_L : QJ_HIP_R][2]
-                            : 0.0f;
-            float cx2 = lerpf(kx, ax, 0.38f);
-            float cy2 = lerpf(ky, ay, 0.38f);
-            float cz2 = lerpf(kz, az, 0.38f) - 0.018f;
-            segment(hx, hyy, hzz, female ? 0.098f : 0.108f,
-                    0.092f, kx, ky, kz, 0.070f, 0.066f, pants);
-            segment(kx, ky, kz, 0.070f, 0.066f, cx2, cy2, cz2,
-                    0.066f, 0.068f, shin71);
-            segment(cx2, cy2, cz2, 0.066f, 0.068f, ax, ay, az,
-                    0.047f, 0.045f, shin71);
-            if (sides == 12) // costura da calca na frente da coxa
-                facet(P3(hx - 0.008f, hyy - 0.06f, hzz + 0.098f),
-                      P3(hx + 0.008f, hyy - 0.06f, hzz + 0.098f),
-                      P3(kx + 0.007f, ky + 0.04f, kz + 0.070f),
-                      P3(kx - 0.007f, ky + 0.04f, kz + 0.070f),
-                      shade(pants, 0.72f));
-        }
-        if (sides >= 6 && shin71 == pants &&
-            pose != POSE_SWIM) // bota: cano escuro sobre o tornozelo
-            segment(lerpf(kx, ax, 0.55f), lerpf(ky, ay, 0.55f),
-                    lerpf(kz, az, 0.55f), 0.068f, 0.064f,
-                    ax, ay + 0.02f, az, 0.064f, 0.060f, 0x1B1B1B);
-        // foot: wedge forward from ankle (v1.1.9 ate o dedo)
-        if (anim_limbs && melee_kind != 2) {
-            int jt = side < 0 ? QJ_TOE_L : QJ_TOE_R;
-            float tx2 = aj[jt][0], ty2 = aj[jt][1] - 0.04f;
-            float tz2 = aj[jt][2];
-            facet(P3(ax - 0.05f, ay - 0.02f, az - 0.04f),
-                  P3(ax + 0.05f, ay - 0.02f, az - 0.04f),
-                  P3(tx2 + 0.045f, ty2, tz2),
-                  P3(tx2 - 0.045f, ty2, tz2), shoes);
-            facet(P3(ax - 0.05f, ay + 0.06f, az - 0.04f),
-                  P3(ax + 0.05f, ay + 0.06f, az - 0.04f),
-                  P3(tx2 + 0.045f, ty2 + 0.05f, tz2),
-                  P3(tx2 - 0.045f, ty2 + 0.05f, tz2), shoes);
-        } else {
+        limb(hx, hip_y + base, 0, kx, ky, kz, ax, ay, az,
+             female ? 0.105f : 0.115f, 0.078f, 0.055f, pants, shin71);
+        // foot: wedge forward from ankle
         facet(P3(ax - 0.05f, ay - 0.03f, az - 0.05f),
               P3(ax + 0.05f, ay - 0.03f, az - 0.05f),
               P3(ax + 0.045f, ay - 0.05f, az + 0.20f),
@@ -22916,289 +20699,108 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
               P3(ax + 0.05f, ay + 0.05f, az - 0.05f),
               P3(ax + 0.045f, ay - 0.02f, az + 0.20f),
               P3(ax - 0.045f, ay - 0.02f, az + 0.20f), shoes);
-        if (detail) { // sola clara do tenis/sapato
+        if (detail) // sola clara do tenis/sapato
             facet(P3(ax - 0.052f, ay - 0.045f, az - 0.05f),
                   P3(ax + 0.052f, ay - 0.045f, az - 0.05f),
                   P3(ax + 0.047f, ay - 0.065f, az + 0.205f),
                   P3(ax - 0.047f, ay - 0.065f, az + 0.205f),
                   0xECEFF1);
-            // v1.2.13 biqueira + cadarcos
-            facet(P3(ax - 0.047f, ay + 0.005f, az + 0.13f),
-                  P3(ax + 0.047f, ay + 0.005f, az + 0.13f),
-                  P3(ax + 0.045f, ay - 0.02f, az + 0.20f),
-                  P3(ax - 0.045f, ay - 0.02f, az + 0.20f),
-                  shade(shoes, 1.35f));
-            for (int lc = 0; lc < 2; lc++) {
-                float lz = az + 0.045f + lc * 0.045f;
-                facet(P3(ax - 0.032f, ay + 0.052f - lc * 0.012f,
-                         lz),
-                      P3(ax + 0.032f, ay + 0.052f - lc * 0.012f,
-                         lz),
-                      P3(ax + 0.032f, ay + 0.044f - lc * 0.012f,
-                         lz + 0.022f),
-                      P3(ax - 0.032f, ay + 0.044f - lc * 0.012f,
-                         lz + 0.022f),
-                      0xECEFF1);
-            }
-        }
-        }
     }
     // ---- torso rings: pelvis -> waist -> chest -> shoulders
-    // v1.1.5 proporcoes mais naturais (ref. foto do Arthur):
-    // ombro um pouco mais estreito, cintura marcada, quadril ok
-    float pw = female ? 0.172f : 0.164f, ww = female ? 0.122f : 0.136f;
-    float cw = female ? 0.164f : 0.184f, sw = female ? 0.176f : 0.198f;
+    float pw = female ? 0.185f : 0.175f, ww = female ? 0.135f : 0.155f;
+    float cw = female ? 0.185f : 0.205f, sw = female ? 0.205f : 0.235f;
     float y0 = hip_y - 0.06f + base, y1 = hip_y + 0.24f + base;
     float y2 = hip_y + 0.48f + base, y3 = hip_y + 0.62f + base;
     // v0.4.12 balanco lateral do quadril/ombros na passada
     float sway = (aiming || crouch || pose == POSE_SEATED)
                      ? 0.0f : sinf(phase) * 0.028f;
-    float tcx[4] = {sway * 0.4f, sway * 0.7f, sway, sway * 1.25f};
-    float tcz[4] = {0, 0.01f, 0.02f, 0.01f};
-    if (use_anim) { // v1.1.9 pelvis -> peito -> pescoco
-        y0 = aj[QJ_PELVIS][1] - 0.06f;
-        y1 = lerpf(aj[QJ_PELVIS][1], aj[QJ_CHEST][1], 0.45f);
-        y2 = aj[QJ_CHEST][1] + 0.04f;
-        y3 = aj[QJ_NECK][1] + 0.02f;
-        tcx[0] = aj[QJ_PELVIS][0];
-        tcx[1] = lerpf(aj[QJ_PELVIS][0], aj[QJ_CHEST][0], 0.45f);
-        tcx[2] = aj[QJ_CHEST][0];
-        tcx[3] = aj[QJ_NECK][0];
-        tcz[0] = aj[QJ_PELVIS][2];
-        tcz[1] = lerpf(aj[QJ_PELVIS][2], aj[QJ_CHEST][2], 0.45f);
-        tcz[2] = aj[QJ_CHEST][2];
-        tcz[3] = aj[QJ_NECK][2];
-    }
-    // detalhes do tronco acompanham o centro do peito
-    float tdx = use_anim ? tcx[2] : 0.0f;
-    float tdz = use_anim ? tcz[2] - 0.02f : 0.0f;
-    auto P3d = [&](float lx, float ly, float lz) {
-        return P3(lx + tdx, ly, lz + tdz);
-    };
-    // v1.2.14 tronco com forma: quadril, cintura marcada,
-    // barriga, peitoral cheio e ombro que afina p/ pescoco
-    float ym = (y1 + y2) * 0.5f;
-    float tmx = (tcx[1] + tcx[2]) * 0.5f;
-    float tmz = (tcz[1] + tcz[2]) * 0.5f;
-    float mw = (ww + cw) * 0.5f;
-    segment(tcx[0], y0, tcz[0], pw, 0.108f, tcx[1], y1, tcz[1], ww, 0.088f, pants);
-    segment(tcx[1], y1, tcz[1], ww, 0.088f, tmx, ym, tmz, mw, 0.100f, shirt);
-    segment(tmx, ym, tmz, mw, 0.100f, tcx[2], y2, tcz[2], cw, 0.116f, shirt);
-    // ombro inclinado: sobe largo e fecha p/ pescoco (sem ponta)
-    float ysh = (y2 + y3) * 0.5f + 0.03f;
-    float tshx = (tcx[2] + tcx[3]) * 0.5f;
-    float tshz = (tcz[2] + tcz[3]) * 0.5f;
-    segment(tcx[2], y2, tcz[2], cw, 0.116f, tshx, ysh, tshz,
-            sw * 0.96f, 0.106f, shirt);
-    segment(tshx, ysh, tshz, sw * 0.96f, 0.106f, tcx[3], y3,
-            tcz[3], sw * 0.80f, 0.092f, shirt);
-    if (sides == 12) { // dobra da camisa + sombra sob o peitoral
-        for (int sd = -1; sd <= 1; sd += 2)
-            facet(P3d(sd * cw * 0.55f, y2 + 0.10f, 0.104f),
-                  P3d(sd * (cw * 0.55f + 0.016f), y2 + 0.10f, 0.102f),
-                  P3d(sd * (ww * 0.62f + 0.014f), y1 + 0.05f, 0.090f),
-                  P3d(sd * ww * 0.62f, y1 + 0.05f, 0.092f),
-                  shade(shirt, 0.74f));
-        facet(P3d(-cw * 0.70f, y2 - 0.015f, 0.108f),
-              P3d(cw * 0.70f, y2 - 0.015f, 0.108f),
-              P3d(cw * 0.66f, y2 - 0.055f, 0.104f),
-              P3d(-cw * 0.66f, y2 - 0.055f, 0.104f),
-              shade(shirt, 0.80f));
-        // barra da camisa sobre o cinto
-        segment(tcx[1], y1 + 0.005f, tcz[1], ww + 0.016f, 0.098f,
-                tcx[1], y1 + 0.055f, tcz[1], ww + 0.012f, 0.094f,
-                shade(shirt, 0.86f));
-    }
+    segment(sway * 0.4f, y0, 0, pw, 0.115f, sway * 0.7f, y1, 0.01f, ww, 0.095f, pants);
+    segment(sway * 0.7f, y1, 0.01f, ww, 0.095f, sway, y2, 0.02f, cw, 0.12f, shirt);
+    segment(sway, y2, 0.02f, cw, 0.12f, sway * 1.25f, y3, 0.01f, sw, 0.105f, shirt);
     // v0.7.1 saia em parte das civis (LOD medio/perto)
     if (civ71 && female && ((h >> 6) % 3) == 1 && detail &&
         (pose == POSE_NORMAL || pose == POSE_RUN)) {
         static const uint32_t SKIRT71[4] = {0xE91E63, 0x00838F,
                                             0xF9A825, 0x6A1B9A};
-        segment(tcx[0], y0 + 0.04f, tcz[0], pw + 0.02f, 0.13f,
-                tcx[0], y0 - 0.36f, tcz[0], pw + 0.14f, 0.21f,
+        segment(sway * 0.4f, y0 + 0.04f, 0, pw + 0.02f, 0.13f,
+                sway * 0.4f, y0 - 0.36f, 0, pw + 0.14f, 0.21f,
                 SKIRT71[(h >> 8) & 3]);
     }
     if (detail) { // v0.4: cinto, gola e colete/bolso
-        segment(tcx[1], y1 - 0.015f, tcz[1], ww + 0.012f, 0.105f,
-                tcx[1], y1 + 0.045f, tcz[1], ww + 0.008f, 0.10f,
+        segment(0, y1 - 0.015f, 0.01f, ww + 0.012f, 0.105f,
+                0, y1 + 0.045f, 0.01f, ww + 0.008f, 0.10f,
                 0x212121);
-        segment(tcx[3], y3 - 0.015f, tcz[3], sw * 0.55f, 0.078f,
-                tcx[3], y3 + 0.018f, tcz[3], sw * 0.46f, 0.068f,
+        segment(0, y3 - 0.015f, 0.01f, sw * 0.62f, 0.085f,
+                0, y3 + 0.045f, 0.01f, sw * 0.52f, 0.075f,
                 shade(shirt, 0.72f));
         if (kind == PED_POLICE || kind == PED_RIVAL ||
             kind == PED_ALLY)
-            facet(P3d(-cw * 0.72f, y2 + 0.16f, 0.125f),
-                  P3d(cw * 0.72f, y2 + 0.16f, 0.125f),
-                  P3d(cw * 0.66f, y1 + 0.06f, 0.115f),
-                  P3d(-cw * 0.66f, y1 + 0.06f, 0.115f),
+            facet(P3(-cw * 0.72f, y2 + 0.16f, 0.125f),
+                  P3(cw * 0.72f, y2 + 0.16f, 0.125f),
+                  P3(cw * 0.66f, y1 + 0.06f, 0.115f),
+                  P3(-cw * 0.66f, y1 + 0.06f, 0.115f),
                   kind == PED_POLICE ? 0x16365E : 0x263238);
-    }
-    if (detail) {
-        // v1.1.5 jaqueta aberta sobre camiseta (foto): duas
-        // lapelas da cor da camisa + faixa central clara da
-        // camiseta. Policia/
-        // rival/aliado mantem o colete/distintivo de cima.
-        uint32_t tee = kind == PED_POLICE || kind == PED_CORRUPT
-                           ? 0xECEFF1
-                           : shade(shirt, 1.55f);
-        facet(P3d(-0.075f, y2 + 0.20f, 0.118f),
-              P3d(0.075f, y2 + 0.20f, 0.118f),
-              P3d(0.065f, y1 + 0.02f, 0.112f),
-              P3d(-0.065f, y1 + 0.02f, 0.112f), tee);
-        for (int sd = -1; sd <= 1; sd += 2) // lapelas
-            facet(P3d(sd * 0.075f, y2 + 0.20f, 0.122f),
-                  P3d(sd * cw * 0.92f, y2 + 0.14f, 0.105f),
-                  P3d(sd * cw * 0.88f, y1 + 0.02f, 0.100f),
-                  P3d(sd * 0.065f, y1 + 0.02f, 0.116f),
-                  shade(shirt, 0.82f));
-        // v1.2.3: gola levantada removida (Arthur: placa atras
-        // da cabeca do player)
-        // v1.2.13 botoes da camiseta + bolso do peito
-        for (int bt = 0; bt < 3; bt++) {
-            float byy = y2 + 0.14f - bt * 0.11f;
-            facet(P3d(-0.014f, byy, 0.124f),
-                  P3d(0.014f, byy, 0.124f),
-                  P3d(0.014f, byy - 0.028f, 0.123f),
-                  P3d(-0.014f, byy - 0.028f, 0.123f),
-                  shade(shirt, 0.55f));
-        }
-        facet(P3d(-cw * 0.62f, y2 + 0.13f, 0.112f),
-              P3d(-cw * 0.30f, y2 + 0.13f, 0.122f),
-              P3d(-cw * 0.30f, y2 + 0.03f, 0.124f),
-              P3d(-cw * 0.62f, y2 + 0.03f, 0.114f),
-              shade(shirt, 0.78f));
-        // bolsos do jeans (frente)
-        for (int sd = -1; sd <= 1; sd += 2)
-            facet(P3d(sd * 0.05f, y0 + 0.10f, 0.112f),
-                  P3d(sd * 0.15f, y0 + 0.10f, 0.098f),
-                  P3d(sd * 0.14f, y0 - 0.02f, 0.100f),
-                  P3d(sd * 0.06f, y0 - 0.02f, 0.114f),
-                  shade(pants, 0.78f));
     }
     if (detail && civ71) {
         // v0.7.1 faixa da camisa + mochila (so de perto)
         static const uint32_t ACC71[5] = {0xECEFF1, 0xFFCA28,
                                           0x26C6DA, 0xEF5350,
                                           0x9CCC65};
-        if ((h >> 12) % 3 == 0) // faixa no tronco (anel inteiro)
-            segment(tcx[2], y2 - 0.02f, tcz[2], cw + 0.008f,
-                    0.128f, tcx[2], y2 + 0.07f, tcz[2],
-                    cw + 0.006f, 0.126f, ACC71[(h >> 14) % 5]);
         if ((h >> 10) & 1)
-            facet(P3d(-cw * 0.80f, y2 + 0.10f, 0.125f),
-                  P3d(cw * 0.80f, y2 + 0.10f, 0.125f),
-                  P3d(cw * 0.80f, y2 + 0.02f, 0.13f),
-                  P3d(-cw * 0.80f, y2 + 0.02f, 0.13f),
+            facet(P3(-cw * 0.80f, y2 + 0.10f, 0.125f),
+                  P3(cw * 0.80f, y2 + 0.10f, 0.125f),
+                  P3(cw * 0.80f, y2 + 0.02f, 0.13f),
+                  P3(-cw * 0.80f, y2 + 0.02f, 0.13f),
                   ACC71[(h >> 11) % 5]);
         if (h % 3 == 2) {
             uint32_t pack71 = ACC71[(h >> 13) % 5];
-            facet(P3d(-0.16f, y2 + 0.16f, -0.15f),
-                  P3d(0.16f, y2 + 0.16f, -0.15f),
-                  P3d(0.14f, y1 + 0.02f, -0.21f),
-                  P3d(-0.14f, y1 + 0.02f, -0.21f), pack71);
-            facet(P3d(-0.16f, y2 + 0.16f, -0.15f),
-                  P3d(0.16f, y2 + 0.16f, -0.15f),
-                  P3d(0.13f, y2 + 0.22f, -0.10f),
-                  P3d(-0.13f, y2 + 0.22f, -0.10f),
+            facet(P3(-0.16f, y2 + 0.16f, -0.15f),
+                  P3(0.16f, y2 + 0.16f, -0.15f),
+                  P3(0.14f, y1 + 0.02f, -0.21f),
+                  P3(-0.14f, y1 + 0.02f, -0.21f), pack71);
+            facet(P3(-0.16f, y2 + 0.16f, -0.15f),
+                  P3(0.16f, y2 + 0.16f, -0.15f),
+                  P3(0.13f, y2 + 0.22f, -0.10f),
+                  P3(-0.13f, y2 + 0.22f, -0.10f),
                   shade(pack71, 0.8f));
         }
     }
     if (detail && (kind == PED_POLICE || kind == PED_CORRUPT)) {
         // chest stripe / badge glint for uniform readability
-        facet(P3d(-0.10f, y2 + 0.08f, 0.125f), P3d(0.10f, y2 + 0.08f, 0.125f),
-              P3d(0.10f, y2 + 0.02f, 0.13f), P3d(-0.10f, y2 + 0.02f, 0.13f),
+        facet(P3(-0.10f, y2 + 0.08f, 0.125f), P3(0.10f, y2 + 0.08f, 0.125f),
+              P3(0.10f, y2 + 0.02f, 0.13f), P3(-0.10f, y2 + 0.02f, 0.13f),
               kind == PED_POLICE ? 0x90CAF9 : 0xFFD54F);
     }
     // ---- neck + faceted head (jaw/cheek/brow/crown rings)
     float ny = y3 + 0.02f;
     float hx2 = sway * 1.4f; // v0.4.12 cabeca acompanha o balanco
-    float hz = 0.015f;
-    if (use_anim) { // v1.1.9 junta Head do clipe
-        ny = aj[QJ_NECK][1];
-        hx2 = aj[QJ_HEAD][0];
-        hz = aj[QJ_HEAD][2];
-    }
-    auto P3h = [&](float lx, float ly, float lz) {
-        return P3(lx, ly, lz + hz - 0.015f);
-    };
-    segment(use_anim ? aj[QJ_NECK][0] : sway * 1.25f, ny,
-            use_anim ? aj[QJ_NECK][2] : 0.01f, 0.055f, 0.055f,
-            hx2, ny + 0.10f, hz, 0.05f, 0.05f, skin);
-    float hy = use_anim ? aj[QJ_HEAD][1] - 0.08f : ny + 0.10f;
-    // v1.2.14 cabeca definida: queixo, mandibula, macas do
-    // rosto, tempora e coroa (nada de caixa)
-    segment(hx2, hy - 0.015f, hz + 0.012f, 0.052f, 0.058f, hx2,
-            hy + 0.055f, hz + 0.008f, 0.086f, 0.092f, skin);
-    segment(hx2, hy + 0.055f, hz + 0.008f, 0.086f, 0.092f, hx2,
-            hy + 0.135f, hz + 0.002f, 0.101f, 0.107f, skin);
-    segment(hx2, hy + 0.135f, hz + 0.002f, 0.101f, 0.107f, hx2,
-            hy + 0.20f, hz - 0.008f, 0.096f, 0.102f, skin);
-    segment(hx2, hy + 0.20f, hz - 0.008f, 0.096f, 0.102f, hx2,
-            hy + 0.265f, hz - 0.028f, 0.066f, 0.072f, skin);
-    segment(hx2, hy + 0.265f, hz - 0.028f, 0.066f, 0.072f, hx2,
-            hy + 0.30f, hz - 0.038f, 0.028f, 0.033f, skin);
+    segment(sway * 1.25f, ny, 0.01f, 0.055f, 0.055f, hx2, ny + 0.10f, 0.015f,
+            0.05f, 0.05f, skin);
+    float hy = ny + 0.10f;
+    segment(hx2, hy, 0.015f, 0.075f, 0.08f, hx2, hy + 0.09f, 0.02f,
+            0.105f, 0.11f, skin);                    // jaw -> cheek
+    segment(hx2, hy + 0.09f, 0.02f, 0.105f, 0.11f, hx2, hy + 0.18f, 0.01f,
+            0.10f, 0.105f, skin);                    // cheek -> brow
+    segment(hx2, hy + 0.18f, 0.01f, 0.10f, 0.105f, hx2, hy + 0.26f, -0.01f,
+            0.055f, 0.06f, skin);                    // brow -> crown
     if (detail) { // nose wedge + eyes shade
-        facet(P3h(hx2 - 0.025f, hy + 0.10f, 0.125f), P3h(hx2 + 0.025f, hy + 0.10f, 0.125f),
-              P3h(hx2, hy + 0.055f, 0.165f), P3h(hx2, hy + 0.055f, 0.165f), skin);
-        // v1.1.5 olhos simples (rosto mais natural de perto)
-        // v1.2.13 branco do olho + pupila menor + sobrancelha
-        // inclinada + boca: rosto legivel de perto
-        for (int sd = -1; sd <= 1; sd += 2) {
-            facet(P3h(hx2 + sd * 0.024f, hy + 0.140f, 0.113f),
-                  P3h(hx2 + sd * 0.066f, hy + 0.140f, 0.104f),
-                  P3h(hx2 + sd * 0.066f, hy + 0.108f, 0.108f),
-                  P3h(hx2 + sd * 0.024f, hy + 0.108f, 0.117f),
-                  0xF5F0E8);
-            facet(P3h(hx2 + sd * 0.036f, hy + 0.134f, 0.117f),
-                  P3h(hx2 + sd * 0.056f, hy + 0.134f, 0.112f),
-                  P3h(hx2 + sd * 0.056f, hy + 0.114f, 0.114f),
-                  P3h(hx2 + sd * 0.036f, hy + 0.114f, 0.119f),
-                  0x1B1410);
-            // sobrancelha: sobe p/ fora (expressao neutra)
-            facet(P3h(hx2 + sd * 0.020f, hy + 0.152f, 0.112f),
-                  P3h(hx2 + sd * 0.072f, hy + 0.162f, 0.100f),
-                  P3h(hx2 + sd * 0.072f, hy + 0.148f, 0.103f),
-                  P3h(hx2 + sd * 0.020f, hy + 0.140f, 0.115f),
-                  shade(hair, 0.85f));
-        }
-        // boca (sobre a barba quando houver: z mais p/ fora)
-        facet(P3h(hx2 - 0.032f, hy + 0.052f, 0.104f),
-              P3h(hx2 + 0.032f, hy + 0.052f, 0.104f),
-              P3h(hx2 + 0.026f, hy + 0.036f, 0.100f),
-              P3h(hx2 - 0.026f, hy + 0.036f, 0.100f),
-              (h >> 25) & 1 ? 0x9C4A3C : 0x7E3B30);
-        // sombra leve sob o labio / queixo
-        facet(P3h(hx2 - 0.026f, hy + 0.034f, 0.099f),
-              P3h(hx2 + 0.026f, hy + 0.034f, 0.099f),
-              P3h(hx2 + 0.020f, hy + 0.020f, 0.094f),
-              P3h(hx2 - 0.020f, hy + 0.020f, 0.094f),
-              shade(skin, 0.82f));
+        facet(P3(-0.025f, hy + 0.10f, 0.125f), P3(0.025f, hy + 0.10f, 0.125f),
+              P3(0, hy + 0.055f, 0.165f), P3(0, hy + 0.055f, 0.165f), skin);
         // v0.7.1 oculos escuros em parte dos civis
         if (civ71 && h % 5 == 0)
-            facet(P3h(hx2 - 0.085f, hy + 0.145f, 0.118f),
-                  P3h(hx2 + 0.085f, hy + 0.145f, 0.118f),
-                  P3h(hx2 + 0.085f, hy + 0.105f, 0.122f),
-                  P3h(hx2 - 0.085f, hy + 0.105f, 0.122f), 0x14181C);
+            facet(P3(-0.085f, hy + 0.145f, 0.118f),
+                  P3(0.085f, hy + 0.145f, 0.118f),
+                  P3(0.085f, hy + 0.105f, 0.122f),
+                  P3(-0.085f, hy + 0.105f, 0.122f), 0x14181C);
     }
-    // hair cap com volume (offset back/up), female longer back
-    segment(hx2, hy + 0.145f, hz - 0.038f, 0.108f, 0.112f, hx2,
-            hy + 0.225f, hz - 0.045f, 0.092f, 0.096f, hair);
-    segment(hx2, hy + 0.225f, hz - 0.045f, 0.092f, 0.096f, hx2,
-            hy + 0.29f, hz - 0.04f, 0.048f, 0.054f, hair);
-    segment(hx2, hy + 0.29f, hz - 0.04f, 0.048f, 0.054f, hx2,
-            hy + 0.325f, hz - 0.038f, 0.016f, 0.020f, hair);
-    if (sides == 12) // mechas: faixas de tom no topo e nas laterais
-        for (int st = -2; st <= 2; st++) {
-            float sox = st * 0.038f;
-            facet(P3h(hx2 + sox - 0.011f, hy + 0.30f, -0.075f),
-                  P3h(hx2 + sox + 0.011f, hy + 0.30f, -0.075f),
-                  P3h(hx2 + sox * 1.25f + 0.013f, hy + 0.215f, 0.045f),
-                  P3h(hx2 + sox * 1.25f - 0.013f, hy + 0.215f, 0.045f),
-                  shade(hair, st & 1 ? 1.28f : 0.78f));
-        }
+    // hair cap (offset back/up), female longer back panel
+    segment(hx2, hy + 0.15f, -0.025f, 0.112f, 0.115f, hx2, hy + 0.24f, -0.03f,
+            0.085f, 0.09f, hair);
+    segment(hx2, hy + 0.24f, -0.03f, 0.085f, 0.09f, hx2, hy + 0.29f, -0.02f,
+            0.03f, 0.035f, hair);
     if (female && sides >= 6)
-        segment(hx2, hy + 0.16f, hz - 0.115f, 0.078f, 0.04f, hx2,
-                hy - 0.06f, hz - 0.135f, 0.068f, 0.035f, hair);
+        segment(hx2, hy + 0.16f, -0.10f, 0.078f, 0.04f, hx2, hy - 0.06f, -0.12f,
+                0.068f, 0.035f, hair);
     // v0.7.1 bone civil de perto (mesma peca do policial)
     bool civ_cap71 = detail && civ71 && ((h >> 15) % 4) == 2;
     if (kind == PED_POLICE || kind == PED_CORRUPT || cap_col ||
@@ -23208,106 +20810,10 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         uint32_t cap = cap_col ? cap_col
                        : civ_cap71 ? CAP71[(h >> 17) & 3]
                        : kind == PED_POLICE ? 0x16365E : 0x0D1526;
-        segment(hx2, hy + 0.22f, hz - 0.025f, 0.12f, 0.125f, hx2,
-                hy + 0.32f, hz - 0.025f, 0.09f, 0.095f, cap);
-        facet(P3h(hx2 - 0.10f, hy + 0.21f, 0.10f), P3h(hx2 + 0.10f, hy + 0.21f, 0.10f),
-              P3h(hx2 + 0.09f, hy + 0.19f, 0.24f), P3h(hx2 - 0.09f, hy + 0.19f, 0.24f), cap);
-    }
-    // v1.1.4 identidade de perto: cabelo/barba por seed e
-    // distintivo por tipo (policia/rival/aliado/civil)
-    if (detail) {
-        int hstyle = (h >> 19) % 4;
-        if (!female && hstyle == 1) // moicano
-            facet(P3h(hx2 - 0.03f, hy + 0.30f, -0.10f),
-                  P3h(hx2 + 0.03f, hy + 0.30f, -0.10f),
-                  P3h(hx2 + 0.03f, hy + 0.42f, 0.06f),
-                  P3h(hx2 - 0.03f, hy + 0.42f, 0.06f), hair);
-        if (female && hstyle == 2) // coque
-            segment(hx2, hy + 0.28f, hz - 0.115f, 0.06f, 0.06f,
-                    hx2, hy + 0.38f, hz - 0.135f, 0.045f, 0.045f,
-                    hair);
-        // v1.2.13 franja / cabelo lateral / rabo de cavalo
-        if (hstyle == 0) // franja reta sobre a testa
-            facet(P3h(hx2 - 0.095f, hy + 0.235f, 0.085f),
-                  P3h(hx2 + 0.095f, hy + 0.235f, 0.085f),
-                  P3h(hx2 + 0.10f, hy + 0.175f, 0.105f),
-                  P3h(hx2 - 0.10f, hy + 0.175f, 0.105f), hair);
-        if (!female && hstyle == 3) // lateral + topete
-            for (int sd = -1; sd <= 1; sd += 2)
-                facet(P3h(hx2 + sd * 0.108f, hy + 0.24f, -0.06f),
-                      P3h(hx2 + sd * 0.108f, hy + 0.24f, 0.07f),
-                      P3h(hx2 + sd * 0.105f, hy + 0.10f, 0.06f),
-                      P3h(hx2 + sd * 0.105f, hy + 0.10f, -0.05f),
-                      hair);
-        if (female && hstyle == 3) { // rabo de cavalo
-            facet(P3h(hx2 - 0.045f, hy + 0.27f, -0.12f),
-                  P3h(hx2 + 0.045f, hy + 0.27f, -0.12f),
-                  P3h(hx2 + 0.035f, hy - 0.08f, -0.17f),
-                  P3h(hx2 - 0.035f, hy - 0.08f, -0.17f), hair);
-            facet(P3h(hx2, hy + 0.27f, -0.16f),
-                  P3h(hx2, hy + 0.27f, -0.08f),
-                  P3h(hx2, hy - 0.08f, -0.13f),
-                  P3h(hx2, hy - 0.08f, -0.20f), shade(hair, 0.85f));
-        }
-        if (female && hstyle == 1) // franja lateral
-            facet(P3h(hx2 - 0.10f, hy + 0.24f, 0.08f),
-                  P3h(hx2 + 0.06f, hy + 0.25f, 0.09f),
-                  P3h(hx2 + 0.10f, hy + 0.16f, 0.10f),
-                  P3h(hx2 - 0.10f, hy + 0.19f, 0.10f), hair);
-        if (!female && (h >> 21) % 3 == 0) // barba
-            facet(P3h(hx2 - 0.075f, hy + 0.09f, 0.095f),
-                  P3h(hx2 + 0.075f, hy + 0.09f, 0.095f),
-                  P3h(hx2 + 0.05f, hy - 0.02f, 0.075f),
-                  P3h(hx2 - 0.05f, hy - 0.02f, 0.075f), hair);
-        for (int sd = -1; sd <= 1; sd += 2) // orelhas c/ volume
-            segment(hx2 + sd * 0.100f, hy + 0.155f, hz - 0.005f,
-                    0.016f, 0.027f, hx2 + sd * 0.103f,
-                    hy + 0.075f, hz - 0.002f, 0.014f, 0.023f,
-                    shade(skin, 0.94f));
-        // fivela do cinto
-        facet(P3d(-0.045f, y1 + 0.035f, 0.115f),
-              P3d(0.045f, y1 + 0.035f, 0.115f),
-              P3d(0.045f, y1 - 0.01f, 0.12f),
-              P3d(-0.045f, y1 - 0.01f, 0.12f), 0xFFD54F);
-        if (kind == PED_POLICE || kind == PED_CORRUPT) {
-            for (int sd = -1; sd <= 1; sd += 2) // ombreiras
-                facet(P3d(sd * cw * 0.55f, y3 + 0.01f, -0.09f),
-                      P3d(sd * (sw + 0.02f), y3 - 0.02f, -0.09f),
-                      P3d(sd * (sw + 0.02f), y3 - 0.02f, 0.09f),
-                      P3d(sd * cw * 0.55f, y3 + 0.01f, 0.09f),
-                      0xFFD54F);
-            facet(P3d(0.10f, y2 + 0.14f, 0.13f), // radio no peito
-                  P3d(0.17f, y2 + 0.14f, 0.13f),
-                  P3d(0.17f, y2 + 0.02f, 0.135f),
-                  P3d(0.10f, y2 + 0.02f, 0.135f), 0x14181C);
-        } else if (kind == PED_RIVAL) { // bandana + corrente
-            segment(hx2, hy + 0.17f, hz - 0.025f, 0.115f, 0.12f,
-                    hx2, hy + 0.23f, hz - 0.025f, 0.11f, 0.115f,
-                    0xC62828);
-            facet(P3d(-0.09f, y2 + 0.15f, 0.125f),
-                  P3d(0.09f, y2 + 0.15f, 0.125f),
-                  P3d(0.05f, y2 + 0.05f, 0.135f),
-                  P3d(-0.05f, y2 + 0.05f, 0.135f), 0xFFD54F);
-        } else if (kind == PED_ALLY) { // bracadeira verde
-            float bx = use_anim ? lerpf(aj[QJ_SHOULDER_L][0],
-                                        aj[QJ_ELBOW_L][0], 0.45f)
-                                : -sw * 0.92f;
-            float by = use_anim ? lerpf(aj[QJ_SHOULDER_L][1],
-                                        aj[QJ_ELBOW_L][1], 0.45f)
-                                : y3 - 0.16f;
-            float bz = use_anim ? lerpf(aj[QJ_SHOULDER_L][2],
-                                        aj[QJ_ELBOW_L][2], 0.45f)
-                                : 0.01f;
-            segment(bx, by, bz, 0.082f, 0.078f, bx, by - 0.08f, bz,
-                    0.078f, 0.074f, 0x2E9E57);
-        } else if (civ71 && (h >> 23) % 2 == 0) { // relogio
-            float wx2 = use_anim ? aj[QJ_WRIST_R][0] : sw * 0.94f;
-            float wy2 = use_anim ? aj[QJ_WRIST_R][1] + 0.06f
-                                 : y3 - 0.50f;
-            float wz2 = use_anim ? aj[QJ_WRIST_R][2] : 0.06f;
-            segment(wx2, wy2, wz2, 0.05f, 0.048f, wx2, wy2 - 0.05f,
-                    wz2, 0.048f, 0.046f, 0x263238);
-        }
+        segment(hx2, hy + 0.22f, -0.01f, 0.12f, 0.125f, hx2, hy + 0.32f, -0.01f,
+                0.09f, 0.095f, cap);
+        facet(P3(-0.10f, hy + 0.21f, 0.10f), P3(0.10f, hy + 0.21f, 0.10f),
+              P3(0.09f, hy + 0.19f, 0.24f), P3(-0.09f, hy + 0.19f, 0.24f), cap);
     }
     // ---- arms: shoulder -> elbow -> wrist -> hand
     float shy = y3 - 0.03f;
@@ -23326,15 +20832,6 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                 wx = 0.24f; wy = hip_y + 0.51f + base; wz = 0.60f;
                 ex = -0.30f; ey = shy - 0.34f; ez = 0.22f;
             }
-        } else if (pose == POSE_SEATED && rider_style == 1) {
-            ex = sx + side * 0.07f; ey = 0.89f; ez = 0.22f;
-            wx = side * 0.31f; wy = 0.78f; wz = 0.52f; // guidao
-        } else if (pose == POSE_SEATED && rider_style == 2) {
-            ex = sx + side * 0.09f; ey = 0.83f; ez = 0.22f;
-            wx = side * 0.34f; wy = 1.19f; wz = 0.61f; // ape-hanger
-        } else if (pose == POSE_SEATED && rider_style == 3) {
-            ex = sx + side * 0.08f; ey = 0.87f; ez = 0.35f;
-            wx = side * 0.30f; wy = 1.33f; wz = 0.50f; // clip-on
         } else if (pose == POSE_SEATED) {
             ex = sx + side * 0.05f; ey = shy - 0.30f; ez = 0.16f;
             wx = side * 0.16f; wy = shy - 0.34f; wz = 0.44f; // wheel/grips
@@ -23349,7 +20846,7 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
             wx = sx + side * 0.02f; wy = shy - 0.53f; wz = ph + 0.10f;
             if (crouch) { ey += 0.08f; wy += 0.16f; wz += 0.12f; }
         }
-        if (!anim_limbs && melee_prog >= 0 && melee_kind != 2) {
+        if (melee_prog >= 0 && melee_kind != 2) {
             float sw2 = sinf(melee_prog * 3.14159f);
             bool strike_arm = melee_kind == 1 ? side < 0 : side > 0;
             if (strike_arm) { // soco/facada/bastao p/ frente
@@ -23364,26 +20861,9 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                 ex = sx + side * 0.08f; ey = shy - 0.38f; ez = 0.05f;
             }
         }
-        if (anim_limbs) { // v1.1.9 ombro/cotovelo/pulso
-            int js = side < 0 ? QJ_SHOULDER_L : QJ_SHOULDER_R;
-            int je = side < 0 ? QJ_ELBOW_L : QJ_ELBOW_R;
-            int jw = side < 0 ? QJ_WRIST_L : QJ_WRIST_R;
-            sx = aj[js][0]; shy_side = aj[js][1];
-            ex = aj[je][0]; ey = aj[je][1]; ez = aj[je][2];
-            wx = aj[jw][0]; wy = aj[jw][1]; wz = aj[jw][2];
-        }
         if (side > 0) { rwx = wx; rwy = wy; rwz = wz; }
-        float shz = anim_limbs ? aj[side < 0 ? QJ_SHOULDER_L
-                                             : QJ_SHOULDER_R][2]
-                               : 0.01f;
-        if (sides == 12) // ombro/deltoide arredondado sob a manga
-            segment(sx - side * 0.040f, shy_side + 0.018f, shz,
-                    0.052f, 0.056f, sx + side * 0.012f,
-                    shy_side - 0.050f, shz, 0.066f, 0.068f,
-                    sleeve71);
-        limb(sx, shy_side, shz,
-             ex, ey, ez, wx, wy, wz,
-             female ? 0.058f : 0.066f, 0.047f, 0.037f, sleeve71, skin);
+        limb(sx, shy_side, 0.01f, ex, ey, ez, wx, wy, wz,
+             female ? 0.068f : 0.078f, 0.056f, 0.044f, sleeve71, skin);
         if (detail) // punho da manga
             segment(lerpf(ex, wx, 0.72f), lerpf(ey, wy, 0.72f),
                     lerpf(ez, wz, 0.72f), 0.052f, 0.048f,
@@ -23393,27 +20873,6 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
         // hand wedge
         segment(wx, wy, wz, 0.042f, 0.045f, wx, wy - 0.07f,
                 wz + (aiming ? 0.05f : 0.01f), 0.034f, 0.038f, skin);
-        if (detail) {
-            // v1.2.13 polegar + sulcos dos dedos + faixa da
-            // manga perto do ombro
-            facet(P3(wx - side * 0.02f, wy - 0.01f, wz + 0.035f),
-                  P3(wx - side * 0.055f, wy - 0.02f, wz + 0.02f),
-                  P3(wx - side * 0.06f, wy - 0.06f, wz + 0.045f),
-                  P3(wx - side * 0.03f, wy - 0.055f, wz + 0.055f),
-                  skin);
-            for (int fg = -1; fg <= 1; fg += 2)
-                facet(P3(wx + fg * 0.016f, wy - 0.045f,
-                         wz + 0.048f),
-                      P3(wx + fg * 0.022f, wy - 0.045f,
-                         wz + 0.046f),
-                      P3(wx + fg * 0.020f, wy - 0.072f,
-                         wz + 0.042f),
-                      P3(wx + fg * 0.014f, wy - 0.072f,
-                         wz + 0.044f),
-                      shade(skin, 0.72f));
-            // (faixa da manga removida: anel de 8 quads por
-            // braco pesava na multidao; o punho ja marca)
-        }
     }
     if (melee_prog >= 0 && (melee_kind == 3 || melee_kind == 4)) {
         // lamina (faca) / bastao na mao direita, p/ frente
@@ -23429,57 +20888,21 @@ static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                        h0 + V3(0, -0.05f, 0), 0x4E342E);
         }
     }
-    if (gun) { // NPC gun: pistola Quaternius exata de perto
-        if (dist2 < 62.0f * 62.0f) {
-            if (aiming) {
-                float gx = x + c * 0.34f + s * 0.62f;
-                float gz = z - s * 0.34f + c * 0.62f;
-                draw_qgun(QGUN_Pistol, gx, y + hip_y + 0.50f + base,
-                          gz, yaw, 0, 0.48f);
-            } else {
-                V3 wr = person_right_wrist(
-                    x, y, z, yaw, phase, false, crouch, seed, pose,
-                    rider_style > 0 ? nullptr : anim);
-                draw_qgun(QGUN_Pistol, wr.x + s * 0.05f, wr.y - 0.02f,
-                          wr.z + c * 0.05f, yaw, 0.82f, 0.48f);
-            }
-        } else if (aiming) {
+    if (gun) { // NPC gun: forward when aiming, in hand when not
+        if (aiming) {
             float gx = x + c * 0.34f + s * 0.86f;
             float gz = z - s * 0.34f + c * 0.86f;
             draw_box(V3(gx, y + hip_y + 0.53f + base, gz),
                      0.035f, 0.055f, 0.26f, yaw, 0x1B1B1B);
         } else {
-            V3 wr = person_right_wrist(
-                x, y, z, yaw, phase, false, crouch, seed, pose,
-                rider_style > 0 ? nullptr : anim);
+            V3 wr = person_right_wrist(x, y, z, yaw, phase, false,
+                                       crouch, seed, pose);
             draw_box_rot(V3(wr.x + s * 0.05f, wr.y - 0.11f,
                             wr.z + c * 0.05f),
                          0.035f, 0.055f, 0.24f, yaw, 1.02f, 0,
                          0x1B1B1B);
         }
     }
-}
-// v1.1.8 piloto na posicao de cada moto (popular ereto,
-// chopper reclinado pes a frente, esportiva inclinado).
-// Maos aproximadas nos punhos de cada guidao.
-static void draw_moto_rider(int type, float x, float y, float z,
-                            float yaw, float pitch, uint32_t shirt,
-                            int seed) {
-    float oy = type == VT_CHOPPER ? 0.06f :
-               type == VT_MOTO_SPORT ? 0.28f : 0.26f;
-    float oz = type == VT_CHOPPER ? -0.42f :
-               type == VT_MOTO_SPORT ? -0.28f : -0.10f;
-    int style = type == VT_CHOPPER ? 2 :
-                type == VT_MOTO_SPORT ? 3 : 1;
-    float s = sinf(yaw), c = cosf(yaw);
-    float w = pitch < 0 ? clampf(-pitch, 0.0f, 1.1f) : 0.0f;
-    float back = 0.95f * (1.0f - cosf(w));
-    float up = 0.95f * sinf(w);
-    PersonAnim ra = seated_anim(style, seed == 1001);
-    draw_person(x + s * (oz - back), y + oy + up,
-                z + c * (oz - back), yaw, shirt, 0, false, false,
-                true, seed, -1, POSE_SEATED, pitch * 0.92f,
-                -1.0f, 0, 0, 0, style, &ra);
 }
 // v3.16 striped stunt ramp wedge (yellow/black bands up the slope)
 static void draw_ramps() {
@@ -23526,17 +20949,16 @@ static void draw_ramps() {
 }
 static void draw_vehicle(const Vehicle &v, bool is_player) {
     float d2 = dist2_xz(v.x - cam_pos.x, v.z - cam_pos.z);
-    float veh_cut = 215.0f * view_mul();
-    if (d2 > veh_cut * veh_cut) return;
+    if (d2 > 215.0f * 215.0f) return;
     bool far = d2 > 95.0f * 95.0f && !is_player;
     bool near = is_player || d2 < 62.0f * 62.0f; // v0.4.12 LOD mais longe
     const VehicleDef &def = veh_def(v.type);
     if (!sphere_visible(v.x, 1.2f, v.z, def.radius + 3.0f)) return;
     if (!far)
         draw_shadow_blob(v.x, v.z,
-                         is_boat(v.type) ? 2.0f
+                         v.type == VT_BOAT ? 2.0f
                                            : def.radius + 0.75f,
-                         is_boat(v.type) ? 35 : 110);
+                         v.type == VT_BOAT ? 35 : 110);
     uint32_t body = v.burning ? 0x2B2B2B : v.color;
     float s = sinf(v.yaw), c = cosf(v.yaw);
     // v3.16: every part goes through dent deformation + pitch/roll
@@ -23544,15 +20966,12 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     // wheelie pivots on the rear tyre contact patch.
     auto part_center = [&](float lx, float ly, float lz) {
         float piv = v.wheelie > 0.02f ? -0.95f : 0.0f;
-        float roll_lift = is_moto(v.type) || is_boat(v.type)
-                              ? 0.0f
-                              : (1.0f - cosf(v.roll)) * 0.55f;
-        V3 ctr = rot_local(V3(v.x, v.y + roll_lift, v.z), lx, ly, lz - piv,
+        V3 ctr = rot_local(V3(v.x, v.y, v.z), lx, ly, lz - piv,
                            v.yaw, v.pitch, v.roll);
         ctr.x += s * piv; ctr.z += c * piv;
         return ctr;
     };
-    const float dent_max = is_boat(v.type) ? 0.0f : veh_dent_max(v);
+    const float dent_max = v.type == VT_BOAT ? 0.0f : veh_dent_max(v);
     auto part = [&](float lx, float ly, float lz, float hx, float hy,
                     float hz, uint32_t col) {
         if (dent_max > 0.01f) {
@@ -23589,715 +21008,25 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                    part_center(hw_, y1, z1),
                    part_center(-hw_, y1, z1), col);
     };
-    // v1.2.13 reflexo do ceu no vidro: faixa clara translucida
-    // deslocada p/ um lado, 2 cm fora do plano do para-brisa
-    auto glass_glint = [&](float hw_, float y0, float z0,
-                           float y1, float z1) {
-        if (v.burning) return;
-        quad_world(part_center(-hw_ * 0.72f, y0 + 0.01f,
-                               z0 + 0.025f),
-                   part_center(-hw_ * 0.18f, y0 + 0.01f,
-                               z0 + 0.025f),
-                   part_center(hw_ * 0.30f, y1 + 0.01f,
-                               z1 + 0.025f),
-                   part_center(-hw_ * 0.24f, y1 + 0.01f,
-                               z1 + 0.025f),
-                   0xBFE0F2, 96);
-    };
     // vidro trincado (claro) quando a pancada foi forte
     const uint32_t GLASS = v.burning ? 0x1E1E1E :
         dent_max > 0.52f ? 0x7E97A8 : 0x22384A;
     const uint32_t CHROME = 0xCFD8DC;
-    // v1.1.6 (Arthur: "exatamente igual"): carros do Quaternius
-    // (Realistic Car Pack, CC0) com o mesh EXATO do pacote, sem
-    // simplificar nem redesenhar, cores originais dos materiais.
-    // Perto (<62 m ou jogador) desenha o modelo original inteiro;
-    // longe cai no desenho leve de caixas (LOD), como ja era.
-    {
-        int qm = -1;
-        switch (v.type) {
-        case VT_SEDAN: qm = 0; break;              // NormalCar1
-        case VT_HATCH: qm = 1; break;              // NormalCar2
-        case VT_SPORTS: qm = (v.color & 1) ? 3 : 2; break;
-        case VT_SUV: qm = 4; break;
-        case VT_TAXI: qm = 5; break;
-        case VT_POLICE: qm = 6; break;             // Cop
-        default: break;
+    if (v.type == VT_MOTO) {
+        part(0, 0.62f, 0, 0.26f, 0.30f, 1.05f, body);
+        part(0, 0.95f, 0.55f, 0.20f, 0.22f, 0.35f, 0x222222);
+        if (!far)
+            for (int w = -1; w <= 1; w += 2)
+                part(0, 0.36f, w * 0.95f, 0.10f, 0.36f, 0.36f, 0x151515);
+        if (is_player || v.traffic) {
+            float back = 0.95f * (1.0f - cosf(v.wheelie));
+            float up = 0.95f * sinf(v.wheelie);
+            draw_person(v.x - s * back, v.y + 0.55f + up,
+                        v.z - c * back, v.yaw,
+                        is_player ? 0x00838F : 0x546E7A, 0, false,
+                        true, false, is_player ? 1001 : 777, -1,
+                        POSE_SEATED, v.pitch * 0.92f);
         }
-        if (qm >= 0 && near) {
-            const QCar &qc = *QCARS[qm];
-            float qscale = def.half_l / qc.half_l;
-            float spin = (v.x * s + v.z * c) / 0.30f;
-            float cs = cosf(spin), sn = sinf(spin);
-            float steer_a = v.steer * 0.55f;
-            float cst = cosf(steer_a), sst = sinf(steer_a);
-            static V3 qcam[1750];
-            static float qsx[1750], qsy[1750], qiz[1750];
-            static uint8_t qin[1750];
-            float kx = cam_tan * CAM_ASPECT * 1.002f;
-            float ky = cam_tan * 1.002f;
-            for (int pi = 0; pi < 4; pi++) {
-                const QCarPart &pt = qc.part[pi];
-                for (int i = 0; i < pt.vn; i++) {
-                    const float *vv = &qc.verts[(pt.v0 + i) * 3];
-                    float lx = vv[0], ly = vv[1], lz = vv[2];
-                    if (pi > 0) { // roda: gira no eixo x do centro
-                        float dy = ly - pt.cy, dz = lz - pt.cz;
-                        ly = pt.cy + dy * cs - dz * sn;
-                        lz = pt.cz + dy * sn + dz * cs;
-                        if (pi > 1) { // dianteira: esterco (eixo y)
-                            float dx = lx - pt.cx;
-                            dz = lz - pt.cz;
-                            lx = pt.cx + dx * cst + dz * sst;
-                            lz = pt.cz - dx * sst + dz * cst;
-                        }
-                    }
-                    V3 w = part_center(lx * qscale, ly * qscale,
-                                       lz * qscale);
-                    V3 cp = to_cam(w);
-                    int vi = pt.v0 + i;
-                    qcam[vi] = cp;
-                    qin[vi] = cam_inside(cp, kx, ky) ? 1 : 0;
-                    if (qin[vi]) proj_cam(cp, qsx[vi], qsy[vi], qiz[vi]);
-                }
-                for (int t = 0; t < pt.tn; t++) {
-                    int ti = pt.t0 + t;
-                    int a = qc.tris[ti * 3], b = qc.tris[ti * 3 + 1],
-                        d = qc.tris[ti * 3 + 2];
-                    uint32_t col = qc.cols[ti];
-                    if (v.burning) col = shade(col, 0.22f);
-                    if (qin[a] && qin[b] && qin[d]) {
-                        // backface pela area assinada na tela
-                        float area = (qsx[b] - qsx[a]) * (qsy[d] - qsy[a]) -
-                                     (qsy[b] - qsy[a]) * (qsx[d] - qsx[a]);
-                        // v1.1.7: sinal invertido (ver draw_qgun):
-                        // face frontal tem area negativa na tela
-                        if (area >= 0) continue;
-                        raster_tri(qsx[a], qsy[a], qiz[a],
-                                   qsx[b], qsy[b], qiz[b],
-                                   qsx[d], qsy[d], qiz[d],
-                                   tint_ambient(col), 255);
-                    } else {
-                        tri_cam(qcam[a], qcam[b], qcam[d], col, 255);
-                    }
-                }
-            }
-            // cones de farol a noite + chama do nitro (extras do
-            // jogo; o modelo em si nao muda)
-            const bool qengine = v.engine_on && !v.burning;
-            if (qengine && g_darkness > 0.25f) {
-                g_no_tint++;
-                int alpha = (int)(26.0f + g_darkness * 44.0f);
-                float front = def.half_l + 0.06f, lx2 = def.half_w * 0.66f;
-                for (int sd = -1; sd <= 1; sd += 2) {
-                    float hx = v.x + c * sd * lx2 + s * front;
-                    float hz = v.z - s * sd * lx2 + c * front;
-                    float ex = hx + s * 13.0f, ez = hz + c * 13.0f;
-                    float px = c * 1.9f, pz = -s * 1.9f;
-                    quad_world(V3(hx, v.y + 0.66f, hz),
-                               V3(hx, v.y + 0.66f, hz),
-                               V3(ex + px, 0.05f, ez + pz),
-                               V3(ex - px, 0.05f, ez - pz),
-                               0xFFE9A8, alpha);
-                }
-                g_no_tint--;
-            }
-            if (v.nitro_on) {
-                g_no_tint++;
-                part(0, 0.42f, -def.half_l - 0.51f, 0.16f, 0.16f,
-                     0.5f, 0x29B6F6);
-                part(0, 0.42f, -def.half_l - 1.01f, 0.1f, 0.1f,
-                     0.35f, 0xB3E5FC);
-                g_no_tint--;
-            }
-            return;
-        }
-    }
-    if (is_moto(v.type)) {
-        // v1.1.8 tres motos modeladas proceduralmente em cor
-        // solida (sem pacote CC0 de motos compativel: os achados
-        // eram pesados/texturizados). Popular/chopper/esportiva
-        // com rodas girando (spin pela distancia), dianteira
-        // estercando com v.steer, LOD longe leve e piloto na
-        // posicao de cada uma. Perto = detalhe completo.
-        const bool detail = near;
-        const uint32_t DARK = 0x1B1B1B, TIRE = 0x141414,
-                       ENG = 0x37474F, ENGD = 0x263238,
-                       SEAT = 0x212121;
-        const float steer_a = v.steer * 0.50f;
-        const float head_z = v.type == VT_CHOPPER ? 0.55f :
-                             v.type == VT_MOTO_SPORT ? 0.62f : 0.60f;
-        auto L = [&](float lx, float ly, float lz) {
-            return part_center(lx, ly, lz);
-        };
-        auto steer_pt = [&](float lx, float ly, float lz) {
-            float dx = lx, dz = lz - head_z;
-            float ca = cosf(steer_a), sa = sinf(steer_a);
-            return V3(dx * ca + dz * sa, ly,
-                      head_z - dx * sa + dz * ca);
-        };
-        auto B = [&](float lx, float ly, float lz, float hx,
-                     float hy, float hz, uint32_t col,
-                     float pitch_off = 0.0f) {
-            draw_box_rot(L(lx, ly, lz), hx, hy, hz, v.yaw,
-                         v.pitch + pitch_off, v.roll, col);
-        };
-        auto tube = [&](V3 a, V3 b, float r, uint32_t col,
-                        int sides = 6) {
-            V3 d = b - a;
-            float len = sqrtf(dot3(d, d));
-            if (len < 0.001f) return;
-            d = d * (1.0f / len);
-            V3 ref = fabsf(d.x) < 0.9f ? V3(1, 0, 0) : V3(0, 1, 0);
-            V3 u(ref.y * d.z - ref.z * d.y,
-                 ref.z * d.x - ref.x * d.z,
-                 ref.x * d.y - ref.y * d.x);
-            float ul = sqrtf(dot3(u, u)) + 0.0001f;
-            u = u * (1.0f / ul);
-            V3 w(d.y * u.z - d.z * u.y, d.z * u.x - d.x * u.z,
-                 d.x * u.y - d.y * u.x);
-            for (int i = 0; i < sides; i++) {
-                float a0 = i * 6.2831853f / sides;
-                float a1 = (i + 1) * 6.2831853f / sides;
-                V3 o0 = u * (cosf(a0) * r) + w * (sinf(a0) * r);
-                V3 o1 = u * (cosf(a1) * r) + w * (sinf(a1) * r);
-                quad_world(L(a.x + o0.x, a.y + o0.y, a.z + o0.z),
-                           L(b.x + o0.x, b.y + o0.y, b.z + o0.z),
-                           L(b.x + o1.x, b.y + o1.y, b.z + o1.z),
-                           L(a.x + o1.x, a.y + o1.y, a.z + o1.z),
-                           shade(col, (i & 1) ? 0.82f : 1.0f));
-            }
-        };
-        // perfil lateral (z,y) extrudado na largura: tanque,
-        // banco, carenagem, rabeta facetados de cor solida
-        auto prism = [&](const float (*prof)[2], int n, float hw,
-                         uint32_t col, float x_off = 0.0f) {
-            for (int sd = -1; sd <= 1; sd += 2) {
-                float x = x_off + sd * hw;
-                for (int i = 1; i + 1 < n; i++)
-                    tri_world(L(x, prof[0][1], prof[0][0]),
-                              L(x, prof[i][1], prof[i][0]),
-                              L(x, prof[i + 1][1], prof[i + 1][0]),
-                              shade(col, sd < 0 ? 0.78f : 0.95f));
-            }
-            for (int i = 0; i < n; i++) {
-                int j = (i + 1) % n;
-                quad_world(
-                    L(x_off - hw, prof[i][1], prof[i][0]),
-                    L(x_off + hw, prof[i][1], prof[i][0]),
-                    L(x_off + hw, prof[j][1], prof[j][0]),
-                    L(x_off - hw, prof[j][1], prof[j][0]),
-                    shade(col, prof[j][1] > prof[i][1] ? 0.88f
-                                                       : 1.06f));
-            }
-        };
-        auto disc_x = [&](float x, float cy, float cz, float r,
-                          uint32_t col) {
-            int seg = detail ? 12 : 8;
-            for (int i = 0; i < seg; i++) {
-                float a0 = i * 6.2831853f / seg;
-                float a1 = (i + 1) * 6.2831853f / seg;
-                tri_world(L(x, cy, cz),
-                          L(x, cy + cosf(a0) * r, cz + sinf(a0) * r),
-                          L(x, cy + cosf(a1) * r, cz + sinf(a1) * r),
-                          col);
-            }
-        };
-        auto disc_z = [&](V3 c, float r, uint32_t col, bool steer) {
-            int seg = detail ? 12 : 8;
-            for (int i = 0; i < seg; i++) {
-                float a0 = i * 6.2831853f / seg;
-                float a1 = (i + 1) * 6.2831853f / seg;
-                V3 p0(c.x + cosf(a0) * r, c.y + sinf(a0) * r, c.z);
-                V3 p1(c.x + cosf(a1) * r, c.y + sinf(a1) * r, c.z);
-                V3 cc = c;
-                if (steer) {
-                    p0 = steer_pt(p0.x, p0.y, p0.z);
-                    p1 = steer_pt(p1.x, p1.y, p1.z);
-                    cc = steer_pt(cc.x, cc.y, cc.z);
-                }
-                tri_world(L(cc.x, cc.y, cc.z), L(p0.x, p0.y, p0.z),
-                          L(p1.x, p1.y, p1.z), col);
-            }
-        };
-        auto wheel = [&](float cz, float R, float wdt, bool front,
-                         uint32_t rim_col, int spokes) {
-            float cy = R;
-            float rim = R * 0.60f;
-            float spin = (v.x * s + v.z * c) / R;
-            int seg = detail ? 16 : 10;
-            auto pt = [&](float x, float y, float z) {
-                V3 q(x, y, z);
-                if (front) q = steer_pt(q.x, q.y, q.z);
-                return L(q.x, q.y, q.z);
-            };
-            for (int i = 0; i < seg; i++) {
-                float a0 = i * 6.2831853f / seg;
-                float a1 = (i + 1) * 6.2831853f / seg;
-                float y0 = cy + cosf(a0) * R, z0 = cz + sinf(a0) * R;
-                float y1 = cy + cosf(a1) * R, z1 = cz + sinf(a1) * R;
-                // banda de rodagem
-                quad_world(pt(-wdt / 2, y0, z0), pt(wdt / 2, y0, z0),
-                           pt(wdt / 2, y1, z1), pt(-wdt / 2, y1, z1),
-                           shade(TIRE, (i & 1) ? 0.85f : 1.05f));
-                // laterais do pneu ate o aro
-                for (int sd = -1; sd <= 1; sd += 2) {
-                    float x = sd * wdt / 2;
-                    quad_world(
-                        pt(x, y0, z0), pt(x, y1, z1),
-                        pt(x * 0.72f, cy + cosf(a1) * rim,
-                           cz + sinf(a1) * rim),
-                        pt(x * 0.72f, cy + cosf(a0) * rim,
-                           cz + sinf(a0) * rim),
-                        shade(TIRE, sd < 0 ? 0.8f : 1.0f));
-                    // aro
-                    quad_world(
-                        pt(x * 0.72f, cy + cosf(a0) * rim,
-                           cz + sinf(a0) * rim),
-                        pt(x * 0.72f, cy + cosf(a1) * rim,
-                           cz + sinf(a1) * rim),
-                        pt(x * 0.72f, cy + cosf(a1) * rim * 0.92f,
-                           cz + sinf(a1) * rim * 0.92f),
-                        pt(x * 0.72f, cy + cosf(a0) * rim * 0.92f,
-                           cz + sinf(a0) * rim * 0.92f),
-                        rim_col);
-                }
-            }
-            if (!far) {
-                // raios girando com o spin + cubo + disco de freio
-                for (int k = 0; k < spokes; k++) {
-                    float a = spin + k * 6.2831853f / spokes;
-                    float dy = cosf(a), dz = sinf(a);
-                    float py = -dz * 0.022f, pz = dy * 0.022f;
-                    for (int sd = -1; sd <= 1; sd += 2) {
-                        float x = sd * wdt * 0.30f;
-                        quad_world(
-                            pt(x, cy + py, cz + pz),
-                            pt(x, cy - py, cz - pz),
-                            pt(x, cy + dy * rim - py,
-                               cz + dz * rim - pz),
-                            pt(x, cy + dy * rim + py,
-                               cz + dz * rim + pz),
-                            rim_col);
-                    }
-                }
-                V3 hub_c = front ? steer_pt(0, cy, cz)
-                                 : V3(0, cy, cz);
-                B(hub_c.x, hub_c.y, hub_c.z, wdt * 0.42f, 0.055f,
-                  0.055f, ENG);
-                if (detail) { // disco de freio (lado esquerdo)
-                    float x = -wdt * 0.62f;
-                    for (int i = 0; i < 13; i++) {
-                        float a0 = spin + i * 6.2831853f / 12;
-                        float a1 = spin + (i + 1) * 6.2831853f / 12;
-                        quad_world(
-                            pt(x, cy + cosf(a0) * rim * 0.55f,
-                               cz + sinf(a0) * rim * 0.55f),
-                            pt(x, cy + cosf(a1) * rim * 0.55f,
-                               cz + sinf(a1) * rim * 0.55f),
-                            pt(x, cy + cosf(a1) * rim * 0.88f,
-                               cz + sinf(a1) * rim * 0.88f),
-                            pt(x, cy + cosf(a0) * rim * 0.88f,
-                               cz + sinf(a0) * rim * 0.88f),
-                            CHROME);
-                    }
-                }
-            }
-        };
-        auto fender = [&](float cz, float R, float wdt, float t0,
-                          float t1, uint32_t col, bool front) {
-            int seg = detail ? 7 : 4;
-            for (int i = 0; i < seg; i++) {
-                float t = t0 + (t1 - t0) * (i + 0.5f) / seg;
-                float y = R + cosf(t) * (R + 0.045f);
-                float z = cz + sinf(t) * (R + 0.045f);
-                V3 q(0, y, z);
-                if (front) q = steer_pt(q.x, q.y, q.z);
-                float seglen = (R + 0.045f) * (t1 - t0) / seg;
-                draw_box_rot(L(q.x, q.y, q.z), wdt / 2, 0.018f,
-                             seglen * 0.55f,
-                             v.yaw + (front ? steer_a : 0),
-                             v.pitch + t, v.roll, col);
-            }
-        };
-        const bool engine = v.engine_on && !v.burning;
-        uint32_t paint = body;
-        if (far) {
-            // LOD longe: silhueta leve (2 rodas + corpo + piloto)
-            float fz = v.type == VT_CHOPPER ? 1.38f :
-                       v.type == VT_MOTO_SPORT ? 0.92f : 0.95f;
-            float rz = v.type == VT_CHOPPER ? -0.82f :
-                       v.type == VT_MOTO_SPORT ? -0.72f : -0.78f;
-            B(0, 0.34f, fz, 0.06f, 0.34f, 0.34f, TIRE);
-            B(0, 0.34f, rz, 0.07f, 0.34f, 0.34f, TIRE);
-            B(0, 0.72f, (fz + rz) * 0.32f, 0.17f, 0.30f,
-              (fz - rz) * 0.36f, paint);
-            B(0, 0.88f, rz + 0.35f, 0.14f, 0.09f, 0.42f, SEAT);
-        } else if (v.type == VT_MOTO) {
-            // ---------- POPULAR (estilo CG): tanque, banco reto,
-            // bagageiro, farol redondo, escape baixo
-            wheel(0.95f, 0.34f, 0.11f, true, CHROME, 8);
-            wheel(-0.78f, 0.33f, 0.13f, false, CHROME, 8);
-            fender(0.95f, 0.34f, 0.20f, -0.80f, 0.80f, paint, true);
-            fender(-0.78f, 0.33f, 0.22f, -1.05f, 0.15f, paint, false);
-            // quadro + motor monocilindrico aletado
-            tube(V3(0, 0.98f, 0.60f), V3(0, 0.48f, 0.30f), 0.035f, ENGD);
-            tube(V3(0, 0.98f, 0.58f), V3(0, 0.82f, -0.30f), 0.035f, ENGD);
-            B(0, 0.40f, 0.02f, 0.17f, 0.19f, 0.25f, ENG);
-            if (detail) {
-                for (int i = 0; i < 4; i++)
-                    B(0, 0.52f + i * 0.055f, 0.16f, 0.15f, 0.016f,
-                      0.13f, ENGD); // aletas do cilindro
-                disc_x(0.185f, 0.40f, 0.02f, 0.13f, CHROME);
-                disc_x(-0.185f, 0.40f, 0.02f, 0.13f, ENGD);
-            }
-            // tanque + tampas laterais + banco reto comprido
-            static const float TANK[6][2] = {
-                {0.42f, 0.84f}, {0.34f, 0.99f}, {0.05f, 1.02f},
-                {-0.20f, 0.94f}, {-0.22f, 0.80f}, {0.18f, 0.76f}};
-            prism(TANK, 6, 0.165f, paint);
-            if (detail)
-                B(0, 1.03f, 0.16f, 0.05f, 0.02f, 0.05f, CHROME);
-            static const float SIDE[5][2] = {
-                {0.02f, 0.74f}, {-0.42f, 0.78f}, {-0.56f, 0.62f},
-                {-0.40f, 0.50f}, {0.0f, 0.52f}};
-            prism(SIDE, 5, 0.155f, paint);
-            static const float SEATP[5][2] = {
-                {-0.14f, 0.84f}, {-0.70f, 0.86f}, {-0.76f, 0.80f},
-                {-0.72f, 0.74f}, {-0.18f, 0.74f}};
-            prism(SEATP, 5, 0.145f, SEAT);
-            // bagageiro traseiro (grade de tubos)
-            if (detail) {
-                for (int sd = -1; sd <= 1; sd += 2)
-                    tube(V3(sd * 0.15f, 0.86f, -0.74f),
-                         V3(sd * 0.15f, 0.88f, -1.04f), 0.018f, ENGD);
-                for (int i = 0; i < 3; i++)
-                    tube(V3(-0.15f, 0.87f, -0.80f - i * 0.11f),
-                         V3(0.15f, 0.87f, -0.80f - i * 0.11f),
-                         0.015f, ENGD);
-            } else
-                B(0, 0.87f, -0.90f, 0.16f, 0.02f, 0.16f, ENGD);
-            // garfo telescopico + mesa + guidao + retrovisores
-            for (int sd = -1; sd <= 1; sd += 2) {
-                V3 top(sd * 0.09f, 1.00f, 0.58f);
-                V3 bot = steer_pt(sd * 0.09f, 0.34f, 0.95f);
-                tube(top, V3((top.x + bot.x) / 2, 0.66f,
-                             (top.z + bot.z) / 2), 0.032f, ENGD);
-                tube(V3((top.x + bot.x) / 2, 0.66f,
-                        (top.z + bot.z) / 2), bot, 0.038f, CHROME);
-                V3 grip = steer_pt(sd * 0.31f, 1.04f, 0.42f);
-                tube(steer_pt(0, 1.05f, 0.50f), grip, 0.022f, ENGD);
-                B(grip.x, grip.y, grip.z, 0.07f, 0.03f, 0.03f, DARK);
-                if (detail) {
-                    V3 mir = steer_pt(sd * 0.34f, 1.22f, 0.44f);
-                    tube(grip, mir, 0.012f, ENGD);
-                    B(mir.x, mir.y, mir.z, 0.07f, 0.055f, 0.02f,
-                      DARK);
-                }
-            }
-            // farol redondo cromado + painel
-            tube(steer_pt(0, 0.92f, 0.66f), steer_pt(0, 0.92f, 0.80f),
-                 0.105f, CHROME, 10);
-            if (engine) g_no_tint++;
-            disc_z(V3(0, 0.92f, 0.815f), 0.09f,
-                   engine ? 0xFFF9C4 : 0x7E8A93, true);
-            if (engine) g_no_tint--;
-            if (detail) B(0, 1.08f, 0.52f, 0.07f, 0.035f, 0.05f, DARK);
-            // escape baixo cromado (direita) + pedaleiras
-            tube(V3(0.13f, 0.48f, 0.28f), V3(0.19f, 0.30f, 0.05f),
-                 0.035f, CHROME);
-            tube(V3(0.20f, 0.31f, 0.02f), V3(0.20f, 0.34f, -0.88f),
-                 0.068f, CHROME, 8);
-            disc_z(V3(0.20f, 0.34f, -0.89f), 0.045f, DARK, false);
-            for (int sd = -1; sd <= 1; sd += 2) {
-                B(sd * 0.22f, 0.34f, 0.16f, 0.07f, 0.02f, 0.05f, DARK);
-                // balanca + amortecedor traseiro + corrente
-                tube(V3(sd * 0.11f, 0.38f, -0.12f),
-                     V3(sd * 0.11f, 0.33f, -0.78f), 0.028f, ENGD);
-                tube(V3(sd * 0.16f, 0.80f, -0.58f),
-                     V3(sd * 0.15f, 0.36f, -0.78f), 0.032f, CHROME);
-                if (detail)
-                    tube(V3(sd * 0.16f, 0.72f, -0.62f),
-                         V3(sd * 0.155f, 0.46f, -0.74f), 0.045f,
-                         0xC62828, 5); // mola
-            }
-            if (detail)
-                B(-0.14f, 0.36f, -0.45f, 0.02f, 0.05f, 0.34f, DARK);
-        } else if (v.type == VT_CHOPPER) {
-            // ---------- CHOPPER: garfo longo, ape-hanger, tanque
-            // gota, banco solo baixo, escape cromado longo, pneu
-            // traseiro largo, motor em V
-            wheel(1.38f, 0.36f, 0.12f, true, CHROME, 8);
-            wheel(-0.82f, 0.34f, 0.24f, false, CHROME, 8);
-            fender(1.38f, 0.36f, 0.18f, -0.55f, 0.65f, paint, true);
-            fender(-0.82f, 0.34f, 0.30f, -1.20f, 0.30f, paint,
-                   false); // paralama abracando o pneu largo
-            // quadro hardtail
-            tube(V3(0, 1.02f, 0.55f), V3(0, 0.42f, 0.34f), 0.04f, ENGD);
-            tube(V3(0, 1.02f, 0.53f), V3(0, 0.70f, -0.42f), 0.04f, ENGD);
-            for (int sd = -1; sd <= 1; sd += 2) {
-                tube(V3(sd * 0.10f, 0.66f, -0.40f),
-                     V3(sd * 0.13f, 0.34f, -0.82f), 0.03f, ENGD);
-                tube(V3(sd * 0.12f, 0.40f, -0.05f),
-                     V3(sd * 0.13f, 0.34f, -0.82f), 0.03f, ENGD);
-            }
-            // motor em V aletado + primaria redonda
-            B(0, 0.36f, 0.02f, 0.19f, 0.18f, 0.24f, ENG);
-            tube(V3(0, 0.44f, 0.14f), V3(0, 0.80f, 0.32f), 0.105f,
-                 ENGD, 8);
-            tube(V3(0, 0.44f, -0.08f), V3(0, 0.82f, -0.20f), 0.105f,
-                 ENGD, 8);
-            if (detail) {
-                for (int i = 0; i < 3; i++) {
-                    B(0, 0.58f + i * 0.11f, 0.22f + i * 0.05f,
-                      0.13f, 0.015f, 0.13f, ENG);
-                    B(0, 0.60f + i * 0.11f, -0.13f - i * 0.035f,
-                      0.13f, 0.015f, 0.13f, ENG);
-                }
-                disc_x(-0.20f, 0.38f, -0.02f, 0.16f, CHROME);
-                disc_x(0.20f, 0.38f, 0.06f, 0.12f, ENGD);
-                B(0, 0.84f, 0.34f, 0.10f, 0.05f, 0.10f, CHROME);
-                B(0, 0.86f, -0.22f, 0.10f, 0.05f, 0.10f, CHROME);
-            }
-            // tanque gota (teardrop)
-            static const float TANK[7][2] = {
-                {0.52f, 0.88f}, {0.38f, 1.01f}, {0.02f, 1.03f},
-                {-0.28f, 0.92f}, {-0.34f, 0.80f}, {-0.05f, 0.74f},
-                {0.34f, 0.76f}};
-            prism(TANK, 7, 0.185f, paint);
-            if (detail) {
-                B(0, 1.04f, 0.18f, 0.045f, 0.02f, 0.045f, CHROME);
-                for (int sd = -1; sd <= 1; sd += 2)
-                    B(sd * 0.19f, 0.90f, 0.05f, 0.012f, 0.05f,
-                      0.22f, CHROME); // filete lateral
-            }
-            // banco solo baixo com molas + sissy bar
-            static const float SEATP[5][2] = {
-                {-0.26f, 0.66f}, {-0.68f, 0.68f}, {-0.76f, 0.60f},
-                {-0.68f, 0.54f}, {-0.30f, 0.54f}};
-            prism(SEATP, 5, 0.17f, SEAT);
-            if (detail)
-                for (int sd = -1; sd <= 1; sd += 2) {
-                    tube(V3(sd * 0.11f, 0.54f, -0.60f),
-                         V3(sd * 0.11f, 0.42f, -0.62f), 0.035f,
-                         CHROME, 5);
-                    tube(V3(sd * 0.13f, 0.55f, -0.88f),
-                         V3(sd * 0.13f, 1.04f, -1.02f), 0.02f, CHROME);
-                }
-            if (detail)
-                tube(V3(-0.13f, 1.04f, -1.02f),
-                     V3(0.13f, 1.04f, -1.02f), 0.02f, CHROME);
-            // garfo longo inclinado (springer: 2 tubos por lado)
-            for (int sd = -1; sd <= 1; sd += 2) {
-                V3 bot = steer_pt(sd * 0.10f, 0.36f, 1.38f);
-                tube(steer_pt(sd * 0.09f, 1.04f, 0.55f), bot,
-                     0.030f, CHROME);
-                tube(steer_pt(sd * 0.09f, 0.92f, 0.62f),
-                     steer_pt(sd * 0.10f, 0.42f, 1.30f), 0.022f,
-                     ENGD);
-                // ape-hanger: sobe alto e volta p/ o piloto
-                V3 riser = steer_pt(sd * 0.10f, 1.10f, 0.50f);
-                V3 elbow = steer_pt(sd * 0.20f, 1.40f, 0.24f);
-                V3 grip = steer_pt(sd * 0.34f, 1.34f, 0.08f);
-                tube(riser, elbow, 0.024f, CHROME);
-                tube(elbow, grip, 0.024f, CHROME);
-                B(grip.x, grip.y, grip.z, 0.08f, 0.032f, 0.032f,
-                  DARK);
-                if (detail) {
-                    V3 mir = steer_pt(sd * 0.36f, 1.50f, 0.16f);
-                    tube(grip, mir, 0.011f, CHROME);
-                    B(mir.x, mir.y, mir.z, 0.06f, 0.05f, 0.02f,
-                      CHROME);
-                }
-                // pedaleira avancada (pes a frente)
-                B(sd * 0.25f, 0.30f, 0.50f, 0.09f, 0.02f, 0.06f,
-                  DARK);
-                tube(V3(sd * 0.12f, 0.36f, 0.38f),
-                     V3(sd * 0.25f, 0.30f, 0.50f), 0.02f, ENGD);
-            }
-            // farol pequeno
-            tube(steer_pt(0, 0.98f, 0.64f), steer_pt(0, 0.98f, 0.76f),
-                 0.082f, CHROME, 10);
-            if (engine) g_no_tint++;
-            disc_z(V3(0, 0.98f, 0.775f), 0.068f,
-                   engine ? 0xFFF9C4 : 0x7E8A93, true);
-            if (engine) g_no_tint--;
-            // escapamento cromado longo duplo + rabo de peixe
-            tube(V3(0.16f, 0.50f, 0.30f), V3(0.23f, 0.26f, 0.10f),
-                 0.038f, CHROME);
-            tube(V3(0.16f, 0.52f, -0.16f), V3(0.24f, 0.38f, -0.10f),
-                 0.038f, CHROME);
-            tube(V3(0.23f, 0.25f, 0.08f), V3(0.23f, 0.27f, -1.02f),
-                 0.052f, CHROME, 8);
-            tube(V3(0.24f, 0.38f, -0.08f), V3(0.24f, 0.40f, -1.06f),
-                 0.052f, CHROME, 8);
-            if (detail) {
-                B(0.23f, 0.27f, -1.10f, 0.025f, 0.075f, 0.09f, CHROME);
-                B(0.24f, 0.40f, -1.14f, 0.025f, 0.075f, 0.09f, CHROME);
-                B(-0.16f, 0.36f, -0.45f, 0.02f, 0.06f, 0.38f, DARK);
-            }
-        } else {
-            // ---------- ESPORTIVA: carenagem, bolha, rabeta alta
-            // pontuda, escape lateral alto, pneu traseiro largo,
-            // farol duplo, pedaleiras recuadas
-            wheel(0.92f, 0.33f, 0.13f, true, 0x263238, 5);
-            wheel(-0.72f, 0.34f, 0.22f, false, 0x263238, 5);
-            fender(0.92f, 0.33f, 0.20f, -0.70f, 0.75f, paint, true);
-            fender(-0.72f, 0.34f, 0.24f, -0.35f, 0.55f, DARK,
-                   false); // hugger
-            // motor + radiador + quadro
-            B(0, 0.42f, 0.04f, 0.20f, 0.21f, 0.27f, ENGD);
-            B(0, 0.58f, 0.60f, 0.17f, 0.24f, 0.05f, DARK);
-            if (detail) {
-                disc_x(0.215f, 0.42f, 0.04f, 0.13f, ENG);
-                disc_x(-0.215f, 0.42f, 0.04f, 0.13f, ENG);
-                tube(V3(0, 0.96f, 0.62f), V3(0, 0.62f, 0.10f),
-                     0.045f, ENG);
-            }
-            // carenagem dianteira/lateral (perfil afiado)
-            static const float FAIR[7][2] = {
-                {1.04f, 0.72f}, {0.92f, 0.98f}, {0.62f, 1.04f},
-                {0.30f, 0.88f}, {0.05f, 0.52f}, {0.42f, 0.34f},
-                {0.86f, 0.42f}};
-            prism(FAIR, 7, 0.20f, paint);
-            static const float BELLY[5][2] = {
-                {0.62f, 0.34f}, {0.10f, 0.20f}, {-0.38f, 0.24f},
-                {-0.42f, 0.40f}, {0.30f, 0.42f}};
-            prism(BELLY, 5, 0.17f, shade(paint, 0.72f));
-            if (detail)
-                for (int sd = -1; sd <= 1; sd += 2) {
-                    B(sd * 0.21f, 0.62f, 0.42f, 0.012f, 0.10f,
-                      0.30f, DARK, 0.35f); // entrada de ar lateral
-                    B(sd * 0.20f, 0.86f, 0.78f, 0.10f, 0.02f,
-                      0.16f, DARK, -0.30f); // winglet
-                }
-            // tanque esculpido + joelheiras
-            static const float TANK[6][2] = {
-                {0.48f, 0.88f}, {0.36f, 1.02f}, {0.02f, 1.04f},
-                {-0.30f, 0.94f}, {-0.32f, 0.80f}, {0.20f, 0.76f}};
-            prism(TANK, 6, 0.19f, paint);
-            if (detail) {
-                B(0, 1.05f, 0.14f, 0.05f, 0.02f, 0.06f, ENGD);
-                for (int sd = -1; sd <= 1; sd += 2)
-                    B(sd * 0.195f, 0.86f, -0.08f, 0.012f, 0.09f,
-                      0.20f, DARK);
-            }
-            // rabeta alta pontuda + banco
-            static const float TAIL[6][2] = {
-                {-0.24f, 0.90f}, {-0.62f, 0.98f}, {-1.04f, 1.10f},
-                {-1.06f, 1.00f}, {-0.70f, 0.80f}, {-0.30f, 0.76f}};
-            prism(TAIL, 6, 0.145f, paint);
-            static const float SEATP[4][2] = {
-                {-0.20f, 0.92f}, {-0.58f, 0.98f}, {-0.62f, 0.90f},
-                {-0.24f, 0.84f}};
-            prism(SEATP, 4, 0.135f, SEAT);
-            // bolha (windscreen) inclinada translucida
-            {
-                V3 a = steer_pt(-0.16f, 1.00f, 0.78f);
-                V3 b = steer_pt(0.16f, 1.00f, 0.78f);
-                V3 cq = steer_pt(0.13f, 1.30f, 0.46f);
-                V3 d = steer_pt(-0.13f, 1.30f, 0.46f);
-                quad_world(L(a.x, a.y, a.z), L(b.x, b.y, b.z),
-                           L(cq.x, cq.y, cq.z), L(d.x, d.y, d.z),
-                           0x22384A, 165);
-            }
-            // farol duplo angular
-            for (int sd = -1; sd <= 1; sd += 2) {
-                V3 hl = steer_pt(sd * 0.115f, 0.88f, 1.00f);
-                if (engine) g_no_tint++;
-                draw_box_rot(L(hl.x, hl.y, hl.z), 0.085f, 0.055f,
-                             0.035f, v.yaw + steer_a,
-                             v.pitch + 0.25f, v.roll,
-                             engine ? 0xFFF9C4 : 0x9FB3C8);
-                if (engine) g_no_tint--;
-            }
-            // garfo invertido dourado + clip-ons baixos + espelhos
-            for (int sd = -1; sd <= 1; sd += 2) {
-                V3 bot = steer_pt(sd * 0.09f, 0.33f, 0.92f);
-                V3 mid = steer_pt(sd * 0.09f, 0.72f, 0.76f);
-                tube(steer_pt(sd * 0.09f, 1.00f, 0.62f), mid,
-                     0.040f, 0xC9A227); // bengala dourada
-                tube(mid, bot, 0.032f, CHROME);
-                V3 grip = steer_pt(sd * 0.30f, 1.02f, 0.60f);
-                tube(steer_pt(sd * 0.09f, 0.99f, 0.62f), grip,
-                     0.020f, ENGD);
-                B(grip.x, grip.y, grip.z, 0.07f, 0.028f, 0.028f,
-                  DARK);
-                if (detail) {
-                    V3 mir = steer_pt(sd * 0.30f, 1.20f, 0.66f);
-                    tube(steer_pt(sd * 0.17f, 1.02f, 0.74f), mir,
-                         0.012f, DARK);
-                    B(mir.x, mir.y, mir.z, 0.07f, 0.045f, 0.02f,
-                      DARK);
-                }
-                // pedaleira recuada + balanca
-                B(sd * 0.24f, 0.44f, -0.20f, 0.07f, 0.02f, 0.05f,
-                  ENG);
-                tube(V3(sd * 0.13f, 0.40f, -0.10f),
-                     V3(sd * 0.13f, 0.34f, -0.72f), 0.045f, ENG);
-            }
-            // escape lateral alto (direita) + ponteira carbono
-            tube(V3(0.14f, 0.38f, 0.30f), V3(0.20f, 0.26f, -0.05f),
-                 0.040f, CHROME);
-            tube(V3(0.21f, 0.30f, -0.08f), V3(0.23f, 0.58f, -0.62f),
-                 0.045f, CHROME);
-            tube(V3(0.23f, 0.58f, -0.60f), V3(0.24f, 0.72f, -0.98f),
-                 0.075f, 0x9E9E9E, 8);
-            disc_z(V3(0.24f, 0.73f, -1.00f), 0.05f, DARK, false);
-            if (detail)
-                B(-0.15f, 0.36f, -0.42f, 0.02f, 0.045f, 0.32f, DARK);
-        }
-        if (!far) {
-            // lanterna + placa + setas (as tres)
-            float tail_z = v.type == VT_CHOPPER ? -1.16f :
-                           v.type == VT_MOTO_SPORT ? -1.07f : -1.10f;
-            float tail_y = v.type == VT_MOTO_SPORT ? 1.02f :
-                           v.type == VT_CHOPPER ? 0.62f : 0.78f;
-            if (engine) g_no_tint++;
-            B(0, tail_y, tail_z, 0.09f, 0.045f, 0.03f,
-              engine ? (v.brake_light ? 0xFF1744 : 0xC62828)
-                     : 0x5E2129);
-            if (engine) g_no_tint--;
-            if (detail) {
-                B(0, tail_y - 0.16f, tail_z - 0.02f, 0.11f, 0.08f,
-                  0.015f, 0xECEFF1); // placa
-                bool blink = ((engine && v.indicator != 0) ||
-                              v.alarm_t > 0) &&
-                             ((int)(g_time * 2.4f) & 1) == 0;
-                for (int sd = -1; sd <= 1; sd += 2) {
-                    bool on = blink && (v.alarm_t > 0 ||
-                                        v.indicator == sd);
-                    if (on) g_no_tint++;
-                    B(sd * 0.20f, tail_y, tail_z + 0.04f, 0.04f,
-                      0.03f, 0.03f, on ? 0xFF9100 : 0x8D5A00);
-                    if (on) g_no_tint--;
-                }
-            }
-            // pezinho quando estacionada
-            if (!is_player && !v.traffic)
-                tube(V3(-0.14f, 0.36f, -0.08f),
-                     V3(-0.40f, 0.02f, -0.28f), 0.02f, ENGD);
-            // cone do farol a noite
-            if (engine && g_darkness > 0.25f &&
-                d2 < 95.0f * 95.0f) {
-                g_no_tint++;
-                int alpha = (int)(26.0f + g_darkness * 44.0f);
-                float front = def.half_l + 0.15f;
-                float hx = v.x + s * front, hz = v.z + c * front;
-                float ex = hx + s * 12.0f, ez = hz + c * 12.0f;
-                float px = c * 1.6f, pz = -s * 1.6f;
-                quad_world(V3(hx, v.y + 0.9f, hz),
-                           V3(hx, v.y + 0.9f, hz),
-                           V3(ex + px, 0.05f, ez + pz),
-                           V3(ex - px, 0.05f, ez - pz),
-                           0xFFE9A8, alpha);
-                g_no_tint--;
-            }
-        }
-        if (is_player || v.traffic)
-            draw_moto_rider(v.type, v.x, v.y, v.z, v.yaw, v.pitch,
-                            is_player ? 0x00838F : 0x546E7A,
-                            is_player ? 1001 : 777);
     } else if (v.type == VT_BUS) {
         // onibus: caixa alta comprida, faixa de janelas, porta
         // na frente direita, letreiro e faixa lateral
@@ -24318,94 +21047,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                  0x263238); // porta dianteira
             part(0, 2.05f, -5.66f, 1.05f, 0.42f, 0.05f, GLASS);
         }
-    } else if (v.type == VT_JETSKI) {
-        // v1.2.12 jetski: casco curto, banco, guidao, piloto
-        float by = sinf(g_time * 2.2f + v.bob_t) * 0.09f;
-        part_top(0, 0.30f + by, 0, 0.45f, 0.30f, 1.05f,
-                 body, shade(body, 1.08f)); // casco
-        part(0, 0.34f + by, 1.05f, 0.28f, 0.24f, 0.35f, body); // proa
-        part(0, 0.62f + by, -0.35f, 0.30f, 0.14f, 0.72f,
-             0x263238); // banco
-        part(0, 0.72f + by, 0.62f, 0.34f, 0.22f, 0.30f,
-             0xECEFF1); // painel
-        if (!far) {
-            part(0, 1.02f + by, 0.45f, 0.05f, 0.05f, 0.30f,
-                 0x263238); // coluna do guidao
-            part(0, 1.12f + by, 0.38f, 0.34f, 0.04f, 0.05f,
-                 0x263238); // guidao
-            for (int sd = -1; sd <= 1; sd += 2)
-                part(sd * 0.47f, 0.42f + by, 0.1f, 0.03f,
-                     0.10f, 0.85f, 0xECEFF1); // faixa lateral
-        }
-        if (is_player || v.traffic)
-            draw_moto_rider(VT_MOTO, v.x, v.y + 0.25f, v.z,
-                            v.yaw, v.pitch,
-                            is_player ? 0x00838F : 0x546E7A,
-                            is_player ? 1001 : 777);
-    } else if (v.type == VT_LANCHA) {
-        // v1.2.12 lancha: casco baixo e longo, para-brisa,
-        // dois motores de popa, faixa esportiva
-        float by = sinf(g_time * 1.9f + v.bob_t) * 0.10f;
-        part_top(0, 0.34f + by, -0.25f, 1.00f, 0.36f, 2.55f,
-                 body, shade(body, 1.06f)); // casco
-        part(0, 0.36f + by, 2.55f, 0.45f, 0.30f, 0.55f,
-             body); // proa afunilada
-        part(0, 0.72f + by, -0.45f, 0.86f, 0.08f, 2.20f,
-             0xECEFF1); // conves
-        part(0, 1.02f + by, 0.85f, 0.80f, 0.34f, 0.10f,
-             GLASS); // para-brisa inclinado (caixa fina)
-        if (!far) {
-            for (int sd = -1; sd <= 1; sd += 2) {
-                part(sd * 0.42f, 0.55f + by, -2.95f, 0.26f,
-                     0.42f, 0.24f, 0x263238); // motor de popa
-                part(sd * 1.03f, 0.48f + by, -0.25f, 0.03f,
-                     0.12f, 2.45f, 0xFFCA28); // faixa
-                part(sd * 0.45f, 0.92f + by, -0.85f, 0.38f,
-                     0.18f, 0.40f, 0x37474F); // banco
-                part(sd * 0.45f, 1.14f + by, -1.20f, 0.38f,
-                     0.26f, 0.08f, 0x37474F);
-            }
-            part(0, 1.30f + by, -1.95f, 0.05f, 0.55f, 0.05f,
-                 CHROME); // arco do esqui
-            part(0, 1.58f + by, -1.95f, 0.70f, 0.05f, 0.05f,
-                 CHROME);
-        }
-    } else if (v.type == VT_PESCA) {
-        // v1.2.12 barco de pesca: casco alto, cabine, mastro
-        // com rede, caixas de peixe no conves
-        float by = sinf(g_time * 1.4f + v.bob_t) * 0.10f;
-        part_top(0, 0.42f + by, -0.3f, 1.35f, 0.52f, 3.45f,
-                 body, shade(body, 1.04f)); // casco
-        part(0, 0.44f + by, 3.45f, 0.70f, 0.46f, 0.60f,
-             body); // proa
-        part(0, 0.98f + by, -0.3f, 1.18f, 0.08f, 3.25f,
-             0xA1887F); // conves de madeira
-        part(0, 1.55f + by, 1.15f, 0.95f, 0.62f, 1.05f,
-             0xECEFF1); // cabine
-        part(0, 1.72f + by, 2.22f, 0.80f, 0.34f, 0.05f,
-             GLASS); // vidro da cabine
-        part(0, 2.24f + by, 1.15f, 1.02f, 0.07f, 1.12f,
-             0x6D4C41); // teto
-        if (!far) {
-            part(0, 2.15f + by, -0.9f, 0.06f, 1.35f, 0.06f,
-                 0x8D6E63); // mastro
-            part(0, 3.05f + by, -0.9f, 0.75f, 0.05f, 0.05f,
-                 0x8D6E63); // verga
-            for (int sd = -1; sd <= 1; sd += 2) {
-                part(sd * 1.38f, 0.72f + by, -0.3f, 0.03f,
-                     0.14f, 3.30f, 0x1565C0); // faixa do casco
-                part(sd * 0.62f, 1.28f + by, -2.35f, 0.48f,
-                     0.30f, 0.62f, 0x26A69A); // caixa de peixe
-                part(sd * 0.62f, 1.28f + by, -1.55f, 0.48f,
-                     0.30f, 0.55f, 0xFFCA28);
-            }
-            part(0, 0.80f + by, -3.95f, 0.36f, 0.46f, 0.28f,
-                 0x263238); // motor de popa
-            if (near) // rede pendurada na verga
-                part(0, 2.55f + by, -0.9f, 0.68f, 0.45f, 0.03f,
-                     0xBCAAA4);
-        }
-    } else if (is_boat(v.type)) {
+    } else if (v.type == VT_BOAT) {
         // barco: casco com proa afunilada (caixas), conves,
         // cabine de vidro, mastro e motor de popa; balanca
         float by = sinf(g_time * 1.7f + v.bob_t) * 0.12f;
@@ -24428,25 +21070,6 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
             for (int sd = -1; sd <= 1; sd += 2)
                 part(sd * 1.21f, 0.52f + by, -0.35f, 0.03f,
                      0.13f, 2.80f, 0x1565C0); // faixa do casco
-            // v1.1.4 guarda-corpo, bancos, volante, faixa
-            if (near) {
-                for (int sd = -1; sd <= 1; sd += 2) {
-                    part(sd * 1.05f, 1.12f + by, 1.95f, 0.04f,
-                         0.30f, 0.04f, CHROME);
-                    part(sd * 1.05f, 1.12f + by, 0.95f, 0.04f,
-                         0.30f, 0.04f, CHROME);
-                    part(sd * 1.05f, 1.42f + by, 1.45f, 0.035f,
-                         0.035f, 0.55f, CHROME);
-                    part(sd * 0.55f, 0.98f + by, -1.55f, 0.42f,
-                         0.16f, 0.42f, 0xECEFF1); // banco
-                    part(sd * 0.55f, 1.22f + by, -1.92f, 0.42f,
-                         0.28f, 0.09f, 0xECEFF1);
-                }
-                part(0, 1.30f + by, 0.02f, 0.30f, 0.30f, 0.05f,
-                     0x263238); // volante
-                part(0, 0.30f + by, 3.62f, 0.10f, 0.34f, 0.10f,
-                     CHROME); // proa/cunho
-            }
             if (v.engine_on && !v.burning) { // luzes de bordo
                 g_no_tint++;
                 part(-0.95f, 0.95f + by, 2.35f, 0.09f, 0.09f,
@@ -24656,7 +21279,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     // para-brisa inclinados) em LOD medio (<95 m, 2-3 quads) e
     // detalhes completos so de perto (<48 m ou carro do jogador).
     // Longe (>95 m) nada muda: mesmo custo da v0.4.10.
-    if (!far && !is_boat(v.type) && !is_moto(v.type)) {
+    if (!far && v.type != VT_BOAT) {
         float hl = def.half_l, hw = def.half_w;
         uint32_t paint = v.burning ? 0x2B2B2B :
             v.type == VT_POLICE || v.type == VT_POLICE_VAN
@@ -24671,8 +21294,6 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                   shade(paint, 1.04f)); // capo inclinado
             lquad(0.80f, 1.04f, cab_f, 1.56f, cab_f - 0.48f,
                   GLASS); // para-brisa
-            glass_glint(0.80f, 1.04f, cab_f, 1.56f,
-                        cab_f - 0.48f);
             float cab_b = v.type == VT_HATCH ? -1.22f : -1.22f;
             lquad(0.80f, 1.56f, cab_b + 0.42f, 1.02f, cab_b - 0.35f,
                   GLASS); // vidro traseiro
@@ -24682,46 +21303,38 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
             lquad(hw * 0.96f, 0.60f, 2.22f, 0.88f, 0.72f,
                   shade(paint, 1.05f)); // bico baixo
             lquad(0.80f, 0.88f, 0.72f, 1.26f, 0.28f, GLASS);
-            glass_glint(0.80f, 0.88f, 0.72f, 1.26f, 0.28f);
             lquad(0.80f, 1.26f, -0.78f, 0.86f, -1.85f, GLASS);
             break;
         case VT_CONVERTIBLE:
             lquad(hw * 0.94f, 0.76f, 2.22f, 0.96f, 1.05f,
                   shade(paint, 1.05f));
             lquad(0.88f, 0.96f, 1.12f, 1.34f, 0.78f, GLASS);
-            glass_glint(0.88f, 0.96f, 1.12f, 1.34f, 0.78f);
             break;
         case VT_CLASSIC:
             lquad(hw * 0.94f, 0.98f, 2.42f, 1.14f, 0.92f,
                   shade(paint, 1.04f));
             lquad(0.84f, 1.14f, 0.92f, 1.70f, 0.52f, GLASS);
-            glass_glint(0.84f, 1.14f, 0.92f, 1.70f, 0.52f);
             lquad(0.84f, 1.70f, -0.82f, 1.06f, -1.75f, GLASS);
             break;
         case VT_SUV:
             lquad(hw * 0.95f, 1.04f, 2.52f, 1.20f, 1.42f,
                   shade(paint, 1.04f));
             lquad(0.96f, 1.20f, 1.42f, 1.86f, 0.92f, GLASS);
-            glass_glint(0.96f, 1.20f, 1.42f, 1.86f, 0.92f);
             lquad(0.96f, 1.86f, -1.62f, 1.16f, -1.95f, GLASS);
             break;
         case VT_PICKUP:
             lquad(hw * 0.95f, 0.98f, 2.66f, 1.12f, 1.98f,
                   shade(paint, 1.04f));
             lquad(0.94f, 1.12f, 1.98f, 1.78f, 1.58f, GLASS);
-            glass_glint(0.94f, 1.12f, 1.98f, 1.78f, 1.58f);
             break;
         case VT_VAN: case VT_POLICE_VAN:
             lquad(0.94f, 1.14f, 2.78f, 2.18f, 1.72f, GLASS);
-            glass_glint(0.94f, 1.14f, 2.78f, 2.18f, 1.72f);
             break;
         case VT_TRUCK:
             lquad(1.04f, 1.28f, 3.48f, 1.94f, 3.02f, GLASS);
-            glass_glint(1.04f, 1.28f, 3.48f, 1.94f, 3.02f);
             break;
         case VT_BUS:
             lquad(1.20f, 1.66f, 5.68f, 2.56f, 5.30f, GLASS);
-            glass_glint(1.20f, 1.66f, 5.68f, 2.56f, 5.30f);
             break;
         case VT_HOTROD:
             lquad(0.80f, 0.96f, -0.18f, 1.50f, -0.55f, GLASS);
@@ -24766,17 +21379,6 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                 for (int i = 0; i < 3; i++)
                     part(0, 0.44f + i * 0.09f, hl + 0.10f,
                          hw * 0.44f, 0.025f, 0.02f, CHROME);
-                // v1.2.13 aletas verticais da grade + friso
-                // cromado nos parachoques
-                for (int i = -3; i <= 3; i++)
-                    part(i * hw * 0.13f, 0.53f, hl + 0.115f,
-                         0.022f, 0.13f, 0.015f, 0x263238);
-                if (v.type != VT_CLASSIC) {
-                    part(0, 0.44f, hl + 0.125f, hw * 0.90f,
-                         0.035f, 0.02f, CHROME);
-                    part(0, 0.44f, -hl - 0.125f, hw * 0.90f,
-                         0.035f, 0.02f, CHROME);
-                }
                 // v0.7.1 vincos das portas (1 quad por vinco),
                 // placa dianteira e antena barbatana
                 for (int sd = -1; sd <= 1; sd += 2) {
@@ -25073,7 +21675,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                 part(sx * (hw + 0.045f), 0.38f, sz * wz2, 0.05f,
                      0.20f, 0.20f, CHROME); // calota
     }
-    if (!far && !is_boat(v.type) && dent_max > 0.16f) {
+    if (!far && v.type != VT_BOAT && dent_max > 0.16f) {
         // v3.17 paineis retorcidos 4-10 cm FORA da superficie ja
         // deformada (antes embutidos: z-fighting/mistura de cores)
         uint32_t crumple = shade(body, 0.48f);
@@ -25103,8 +21705,8 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     }
     if (far) return;
     // wheels (style from oficina mods: 0 stock, 1 sport, 2 chrome)
-    if (!is_moto(v.type) && v.type != VT_HOTROD &&
-        !is_boat(v.type)) {
+    if (v.type != VT_MOTO && v.type != VT_HOTROD &&
+        v.type != VT_BOAT) {
         float wr = (v.type == VT_TRUCK || v.type == VT_BUS)
                        ? 0.52f :
                    v.type == VT_SPORTS ? 0.40f : 0.38f;
@@ -25142,34 +21744,20 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                                      0.04f, wr * 0.64f, wr * 0.64f,
                                      wyaw, v.pitch, v.roll,
                                      0xECEFF1); // faixa branca
-                    // anel da banda lateral + aro
-                    draw_box_rot(part_center(ox - sx * 0.015f, wr,
-                                             lz),
-                                 0.04f, wr * 0.64f, wr * 0.64f,
-                                 wyaw, v.pitch + 0.785f, v.roll,
-                                 0x2A2E33);
                     draw_box_rot(part_center(ox, wr, lz),
                                  0.05f, wr * 0.46f, wr * 0.46f,
                                  wyaw, v.pitch, v.roll, hub);
                     if (v.mods.wheels != 2) {
-                        // v1.2.13 raios girando com a roda
-                        // (spin pela distancia percorrida)
-                        float spin = (v.x * s + v.z * c) / wr;
                         float sx2 = lx + sx * 0.20f;
-                        for (int sp = 0; sp < 3; sp++)
-                            draw_box_rot(
-                                part_center(sx2, wr, lz),
-                                0.03f, wr * 0.54f, 0.05f, wyaw,
-                                v.pitch + spin +
-                                    sp * 1.0472f,
-                                v.roll, 0x263238);
+                        draw_box_rot(part_center(sx2, wr, lz),
+                                     0.03f, wr * 0.52f, 0.055f,
+                                     wyaw, v.pitch, v.roll,
+                                     0x263238); // raio vertical
+                        draw_box_rot(part_center(sx2, wr, lz),
+                                     0.03f, 0.055f, wr * 0.52f,
+                                     wyaw, v.pitch, v.roll,
+                                     0x263238); // raio horizontal
                     }
-                    // calota central cromada
-                    draw_box_rot(part_center(lx + sx * 0.21f, wr,
-                                             lz),
-                                 0.035f, wr * 0.17f, wr * 0.17f,
-                                 wyaw, v.pitch + 0.785f, v.roll,
-                                 CHROME);
                 } else if (v.mods.wheels > 0) {
                     part(lx + sx * 0.1f, wr, lz, 0.08f,
                          wr * 0.55f, wr * 0.55f, hub);
@@ -25185,8 +21773,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     float lx = def.half_w * 0.66f;
     float ly = (v.type == VT_TRUCK || v.type == VT_BUS) ? 0.85f
                                                          : 0.66f;
-    for (int sd = -1; sd <= 1 && !is_boat(v.type) &&
-         !is_moto(v.type); sd += 2) {
+    for (int sd = -1; sd <= 1 && v.type != VT_BOAT; sd += 2) {
         bool head_broken = (sd < 0 ? v.dent[0] : v.dent[1]) > 0.52f;
         bool tail_broken = (sd < 0 ? v.dent[2] : v.dent[3]) > 0.52f;
         if (engine && !head_broken) g_no_tint++;
@@ -25194,29 +21781,6 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
              head_broken ? 0x333333 :
              engine ? 0xFFF9C4 : 0x7E8A93);
         if (engine && !head_broken) g_no_tint--;
-        if (near && !is_moto(v.type)) { // v1.1.4 lampada dupla
-            part(sd * lx * 0.45f, ly, front + 0.01f, 0.11f,
-                 0.11f, 0.04f, head_broken ? 0x333333 : 0xFFE082);
-            part(sd * (def.half_w - 0.02f), ly + 0.05f,
-                 def.half_l * 0.42f, 0.03f, 0.07f, 0.18f,
-                 0xFF9100); // seta lateral
-            // v1.2.13 nucleo do farol + seta no canto e
-            // lanterna segmentada (re + seta ambar)
-            if (engine && !head_broken) g_no_tint++;
-            part(sd * lx, ly, front + 0.035f, 0.10f, 0.08f,
-                 0.03f, head_broken ? 0x222222 :
-                        engine ? 0xFFFDE7 : 0xA8B6C0);
-            if (engine && !head_broken) g_no_tint--;
-            part(sd * (lx + 0.24f), ly, front + 0.02f, 0.07f,
-                 0.11f, 0.035f,
-                 head_broken ? 0x333333 : 0xFF9100);
-            part(sd * lx * 0.55f, ly, back - 0.035f, 0.09f,
-                 0.09f, 0.03f,
-                 tail_broken ? 0x222222 : 0xECEFF1); // re
-            part(sd * (lx + 0.24f), ly, back - 0.02f, 0.07f,
-                 0.11f, 0.035f,
-                 tail_broken ? 0x333333 : 0xFF9100);
-        }
         bool brake = engine && v.brake_light && !tail_broken;
         if (brake) g_no_tint++;
         part(sd * lx, ly, back, 0.2f, 0.13f, 0.05f,
@@ -25243,8 +21807,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
         g_no_tint--;
     }
     // headlight cones at night (v3.5: engine on only)
-    if (engine && !is_boat(v.type) && !is_moto(v.type) &&
-        g_darkness > 0.25f &&
+    if (engine && v.type != VT_BOAT && g_darkness > 0.25f &&
         d2 < 95.0f * 95.0f) {
         g_no_tint++;
         int alpha = (int)(26.0f + g_darkness * 44.0f);
@@ -25317,33 +21880,12 @@ static void draw_heli(const Heli &h, bool is_player) {
             part(side * 1.9f, -0.7f, 0.4f, 0.32f, 0.32f, 0.9f, 0x3A3A3A); // rocket pods
         }
         if (h.police) part(0, -0.95f, 0.4f, 0.9f, 0.18f, 1.2f, 0xFFFFFF); // police stripe
-        // v1.1.4 porta, faixa, escape, antena, holofote
-        for (int side = -1; side <= 1; side += 2) {
-            part(side * 1.23f, 0.05f, 0.55f, 0.03f, 0.62f,
-                 0.75f, shade(body, 0.78f)); // porta
-            part(side * 1.23f, -0.55f, -0.35f, 0.03f, 0.14f,
-                 1.85f, 0xECEFF1); // faixa lateral
-            part(side * 0.85f, 0.98f, -1.15f, 0.22f, 0.18f,
-                 0.55f, 0x37474F); // escape
-        }
-        part(0, 1.02f, -2.6f, 0.05f, 0.42f, 0.05f, 0x222222);
-        if (h.police)
-            part(0, -1.02f, 1.85f, 0.34f, 0.24f, 0.30f,
-                 0xFFF59D); // holofote
     }
     part(0, 1.15f, 0, 0.14f, 0.3f, 0.14f, 0x222222);          // rotor mast
     // main rotor: two crossed blades spinning around Y
     V3 rc = rot_local(c, 0, 1.45f, 0, yaw, pitch, roll);
     draw_box(rc, 5.6f, 0.05f, 0.26f, h.rotor, 0x1B1B1B);
     draw_box(rc, 5.6f, 0.05f, 0.26f, h.rotor + (float)M_PI * 0.5f, 0x1B1B1B);
-    if (!far) { // v1.1.4 pontas amarelas das pas
-        for (int i = 0; i < 4; i++) {
-            float a114 = h.rotor + i * (float)M_PI * 0.5f;
-            draw_box(V3(rc.x + cosf(a114) * 5.35f, rc.y,
-                        rc.z - sinf(a114) * 5.35f),
-                     0.30f, 0.06f, 0.15f, a114, 0xFFCA28);
-        }
-    }
 }
 
 static void draw_tank(const Tank &t) {
@@ -25368,28 +21910,6 @@ static void draw_tank(const Tank &t) {
             draw_box(V3(t.x + c * side * 1.4f + s * 3.12f, 1.15f,
                         t.z - s * side * 1.4f + c * 3.12f),
                      0.3f, 0.18f, 0.06f, t.yaw, 0xFFF9C4);
-        // v1.1.4 rodas da lagarta, caixas, antena, freio de boca
-        for (int side = -1; side <= 1; side += 2)
-            for (int wi = 0; wi < 5; wi++) {
-                float wz114 = -2.45f + wi * 1.22f;
-                draw_box(V3(t.x + c * side * 2.72f + s * wz114,
-                            0.62f,
-                            t.z - s * side * 2.72f + c * wz114),
-                         0.10f, 0.40f, 0.40f, t.yaw + 0.785f,
-                         0x37474F);
-                draw_box(V3(t.x + c * side * 2.78f + s * wz114,
-                            0.62f,
-                            t.z - s * side * 2.78f + c * wz114),
-                         0.08f, 0.16f, 0.16f, t.yaw, 0x78909C);
-            }
-        draw_box(V3(t.x - tc * 1.55f - ts * 1.35f, 2.30f,
-                    t.z + ts * 1.55f - tc * 1.35f),
-                 0.55f, 0.35f, 0.45f, t.turret_yaw, 0x263238);
-        draw_box(V3(t.x - tc * 1.25f + ts * 1.05f, 3.55f,
-                    t.z + ts * 1.25f + tc * 1.05f),
-                 0.035f, 1.15f, 0.035f, t.turret_yaw, 0x1B1B1B);
-        draw_box(V3(t.x + ts * 5.35f, 2.35f, t.z + tc * 5.35f),
-                 0.30f, 0.30f, 0.42f, t.turret_yaw, 0x37474F);
     }
 }
 
@@ -28493,9 +25013,10 @@ static void lan_draw_one_peer(int slot) {
         v.engine_on = true;
         v.burning = s.veh_hp == 0;
         draw_vehicle(v, false);
-        if (is_moto(s.veh_type))
-            draw_moto_rider(s.veh_type, s.x, 0, s.z, s.veh_yaw, 0,
-                            col, 1002 + slot);
+        if (s.veh_type == VT_MOTO)
+            draw_person(s.x, 0.55f, s.z, s.veh_yaw, col, 0,
+                        false, true, false, 1002 + slot, -1,
+                        POSE_SEATED);
         label_y = 2.7f;
     } else if (s.mode == LAN_MODE_HELI) {
         Heli h;
@@ -28509,15 +25030,10 @@ static void lan_draw_one_peer(int slot) {
     } else {
         draw_shadow_blob(s.x, s.z, 0.8f);
         bool holstered = (s.flags & LAN_SF_HOLSTERED) != 0;
-        PersonAnim pa = peer_anim(
-            slot, s.walk_phase,
-            !holstered && (s.flags & LAN_SF_AIMING) != 0,
-            (s.flags & LAN_SF_CROUCH) != 0, holstered);
         draw_person(s.x, s.y, s.z, s.yaw, col, s.walk_phase,
                     !holstered && (s.flags & LAN_SF_AIMING) != 0,
                     (s.flags & LAN_SF_CROUCH) != 0, false,
-                    1002 + slot, -1, POSE_NORMAL, 0, -1.0f, 0, 0, 0,
-                    0, &pa);
+                    1002 + slot);
         if (!holstered && s.weapon < W_COUNT) {
             bool aim = (s.flags & LAN_SF_AIMING) != 0;
             if (aim) {
@@ -28529,8 +25045,7 @@ static void lan_draw_one_peer(int slot) {
             } else {
                 V3 wr = person_right_wrist(
                     s.x, s.y, s.z, s.yaw, s.walk_phase, false,
-                    (s.flags & LAN_SF_CROUCH) != 0, 1002 + slot,
-                    POSE_NORMAL, &pa);
+                    (s.flags & LAN_SF_CROUCH) != 0, 1002 + slot);
                 draw_weapon_model(wr.x + sinf(s.yaw) * 0.05f,
                                   wr.y - 0.08f,
                                   wr.z + cosf(s.yaw) * 0.05f,
@@ -29130,7 +25645,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v" UPD_CURRENT, 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.15", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -29398,106 +25913,48 @@ static bool upd_start_worker() {
     g_upd_thread_started = true;
     return true;
 }
-// Instalacao na thread principal: backup + troca. Qualquer falha
-// deixa o default.xex atual intacto e diz a etapa na tela (v1.2.3:
-// no console o download funcionou e a instalacao falhou generica;
-// a causa era rename() stub ENOSYS no runtime, agora corrigido;
-// mesmo assim ficam fallbacks e o motivo especifico).
-static char g_upd_install_err[160] = "";
-static void upd_install_fail(const char *stage) {
-    snprintf(g_upd_install_err, sizeof(g_upd_install_err),
-             "%s (erro %d)", stage, errno);
-}
-static bool upd_write_file(const char *path, const uint8_t *data,
-                           int len) {
-    FILE *f = fopen(path, "wb");
+// Instalacao na thread principal: backup + troca atomica o bastante.
+// Qualquer falha deixa o default.xex atual intacto.
+static bool upd_install_xex() {
+    const char *xex = "game:/default.xex";
+    const char *bak = "game:/default.xex.bak";
+    const char *tmp = "game:/default.xex.novo";
+    FILE *f = fopen(tmp, "wb");
     if (!f) return false;
-    bool ok = fwrite(data, 1, (size_t)len, f) == (size_t)len;
+    bool ok = fwrite(g_upd_xex, 1, (size_t)g_upd_xex_len, f) ==
+              (size_t)g_upd_xex_len;
     if (fclose(f) != 0) ok = false;
-    return ok;
-}
-// Confere tamanho e conteudo do arquivo gravado contra a memoria.
-static bool upd_verify_file(const char *path, const uint8_t *data,
-                            int len) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    static uint8_t chunk[32768];
-    int off = 0; size_t n; bool ok = true;
-    while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) {
-        if (off + (int)n > len ||
-            memcmp(chunk, data + off, n) != 0) { ok = false; break; }
-        off += (int)n;
-    }
-    fclose(f);
-    return ok && off == len;
-}
-static bool upd_copy_file(const char *from, const char *to) {
-    FILE *in = fopen(from, "rb");
-    FILE *out = in ? fopen(to, "wb") : nullptr;
+    if (!ok) { remove(tmp); return false; }
+    // backup do atual (copia; se falhar, nao troca)
+    FILE *in = fopen(xex, "rb");
+    FILE *out = in ? fopen(bak, "wb") : nullptr;
     if (!in || !out) {
         if (in) fclose(in);
         if (out) fclose(out);
+        remove(tmp);
         return false;
     }
     static uint8_t chunk[32768];
-    size_t n; bool ok = true;
+    size_t n;
+    ok = true;
     while ((n = fread(chunk, 1, sizeof(chunk), in)) > 0)
         if (fwrite(chunk, 1, n, out) != n) { ok = false; break; }
     fclose(in);
     if (fclose(out) != 0) ok = false;
-    return ok;
-}
-static bool upd_install_xex_at(const char *xex, const char *bak,
-                               const char *tmp, const char *old) {
-    g_upd_install_err[0] = 0;
-    if (!upd_write_file(tmp, g_upd_xex, g_upd_xex_len)) {
-        upd_install_fail("GRAVAR NOVO"); remove(tmp); return false;
-    }
-    if (!upd_verify_file(tmp, g_upd_xex, g_upd_xex_len)) {
-        upd_install_fail("CONFERIR NOVO"); remove(tmp); return false;
-    }
-    // backup do atual (copia; se falhar, nao troca)
-    if (!upd_copy_file(xex, bak)) {
-        upd_install_fail("BACKUP ATUAL"); remove(tmp); return false;
-    }
-    // troca principal: rename por cima (ReplaceIfExists)
-    if (rename(tmp, xex) == 0 &&
-        upd_verify_file(xex, g_upd_xex, g_upd_xex_len))
-        return true;
-    int rename_errno = errno;
-    // fallback 1: move atual p/ .velho, novo p/ lugar, restaura se
-    // o segundo rename falhar
+    if (!ok) { remove(tmp); return false; }
+    if (rename(tmp, xex) == 0) return true;
+    // alguns FS nao renomeiam por cima: move atual p/ .velho, novo
+    // p/ lugar, e so entao apaga o velho; se falhar, restaura.
+    const char *old = "game:/default.xex.velho";
     remove(old);
-    if (rename(xex, old) == 0) {
-        if (rename(tmp, xex) == 0 &&
-            upd_verify_file(xex, g_upd_xex, g_upd_xex_len)) {
-            remove(old);
-            return true;
-        }
+    if (rename(xex, old) != 0) { remove(tmp); return false; }
+    if (rename(tmp, xex) != 0) {
         rename(old, xex);
-    }
-    // fallback 2: copia por cima do atual (imagem ja esta na
-    // memoria); se falhar no meio, restaura do backup conferido
-    if (upd_write_file(xex, g_upd_xex, g_upd_xex_len) &&
-        upd_verify_file(xex, g_upd_xex, g_upd_xex_len)) {
         remove(tmp);
-        return true;
+        return false;
     }
-    if (upd_copy_file(bak, xex)) {
-        snprintf(g_upd_install_err, sizeof(g_upd_install_err),
-                 "TROCAR XEX (rename erro %d)", rename_errno);
-    } else {
-        snprintf(g_upd_install_err, sizeof(g_upd_install_err),
-                 "TROCAR E RESTAURAR (rename erro %d)", rename_errno);
-    }
-    remove(tmp);
-    return false;
-}
-static bool upd_install_xex() {
-    return upd_install_xex_at("game:/default.xex",
-                              "game:/default.xex.bak",
-                              "game:/default.xex.novo",
-                              "game:/default.xex.velho");
+    remove(old);
+    return true;
 }
 #endif // !ANDROID
 
@@ -29653,10 +26110,6 @@ static bool upd_frame(const Input &in, float dt) {
         snprintf(g_upd_msg, sizeof(g_upd_msg), "%s",
                  ok ? "ATUALIZADO! FECHE E ABRA O JOGO DE NOVO"
                     : "NAO DEU P/ INSTALAR: JOGO ATUAL INTACTO");
-        if (!ok && g_upd_install_err[0])
-            snprintf(g_upd_msg, sizeof(g_upd_msg),
-                     "NAO INSTALOU: %s. JOGO ATUAL INTACTO",
-                     g_upd_install_err);
     }
 #endif
     if (!g_upd_auto_done && g_lan_mode == LUI_MENU &&
@@ -29675,9 +26128,8 @@ static bool upd_frame(const Input &in, float dt) {
             g_upd_sel ^= 1;
             sfx(700, 700, 0.05f, 0.1f, 2);
         }
-        if (in.pressed(XEX_PAD_B)) { // v1.1.5 volta sem travar
+        if (in.pressed(XEX_PAD_B)) {
             g_upd_state = UPDUI_IDLE;
-            g_upd_manual = false;
             return true;
         }
         if (in.pressed(XEX_PAD_A)) {
@@ -29692,13 +26144,6 @@ static bool upd_frame(const Input &in, float dt) {
 #ifdef ANDROID
             cl_upd_android_download_cancel();
 #endif
-            return true;
-        }
-    } else if (g_upd_state == UPDUI_CHECKING) {
-        if (in.pressed(XEX_PAD_B)) { // v1.1.5 B cancela a procura
-            g_upd_cancel = 1;
-            g_upd_manual = false;
-            g_upd_state = UPDUI_IDLE;
             return true;
         }
     } else if (g_upd_state == UPDUI_MSG || g_upd_state == UPDUI_DONE) {
@@ -29953,7 +26398,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.2.14).",
+            "JOGUE COM XBOX OU CELULAR (APK 1.1.3).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -30030,7 +26475,7 @@ static void lan_draw_menu() {
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
         if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.2.14) JOGAM JUNTOS");
+                     "XBOX E CELULAR (APK 1.1.3) JOGAM JUNTOS");
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
@@ -30058,321 +26503,27 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
-    "V1.2.14 - HD E PERSONAGEM",
-    "  O jogo todo em HD:",
-    "  Xbox em 1280x720 e",
-    "  celular em 1920x1080,",
-    "  ja no padrao (da p/",
-    "  baixar nas OPCOES se",
-    "  quiser mais FPS).",
-    "  Textura e detalhe vao",
-    "  mais longe no HD.",
-    "  Objeto, arvore, poste,",
-    "  carro e gente nascem",
-    "  bem mais longe, sem",
-    "  aparecer do nada perto.",
-    "  Personagem refeito bem",
-    "  definido: corpo com",
-    "  forma, ombro, peitoral,",
-    "  barriga, panturrilha,",
-    "  cabeca com queixo e",
-    "  macas do rosto, cabelo",
-    "  com volume, roupa com",
-    "  dobra e costura. NPCs",
-    "  no mesmo padrao.",
+    "V1.2.15",
+    "  Removidas todas as",
+    "  novidades da v1.1.3",
+    "  pra ca.",
+    "  Metro com trem, esgoto",
+    "  novo e territorio mais",
+    "  dificil, como tinham",
+    "  sido feitos.",
     "",
-    "V1.2.13 - CIDADE DESENHADA",
-    "  A cidade ganhou textura:",
-    "  asfalto com remendo e",
-    "  rachadura, calcada de",
-    "  lajes, grama, tijolo,",
-    "  reboco, concreto, telha,",
-    "  terra, areia e pedra de",
-    "  praca, tudo desenhado",
-    "  pelo proprio jogo.",
-    "  Fachada muda por bairro:",
-    "  tijolo no porto e no",
-    "  oeste, concreto e reboco",
-    "  no centro e no leste.",
-    "  Personagem com rosto de",
-    "  verdade: sobrancelha,",
-    "  boca, cabelo variado,",
-    "  maos e tenis com cadarco.",
-    "  Carro com reflexo no",
-    "  vidro, raio da roda",
-    "  girando, farol e lanterna",
-    "  segmentados e grade.",
-    "  Textura so de perto; de",
-    "  longe a cor continua a",
-    "  mesma, sem pipocar.",
-    "",
-    "V1.2.12 - AGUA E TERRITORIO",
-    "  Transporte aquatico novo:",
-    "  JETSKI agil nos piers,",
-    "  LANCHA rapida e BARCO DE",
-    "  PESCA resistente nas",
-    "  docas das ilhas.",
-    "  Barcos rivais com arma",
-    "  montada patrulham as 3",
-    "  ilhas e atiram em quem",
-    "  chega perto. Afundar",
-    "  rende $500.",
-    "  Tomar territorio ficou",
-    "  dificil: o ponto e bem",
-    "  no centro da area e",
-    "  ondas de inimigos",
-    "  preparados (SMG e",
-    "  escopeta) defendem o",
-    "  local, ate chegando",
-    "  perto ja chama a onda.",
-    "",
-    "V1.2.11 - ESGOTO NOVO",
-    "  O esgoto mudou de cara:",
-    "  tunel arqueado de pedra,",
-    "  canal de agua suja no",
-    "  meio e passarela dos",
-    "  dois lados, mais alta.",
-    "  Cano grande correndo na",
-    "  parede e canos de cima",
-    "  derramando agua suja",
-    "  no canal, com respingo.",
-    "  Sem a faixa azul antiga.",
-    "",
-    "V1.2.10 - METRO DE VERDADE",
-    "  Agora passa um metro nos",
-    "  trilhos de vez em quando,",
-    "  ao lado da plataforma.",
-    "  A plataforma ficou alta",
-    "  (onde andam os pedestres)",
-    "  e os trilhos mais baixos.",
-    "  A escada das pontas subia",
-    "  ao contrario: agora sobe",
-    "  da plataforma p/ a saida.",
-    "  Cuidado p/ nao ficar nos",
-    "  trilhos quando ele passar!",
-    "",
-    "V1.2.9 - JANELAS DE BAIXO",
-    "  As janelas do terreo",
-    "  ainda piscavam: a cruz",
-    "  delas caia no mesmo",
-    "  plano da frente da",
-    "  vitrine da loja.",
-    "  Agora a face com vitrine",
-    "  nao desenha a janela do",
-    "  terreo por tras dela.",
-    "",
-    "V1.2.8 - JANELAS FIRMES",
-    "  A cruzeta clara das",
-    "  janelas piscava com a",
-    "  camera andando: estava",
-    "  no mesmo plano do vidro",
-    "  e brigava pelo pixel.",
-    "  Agora ela fica 4 cm p/",
-    "  fora e nao pisca mais.",
-    "  No celular o botao ARMAS",
-    "  foi p/ esquerda: segura",
-    "  com um dedo e gira o",
-    "  analogico com o outro.",
-    "",
-    "V1.2.7 - FAIXA NO CHAO 2",
-    "  A faixa escura larga na",
-    "  rua, em todo lugar e",
-    "  horario, era o sharpen",
-    "  da copia p/ a tela: a",
-    "  cor da borda (calcada,",
-    "  personagem) vazava p/",
-    "  a rua inteira na linha.",
-    "  Agora o interior plano",
-    "  fica na cor certa e o",
-    "  sharpen so age na borda.",
-    "",
-    "V1.2.6 - VERSAO CERTA",
-    "  O numero da versao no",
-    "  canto estava parado na",
-    "  v1.1.9 e confundia com",
-    "  a tela de atualizacao.",
-    "  Agora canto, menu e",
-    "  atualizador usam a mesma",
-    "  versao instalada.",
-    "",
-    "V1.2.5 - CAPOTAMENTO",
-    "  SALVAR JOGO no menu de",
-    "  pausa. Carros capotam",
-    "  em curva/batida forte",
-    "  (parado ele desvira).",
-    "  Motos nao nascem no meio",
-    "  da rua nem carro na",
-    "  frente da garagem.",
-    "  Garagem e pier fora da",
-    "  via. Motos bem menos",
-    "  frageis e o combustivel",
-    "  dura muito mais.",
-    "",
-    "V1.2.4 - FAIXA NO CHAO",
-    "  Corrigida a faixa escura",
-    "  que atravessava a rua",
-    "  no por do sol: era o ceu",
-    "  aparecendo num anel sem",
-    "  chao entre a laje perto",
-    "  e o asfalto longe. Agora",
-    "  a base de asfalto cobre",
-    "  a cidade inteira.",
-    "",
-    "V1.2.3 - AUTO-UPDATE",
-    "  O jogo ja baixava a",
-    "  versao nova do GitHub,",
-    "  mas nao conseguia trocar",
-    "  o arquivo no Xbox.",
-    "  Corrigido: agora baixa,",
-    "  instala com backup e e",
-    "  so fechar e abrir de",
-    "  novo. Se algo falhar, a",
-    "  tela diz a etapa exata e",
-    "  o jogo atual fica",
-    "  intacto. E a placa",
-    "  atras da cabeca do",
-    "  personagem saiu.",
-    "",
-    "V1.2.2 - LAYOUT APK",
-    "  So no celular: layout",
-    "  estilo GTA Android.",
-    "  Dirigindo: acelerador e",
-    "  freio grandes a direita,",
-    "  freio de mao acima do",
-    "  acelerador, entrar/sair",
-    "  a direita e analogico a",
-    "  esquerda. Nas OPCOES da",
-    "  p/ trocar o analogico",
-    "  por setas de direcao.",
-    "  Botao de celular embaixo",
-    "  do minimapa. A pe os",
-    "  botoes ficam contextuais.",
-    "  Resolucao do APK vai ate",
-    "  1080p nas OPCOES. Xbox",
-    "  nao muda.",
-    
-    "",
-    "V1.2.1 - COLISOES",
-    "  Personagem e NPC nao",
-    "  atravessam mais carro",
-    "  nem moto: a carroceria",
-    "  barra o corpo, e da p/",
-    "  pular e ficar em pe no",
-    "  capo/teto. Carro x carro",
-    "  e moto x objeto usam a",
-    "  caixa real do veiculo,",
-    "  sem focinho entrando na",
-    "  parede nem no outro",
-    "  carro. Banco e plantador",
-    "  tambem barram. Transito",
-    "  devagar empurra sem dano.",
-    "  Icone do APK e a capa",
-    "  do jogo.",
-    "",
-    "V1.2.0 - ARVORES NOVAS",
-    "  Arvores da cidade, das",
-    "  pracas e das ilhas sao",
-    "  os modelos exatos do",
-    "  Stylized Tree Pack do",
-    "  Quaternius (CC0): arvore",
-    "  comum, birch branca,",
-    "  pinheiro e arvore morta,",
-    "  cada bairro com as suas.",
-    "  Palmeira segue no porto",
-    "  e nas ilhas.",
-    "  Personagens nao ficam",
-    "  mais cacundas: pescoco",
-    "  levantado e postura",
-    "  endireitada nas",
-    "  animacoes.",
-    "",
-    "V1.1.9 - ANIMACOES",
-    "  Personagens com as",
-    "  animacoes da Universal",
-    "  Animation Library do",
-    "  Quaternius (CC0): parado,",
-    "  conversando, andando,",
-    "  correndo, agachado,",
-    "  pulando, caindo, soco,",
-    "  mirando, atirando,",
-    "  recarregando, pilotando,",
-    "  nadando, rolando ao",
-    "  pular do veiculo, levando",
-    "  tiro e caindo morto.",
-    "  Jogador, civis, policia,",
-    "  rivais, aliados e o",
-    "  outro jogador online.",
-    "  So visual: velocidade,",
-    "  dano e controles iguais.",
-    "",
-    "V1.1.8 - TRES MOTOS",
-    "  Moto nova detalhada e",
-    "  tres modelos: POPULAR",
-    "  equilibrada e barata,",
-    "  CHOPPER pesada de garfo",
-    "  longo e guido alto, e",
-    "  ESPORTIVA rapida de",
-    "  carenagem e rabeta alta.",
-    "  Rodas giram, dianteira",
-    "  esterca e o piloto muda",
-    "  de posicao em cada uma.",
-    "  As tres andam no",
-    "  transito, estacionam na",
-    "  cidade e cabem na",
-    "  garagem. Perto do inicio",
-    "  tem uma de cada.",
-    "  Empinar agora e SO no",
-    "  analogico: puxe p/ baixo.",
-    "  O botao A nao empina",
-    "  mais; A vira DERRAPAR a",
-    "  moto em curva, com",
-    "  fumaca na roda traseira.",
-    "",
-    "V1.1.7 - CORRECOES",
-    "  Carros e armas do",
-    "  Quaternius nao ficam",
-    "  mais transparentes:",
-    "  modelo opaco e solido",
-    "  de todos os angulos.",
-    "  NPC nao atravessa mais",
-    "  a cidade tipo flash:",
-    "  anda em velocidade",
-    "  normal, sem teleporte.",
-    "",
-    "V1.1.6 - CARROS QUATERNIUS",
-    "  Carros, esportivo, SUV,",
-    "  taxi e viatura agora sao",
-    "  os modelos exatos do",
-    "  Quaternius (CC0), sem",
-    "  mudar nada: mesma forma",
-    "  e mesmas cores. Rodas",
-    "  giram e estercam.",
-    "  Armas do Quaternius",
-    "  (CC0) exatas na mao:",
-    "  pistola, SMG, escopeta,",
-    "  sniper, revolver e fuzil.",
-    "",
-    "V1.1.5 - CAMERA E VISAO",
-    "  Back muda a camera:",
-    "  perto, media ou longe,",
-    "  a pe e de carro.",
-    "  Segure Back p/ o mapa.",
-    "  Contador de FPS nas",
-    "  OPCOES, distancia de",
-    "  renderizacao maior e",
-    "  personagens mais",
-    "  naturais: jaqueta,",
-    "  camiseta, jeans e bota.",
-    "  Atualizador: correcao",
-    "  da assinatura TLS.",
-    "",
-    "V1.1.4 - MODELOS NOVOS",
-    "  Carros, pessoas, predios",
-    "  e props mais bem-acabados,",
-    "  no mesmo estilo leve.",
-    "  Fachadas inspiradas no",
-    "  Downtown City MegaKit",
-    "  do Quaternius (CC0).",
+    "V1.2.0 - CIDADE NOVA",
+    "  Predios no visual do",
+    "  Downtown City MegaKit:",
+    "  tijolo, pedra, vidro,",
+    "  cornijas, lojas e",
+    "  janelas acesas a noite.",
+    "  Nas ruas: setas, STOP,",
+    "  bueiros, ralos e postes",
+    "  de calcada. Faixas de",
+    "  parada no lado certo.",
+    "  OPCOES > FACHADAS HD",
+    "  desliga se pesar.",
     "",
     "V1.1.3 - ATUALIZADOR",
     "  Correcao do handshake",
@@ -30428,8 +26579,6 @@ static const char *CHANGELOG[] = {
     "  aperte RT/LT p/ kit.",
     "  Obrigado por jogar!",
     "  - 1616Arth + Caju",
-    "  Modelos de fachada:",
-    "  ref. Quaternius (CC0)",
     "",
     "V0.9.1 - FREE CITY",
     "  O jogo agora se chama",
@@ -30502,7 +26651,7 @@ static const char *CHANGELOG[] = {
     "  sem abrir portas, online",
     "  normal e relay por PC.",
     "  Ate 8 jogadores. Xbox e",
-    "  celular (APK 1.2.14) jogam",
+    "  celular (APK 1.1.3) jogam",
     "  juntos. Veja AJUDA no",
     "  menu online.",
     "",
@@ -30519,9 +26668,6 @@ static const char *CHANGELOG[] = {
     "CREDITOS",
     "  Free City, um jogo de",
     "  1616Arth, feito com Caju.",
-    "  Carros, armas e",
-    "  animacoes: Quaternius",
-    "  (CC0, quaternius.com).",
 };
 static const int CHANGELOG_N =
     (int)(sizeof(CHANGELOG) / sizeof(CHANGELOG[0]));
@@ -30585,12 +26731,11 @@ static bool changelog_frame(const Input &in) {
     return false;
 }
 
-static const char *PAUSE_OPTS[13] = {
+static const char *PAUSE_OPTS[12] = {
     "CONTINUAR", "TRABALHOS", "MAPA", "OPCOES",
     "NOVIDADES", "AJUDA E CONTROLES", "CREDITOS",
     "MODO DESENVOLVEDOR", "ESTATISTICAS", "PERSONAGEM",
-    "SALVAR JOGO", "VOLTAR AO INICIO",
-    "SAIR DO JOGO"}; // v1.2.5: salvar no menu
+    "VOLTAR AO INICIO", "SAIR DO JOGO"}; // v0.7.0 +2
 static int g_opt_sel = 0; // OPCOES: 0 resolucao
 
 // v3.3 TRABALHOS menu (pause > TRABALHOS): five jobs with level,
@@ -30953,7 +27098,7 @@ static int g_options_sel = 0; // 0 res,1 saida,2 copia,3 desenho,
 // 4 vetor,5 perto-longe,6 dcbz (v0.6.4), 7 gravar,8 cena,
 // 9 span,10 copia direta,11 detalhe,12 longe (v0.6.5).
 // Menu com rolagem: janela de 8 linhas segue a selecao.
-static const int OPTIONS_N = 18;
+static const int OPTIONS_N = 15;
 static void options_frame(const Input &in) {
     if (in.pressed(XEX_PAD_B) || in.pressed(XEX_PAD_BACK)) {
         g_overlay = OV_PAUSE;
@@ -31097,30 +27242,12 @@ static void options_frame(const Input &in) {
         save_config();
 #endif
         break;
-    case 14: // v1.1.5 contador de FPS (so aqui, Back nao mexe)
-        g_show_fps = !g_show_fps;
-        set_msg(g_show_fps ? "CONTADOR DE FPS LIGADO"
-                           : "CONTADOR DE FPS DESLIGADO");
-        save_config();
-        break;
-    case 15: // v1.1.5 distancia de renderizacao
-        g_view_sel = (g_view_sel + (d > 0 ? 1 : 2)) % 3;
-        apply_detail();
-        set_msg(g_view_sel == 0 ? "RENDERIZACAO NORMAL" :
-                g_view_sel == 1 ? "RENDERIZACAO LONGE" :
-                                  "RENDERIZACAO MUITO LONGE");
-        save_config();
-        break;
-    case 16: // v1.1.5 distancia da camera (Back tambem alterna)
-        g_cam_sel = (g_cam_sel + (d > 0 ? 1 : 2)) % 3;
-        set_msg(g_cam_sel == 0 ? "CAMERA PERTO" :
-                g_cam_sel == 1 ? "CAMERA MEDIA" : "CAMERA LONGE");
-        save_config();
-        break;
-    case 17: // v1.2.2 APK: analogico esquerdo ou setas
-        g_touch_btns = g_touch_btns ? 0 : 1;
-        set_msg(g_touch_btns ? "TOUCH: SETAS DE DIRECAO"
-                             : "TOUCH: ANALOGICO ESQUERDO");
+    case 14: // v1.2.0 fachadas/ruas do Downtown City MegaKit
+        facades_init();
+        g_fac_want = !g_fac_want;
+        set_msg(!g_fac_ok ? "FACHADAS HD: INDISPONIVEL"
+                : g_fac_want ? "FACHADAS HD LIGADAS"
+                             : "FACHADAS HD DESLIGADAS");
         save_config();
         break;
     default: // v0.7.3 resolucao dinamica na chuva, padrao ligado
@@ -31187,22 +27314,10 @@ static void draw_options_menu() {
              g_longe_on ? "LIGADO" : "DESLIGADO");
     snprintf(rows[13], 96, "CHUVA FLUIDA: %s",
              g_dynres_on ? "LIGADA" : "DESLIGADA");
-    snprintf(rows[14], 96, "CONTADOR DE FPS: %s",
-             g_show_fps ? "LIGADO" : "DESLIGADO");
-    snprintf(rows[15], 96, "DISTANCIA DE RENDERIZACAO: %s",
-             g_view_sel == 0 ? "NORMAL" :
-             g_view_sel == 1 ? "LONGE" : "MUITO LONGE");
-    snprintf(rows[16], 96, "CAMERA (BACK): %s",
-             g_cam_sel == 0 ? "PERTO" :
-             g_cam_sel == 1 ? "MEDIA" : "LONGE");
-    snprintf(rows[17], 96, "TOUCH ESQUERDO (APK): %s",
-             g_touch_btns ? "SETAS" : "ANALOGICO");
+    snprintf(rows[14], 96, "FACHADAS HD (MEGAKIT): %s",
+             g_fac_want ? "LIGADAS" : "DESLIGADAS");
     static const char *HINT[OPTIONS_N] = {
-        #if defined(ANDROID)
-        "854X480 FLUIDO. 1080P E O MAIS NITIDO.",
-#else
         "520P E O PADRAO FLUIDO. 720P E MAIS NITIDO.",
-#endif
         "AUTOMATICA E A RECOMENDADA. VALE AO REABRIR.",
         "ENVIA A IMAGEM P/ TV EM PARALELO.",
         "DOIS NUCLEOS DESENHAM A TELA JUNTOS.",
@@ -31216,10 +27331,7 @@ static void draw_options_menu() {
         "AJUSTA O DETALHE DISTANTE A RESOLUCAO.",
         "ECONOMIZA NO QUE ESTA LONGE DE VOCE.",
         "NA CHUVA, SUAVIZA A IMAGEM P/ NAO TRAVAR.",
-        "MOSTRA OS FPS NO CANTO DA TELA.",
-        "LONGE VE MAIS CIDADE. PODE PESAR NO FPS.",
-        "TOQUE NO BACK TAMBEM MUDA A CAMERA.",
-        "SO APK: ANALOGICO OU SETAS A ESQUERDA."};
+        "PREDIOS E RUAS COM TEXTURA. DESLIGUE SE PESAR."};
     // janela de 8 linhas seguindo a selecao (v0.6.5: 13 opcoes)
     int first = g_options_sel - 3;
     if (first > OPTIONS_N - 8) first = OPTIONS_N - 8;
@@ -31550,7 +27662,7 @@ static void draw_pause_menu() {
         if (i == g_pause_sel)
             rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
                    title_h + 4, 0x37474F, 255);
-        char buf[96];
+        char buf[48];
         snprintf(buf, sizeof(buf), "%s %.70s", i == g_pause_sel ? ">" : " ",
                  PAUSE_OPTS[i]);
         draw_text_shadow_f(bx + pad_x, cy, buf,
@@ -31624,38 +27736,16 @@ static void spawn_initial_world() {
     campaign_apply_rubble(); // v0.5.0 destrocos salvos
     g_cam_yaw = P.yaw;
     g_cam_pitch = 0.32f;
-    // v1.2.5 (Arthur): nenhum carro nasce na frente da
-    // garagem e as motos nao nascem no meio da rua: ficam
-    // estacionadas na borda sul da garagem, fora da via.
-    // RNG preservado p/ nao deslocar o resto do mundo.
-    {
-        // carro inicial na guia do lado oposto, sem bloquear
-        // a saida da garagem (RNG igual ao de antes: carro e
-        // moto consomem, chopper/esportiva nao)
-        spawn_vehicle(5.8f, P.z + 6.0f, 0.0f, 0, false);
-        spawn_vehicle(GARAGE_X - 3.0f, GARAGE_Z + 7.5f,
-                      (float)M_PI * 0.5f, VT_MOTO, false);
-        uint32_t rng_keep = g_rng;
-        spawn_vehicle(GARAGE_X, GARAGE_Z + 7.5f,
-                      (float)M_PI * 0.5f, VT_CHOPPER, false,
-                      0x6A1B9A);
-        spawn_vehicle(GARAGE_X + 3.0f, GARAGE_Z + 7.5f,
-                      (float)M_PI * 0.5f, VT_MOTO_SPORT, false,
-                      0xC62828);
-        g_rng = rng_keep;
-    }
+    // starter vehicles near spawn + parked ones around town + traffic
+    spawn_vehicle(P.x + 2.5f, P.z + 6.0f, 0.0f, 0, false);
+    spawn_vehicle(P.x - 3.5f, P.z + 14.0f, 0.0f, 1, false);
     for (int i = 0; i < 10; i++) {
         float x = road_line(1 + rnd_int(GRID - 1)) +
                   (rnd_f() < 0.5f ? 5.2f : -5.2f);
         float z = rnd_range(-CITY_HALF + 30, CITY_HALF - 30);
-        int vt125 = random_vehicle_type(false);
-        if (is_moto(vt125)) vt125 = VT_SEDAN; // v1.2.5
-        bool front_garage = x > -9.0f && x < 9.0f &&
-                            z > 12.0f && z < 38.0f;
-        if (!front_garage &&
-            len2_xz(x - P.x, z - P.z) > 40.0f)
+        if (len2_xz(x - P.x, z - P.z) > 40.0f)
             spawn_vehicle(x, z, rnd_f() < 0.5f ? 0.0f : (float)M_PI,
-                          vt125, false);
+                          random_vehicle_type(false), false);
     }
     ensure_special_vehicles(); // onibus/viatura/barcos (etapa 2)
     for (int i = 0; i < 13; i++) spawn_traffic_far();
@@ -31717,12 +27807,12 @@ static int pause_frame(const Input &in) {
     // v3.20 secret code in pause (consumed = no menu action)
     if (konami_feed(in, g_frame_dt, &g_pause_sel)) return 0;
     if (in.pressed(XEX_PAD_UP)) {
-        do { g_pause_sel = (g_pause_sel + 12) % 13; }
+        do { g_pause_sel = (g_pause_sel + 11) % 12; }
         while (g_pause_sel == 7 && !g_dev_unlocked);
         sfx(700, 700, 0.05f, 0.1f, 2);
     }
     if (in.pressed(XEX_PAD_DOWN)) {
-        do { g_pause_sel = (g_pause_sel + 1) % 13; }
+        do { g_pause_sel = (g_pause_sel + 1) % 12; }
         while (g_pause_sel == 7 && !g_dev_unlocked);
         sfx(700, 700, 0.05f, 0.1f, 2);
     }
@@ -31746,13 +27836,8 @@ static int pause_frame(const Input &in) {
         for (int i = 0; i < 3; i++) g_outfit_preview[i] = g_outfit[i];
         g_overlay = OV_OUTFIT;
         break;
-    case 10: // v1.2.5 salvar quando quiser, sem sair
-        g_overlay = OV_NONE;
-        set_msg(save_game() ? "JOGO SALVO."
-                            : "NAO FOI POSSIVEL SALVAR!");
-        break;
-    case 11: return_to_title(); break; // VOLTAR AO INICIO (LAN)
-    case 12: save_game(); lan_shutdown(); return 1;
+    case 10: return_to_title(); break; // VOLTAR AO INICIO (LAN)
+    case 11: save_game(); lan_shutdown(); return 1;
     }
     return 0;
 }
@@ -31833,11 +27918,11 @@ static void draw_jobs_world() {
         float ox2 = cosf(a2) * 2.6f, oz2 = sinf(a2) * 2.6f;
         quad_world(V3(tx + ox, 0, tz + oz), V3(tx + ox2, 0, tz + oz2),
                    V3(tx + ox2, 16.0f, tz + oz2), V3(tx + ox, 16.0f, tz + oz),
-                   col, pillar_alpha(tx, tz, 42));
+                   col, 42);
     }
     quad_world(V3(tx - 3.4f, 0.10f, tz - 3.4f), V3(tx + 3.4f, 0.10f, tz - 3.4f),
                V3(tx + 3.4f, 0.10f, tz + 3.4f), V3(tx - 3.4f, 0.10f, tz + 3.4f),
-               col, pillar_alpha(tx, tz, 80));
+               col, 80);
     draw_box(V3(tx, 5.2f + bob, tz), 0.7f, 0.7f, 0.7f,
              g_time * 2.2f, col);
     // package waiting at the pickup point
@@ -31851,29 +27936,6 @@ static void draw_jobs_world() {
 // and in the player's hand. Local +Z is the barrel direction.
 static void draw_weapon_model(float x, float y, float z, float yaw,
                               int weapon, float sc, float pitch) {
-    // v1.1.6 armas Quaternius exatas de perto (<62 m); longe e
-    // armas sem equivalente (RPG/minigun/faca/arremessaveis)
-    // seguem no desenho leve de caixas abaixo.
-    {
-        int qg = -1; float qlen = 0.5f;
-        switch (weapon) {
-        case W_PISTOL: case W_GOLD_PISTOL: qg = 0; qlen = 0.48f; break;
-        case W_SMG: qg = 1; qlen = 0.88f; break;
-        case W_SHOTGUN: qg = 2; qlen = 1.18f; break;
-        case W_SNIPER: qg = 3; qlen = 1.48f; break;
-        case W_REVOLVER: qg = 4; qlen = 0.52f; break;
-        case W_GHOST_RIFLE: qg = 5; qlen = 1.15f; break;
-        case W_AUTO_SHOTGUN: qg = 6; qlen = 1.02f; break;
-        default: break;
-        }
-        float qd2 = dist2_xz(x - cam_pos.x, z - cam_pos.z);
-        if (qg >= 0 && qd2 < 62.0f * 62.0f) {
-            draw_qgun(*QGUNS[qg], x, y, z, yaw, pitch,
-                      qlen * sc,
-                      weapon == W_GOLD_PISTOL ? 0xD4A017 : 0);
-            return;
-        }
-    }
     float s = sinf(yaw), c = cosf(yaw);
     auto part = [&](float lx, float ly, float lz, float hx, float hy,
                     float hz, uint32_t col) {
@@ -32328,35 +28390,19 @@ static void draw_tunnel() {
         if (!n.active) continue;
         draw_shadow_blob(n.x, n.z, 0.7f, 90,
                          (metro ? METRO_PLAT_Y : sewer_ground(n.z)) + 0.14f);
-        PersonAnim na = loco_anim(n.kind == 1 ? 3.4f : 1.7f,
-                                  n.phase, 700 + i * 31, false);
-        if (n.kind == 1) aim_upper(na, 0.05f, false, -1.0f);
-        else if (n.kind == 2) na = idle_anim(700 + i * 31, true);
         draw_person(n.x, metro ? METRO_PLAT_Y : sewer_ground(n.z), n.z, n.yaw,
                     n.kind == 1 ? 0xC0392B :
                     n.kind == 2 ? 0xF9A825 : 0x1ABC9C,
                     n.phase, n.kind == 1, false, n.kind == 1,
-                    700 + i * 31, n.kind == 1 ? PED_RIVAL : -1,
-                    POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0, &na);
-    }
-    for (int i = 0; i < 12; i++) { // v1.1.9 Death01 visual
-        const AnimCorpse &cp = g_corpses[i];
-        if (!cp.active || !cp.interior) continue;
-        float ct = g_time - cp.t0;
-        if (ct > 2.7f) continue;
-        PersonAnim da = death_anim(ct);
-        draw_person(cp.x, cp.y, cp.z, cp.yaw, cp.color, 0, false,
-                    false, false, cp.seed, cp.kind, POSE_DEAD, 0,
-                    -1.0f, 0, 0, 0, 0, &da);
+                    700 + i * 31, n.kind == 1 ? PED_RIVAL : -1);
     }
     draw_shadow_blob(P.x, P.z, 0.8f, 90,
                      (metro ? metro_ground(P.x, P.z) : sewer_ground(P.z)) + 0.14f);
-    PersonAnim pla = player_anim();
     draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                 P.aiming && g_melee_t <= 0, P.crouch, false, 1001, -1,
                 POSE_NORMAL, 0,
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur : -1.0f,
-                g_melee_kind, outfit_pants(), outfit_cap(), 0, &pla);
+                g_melee_kind, outfit_pants(), outfit_cap());
     if (!P.holstered && P.aiming) {
         float s2 = sinf(P.yaw), c2 = cosf(P.yaw);
         draw_weapon_model(P.x + c2 * 0.30f + s2 * 0.85f,
@@ -32366,7 +28412,7 @@ static void draw_tunnel() {
     } else if (!P.holstered) {
         V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
                                    P.walk_phase, false, P.crouch,
-                                   1001, POSE_NORMAL, &pla);
+                                   1001);
         draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f, wr.y - 0.08f,
                           wr.z + cosf(P.yaw) * 0.05f, P.yaw,
                           P.weapon, 1.0f,
@@ -32457,10 +28503,8 @@ static void draw_bank_interior() {
     // balcao + caixa no terreo
     draw_box(V3(0, 0.55f, -4.15f), 7.6f, 0.55f, 0.45f, 0,
              0x6D4C41, 0x8D6E63);
-    { PersonAnim ca = idle_anim(308, true);
-      draw_person(3.9f, 0, -5.35f, 0, 0x37474F, 0, false, false,
-                  false, 308, -1, POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0,
-                  &ca); }
+    draw_person(3.9f, 0, -5.35f, 0, 0x37474F, 0, false, false,
+                false, 308, -1);
     draw_label_world(3.9f, 2.55f, -5.35f, "CAIXA", 0xFFE082, 1);
     // cofre no 3o andar
     float vy = bank_floor_y(2);
@@ -32496,31 +28540,26 @@ static void draw_bank_interior() {
         if (!g.active) continue;
         draw_shadow_blob(g.x, g.z, 0.7f);
         if (g.dead) {
-            PersonAnim da = death_anim(2.4f);
-            draw_person(g.x, g.y, g.z, g.yaw, 0x2456A6, 0, false,
-                        false, false, 900 + i * 17, PED_POLICE,
-                        POSE_DEAD, 0, -1.0f, 0, 0, 0, 0, &da);
+            draw_box(V3(g.x, g.y + 0.25f, g.z), 0.45f, 0.25f,
+                     0.9f, g.yaw, 0x2456A6);
             continue;
         }
-        { PersonAnim ga = guard_anim(g.hurt_t);
-          draw_person(g.x, g.y, g.z, g.yaw, 0x2456A6, g.phase,
-                      true, false, true, 900 + i * 17, PED_POLICE,
-                      POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0, &ga); }
+        draw_person(g.x, g.y, g.z, g.yaw, 0x2456A6, g.phase,
+                    true, false, true, 900 + i * 17, PED_POLICE);
         if (g.hurt_t > 0)
             draw_label_world(g.x, g.y + 2.3f, g.z, "!", 0xFF8A65, 1);
     }
     draw_shadow_blob(P.x, P.z, 0.8f);
-    PersonAnim pla = player_anim();
     draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                 P.aiming && g_melee_t <= 0, P.crouch, false, 1001,
                 -1, POSE_NORMAL, 0,
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur
                               : -1.0f,
-                g_melee_kind, outfit_pants(), outfit_cap(), 0, &pla);
+                g_melee_kind, outfit_pants(), outfit_cap());
     if (!P.holstered) {
         V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
                                    P.walk_phase, false, P.crouch,
-                                   1001, POSE_NORMAL, &pla);
+                                   1001);
         draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f, wr.y - 0.08f,
                           wr.z + cosf(P.yaw) * 0.05f, P.yaw,
                           P.weapon, 1.0f,
@@ -32586,14 +28625,12 @@ static void draw_interior() {
              0x8D6E63);
     // clerk behind the counter (banco: beside the vault)
     float clerk_x = g_interior == 8 ? 3.9f : 0.0f;
-    PersonAnim cla = idle_anim(300 + g_interior, true);
     draw_person(clerk_x, 0, -5.35f, 0,
                 guns ? 0x4A148C : food ? 0xF9A825 :
                 g_interior == 8 ? 0x37474F :
                 g_interior == 9 ? 0x2456A6 : 0xECEFF1, 0,
                 false, false, false, 300 + g_interior,
-                g_interior == 9 ? PED_POLICE : -1, POSE_NORMAL, 0,
-                -1.0f, 0, 0, 0, 0, &cla);
+                g_interior == 9 ? PED_POLICE : -1);
     draw_label_world(clerk_x, 2.55f, -5.35f,
                      guns ? "VENDEDOR" : food ? "ATENDENTE" :
                      g_interior == 8 ? "CAIXA" :
@@ -32742,12 +28779,11 @@ static void draw_interior() {
     }
     // player + held weapon model
     draw_shadow_blob(P.x, P.z, 0.8f);
-    PersonAnim pla = player_anim();
     draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                 P.aiming && g_melee_t <= 0, P.crouch, false, 1001, -1,
                 POSE_NORMAL, 0,
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur : -1.0f,
-                g_melee_kind, outfit_pants(), outfit_cap(), 0, &pla);
+                g_melee_kind, outfit_pants(), outfit_cap());
     if (!P.holstered) { // v3.4 holster hides; v3.16 hand grip
         if (P.aiming) {
             float s = sinf(P.yaw), c = cosf(P.yaw);
@@ -32758,8 +28794,7 @@ static void draw_interior() {
         } else {
             V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
                                        P.walk_phase, false,
-                                       P.crouch, 1001, POSE_NORMAL,
-                                       &pla);
+                                       P.crouch, 1001);
             draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f,
                               wr.y - 0.08f,
                               wr.z + cosf(P.yaw) * 0.05f,
@@ -32943,27 +28978,10 @@ static void draw_island(int idx) {
             float z11 = is.z + sinf(a1) * rings[r + 1];
             uint32_t c = r == 0 ? 0xE4D29A :
                          idx == 1 ? 0x7A8B4F : 0x5E9E4A;
-            // v1.2.13 areia/grama da ilha texturizadas perto
-            float mcx = (x00 + x11) * 0.5f, mcz = (z00 + z11) * 0.5f;
-            if (tex_near_xz(mcx, mcz)) {
-                int itex = r == 0 ? TEX_SAND : TEX_GRASS;
-                float is = 1.0f / (r == 0 ? 9.0f : 6.0f);
-                uint32_t itint = r == 0 || idx != 1
-                                     ? 0xFFFFFF : 0xC8D8A8;
-                quad_world_tex(
-                    V3(x00, island_height(x00, z00) - 0.15f, z00),
-                    V3(x01, island_height(x01, z01) - 0.15f, z01),
-                    V3(x11, island_height(x11, z11), z11),
-                    V3(x10, island_height(x10, z10), z10),
-                    x00 * is, z00 * is, x01 * is, z01 * is,
-                    x11 * is, z11 * is, x10 * is, z10 * is,
-                    itex, itint);
-            } else {
-                quad_world(V3(x00, island_height(x00, z00) - 0.15f, z00),
-                           V3(x01, island_height(x01, z01) - 0.15f, z01),
-                           V3(x11, island_height(x11, z11), z11),
-                           V3(x10, island_height(x10, z10), z10), c);
-            }
+            quad_world(V3(x00, island_height(x00, z00) - 0.15f, z00),
+                       V3(x01, island_height(x01, z01) - 0.15f, z01),
+                       V3(x11, island_height(x11, z11), z11),
+                       V3(x10, island_height(x10, z10), z10), c);
         }
         // centre cap
         float x10 = is.x + cosf(a0) * rings[2];
@@ -33548,59 +29566,15 @@ static void draw_v319_world() {
                         g_patrol.z - fz * 0.6f),
                      1.05f, 0.65f, 1.3f, g_patrol.yaw, 0, 0,
                      0xECEFF1);
-        { PersonAnim ga = guard_anim(0);
-          draw_person(g_patrol.x + fx * 1.6f, 0.8f + bob,
-                      g_patrol.z + fz * 1.6f, g_patrol.yaw,
-                      0xC0392B, 0, true, false, true, 991, PED_RIVAL,
-                      POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0, &ga); }
+        draw_person(g_patrol.x + fx * 1.6f, 0.8f + bob,
+                    g_patrol.z + fz * 1.6f, g_patrol.yaw,
+                    0xC0392B, 0, true, false, true, 991, PED_RIVAL);
         draw_label_world(g_patrol.x, 3.4f, g_patrol.z, "PATRULHA",
-                         0xEF9A9A, 1);
-    }
-    // v1.2.12 barcos rivais de patrulha das ilhas, arma montada
-    for (int i = 0; i < 3; i++) {
-        if (!g_ipatrol[i].active) continue;
-        float px, pz, pyaw;
-        ipatrol_pos(i, px, pz, pyaw);
-        if (len2_xz(px - cam_pos.x, pz - cam_pos.z) > 260.0f)
-            continue;
-        float bob = sinf(g_time * 1.8f + i * 2.1f) * 0.11f;
-        float fx = fwd_x(pyaw), fz = fwd_z(pyaw);
-        draw_box_rot(V3(px, 0.38f + bob, pz), 1.45f, 0.55f,
-                     3.7f, pyaw, 0, 0, 0x4E342E, 0x6D4C41);
-        draw_box_rot(V3(px + fx * 3.9f, 0.40f + bob,
-                        pz + fz * 3.9f),
-                     0.65f, 0.48f, 0.8f, pyaw, 0, 0, 0x4E342E);
-        draw_box_rot(V3(px - fx * 1.2f, 1.15f + bob,
-                        pz - fz * 1.2f),
-                     1.05f, 0.62f, 1.25f, pyaw, 0, 0, 0xECEFF1);
-        draw_box_rot(V3(px - fx * 1.2f, 1.86f + bob,
-                        pz - fz * 1.2f),
-                     1.12f, 0.08f, 1.32f, pyaw, 0, 0, 0xB71C1C);
-        // metralhadora montada na proa, apontando p/ o jogador
-        float gx = px + fx * 2.2f, gz = pz + fz * 2.2f;
-        float gyaw = len2_xz(P.x - gx, P.z - gz) < 85.0f
-                         ? atan2f(P.x - gx, P.z - gz) : pyaw;
-        float gfx = fwd_x(gyaw), gfz = fwd_z(gyaw);
-        draw_box_rot(V3(gx, 1.05f + bob, gz), 0.16f, 0.42f,
-                     0.16f, gyaw, 0, 0, 0x263238); // pedestal
-        draw_box_rot(V3(gx + gfx * 0.35f, 1.52f + bob,
-                        gz + gfz * 0.35f),
-                     0.13f, 0.16f, 0.85f, gyaw, 0, 0,
-                     0x212121); // corpo/cano da arma
-        draw_box_rot(V3(gx - gfx * 0.25f, 1.42f + bob,
-                        gz - gfz * 0.25f),
-                     0.30f, 0.22f, 0.34f, gyaw, 0, 0,
-                     0x37474F); // caixa de municao
-        { PersonAnim ga = guard_anim(0);
-          draw_person(gx - gfx * 0.75f, 0.85f + bob,
-                      gz - gfz * 0.75f, gyaw, 0xB71C1C, 0,
-                      true, false, true, 990 + i, PED_RIVAL,
-                      POSE_NORMAL, 0, -1.0f, 0, 0, 0, 0, &ga); }
-        draw_label_world(px, 3.6f, pz, "PATRULHA RIVAL",
                          0xEF9A9A, 1);
     }
 }
 static void draw_scene_inner() {
+    facades_frame_begin(); // v1.2.0 fachadas/decalques HD
     g_person_tris = 0;
     if (g_interior) { // v3.14: sem chuva dentro
         g_weather_drops_drawn = 0;
@@ -33615,17 +29589,17 @@ static void draw_scene_inner() {
     draw_ground();
     { // v3.14 etapa 2: piers de madeira + ponto de onibus
         auto pier = [&](bool east) {
-            float cx = east ? CITY_HALF + 24.0f : PIER_SOUTH_X;
-            float cz = east ? PIER_EAST_Z : CITY_HALF + 24.0f;
+            float cx = east ? CITY_HALF + 12.5f : PIER_SOUTH_X;
+            float cz = east ? PIER_EAST_Z : CITY_HALF + 12.5f;
             if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) >
                 240.0f * 240.0f) return;
             // conves de tabuas (topo ~0.25) + postes na agua
             draw_box(V3(cx, 0.12f, cz),
-                     east ? 9.0f : 3.0f, 0.13f,
-                     east ? 3.0f : 9.0f, 0, 0x8D6E63, 0xA1887F);
+                     east ? 20.5f : 3.0f, 0.13f,
+                     east ? 3.0f : 20.5f, 0, 0x8D6E63, 0xA1887F);
             // v0.7.1 juntas das tabuas + vigas de borda
             for (int k = -4; k <= 4; k++) {
-                float off71 = k * 2.0f;
+                float off71 = k * 4.4f;
                 if (east)
                     quad_world(V3(cx + off71 - 0.14f, 0.27f,
                                   cz - 3.0f),
@@ -33650,12 +29624,12 @@ static void draw_scene_inner() {
             for (int sd = -1; sd <= 1; sd += 2)
                 draw_box(V3(east ? cx : cx + sd * 2.95f, 0.30f,
                             east ? cz + sd * 2.95f : cz),
-                         east ? 9.0f : 0.16f, 0.16f,
-                         east ? 0.16f : 9.0f, 0, 0x5D4037);
+                         east ? 20.5f : 0.16f, 0.16f,
+                         east ? 0.16f : 20.5f, 0, 0x5D4037);
             for (int k = -3; k <= 3; k++)
                 for (int sd = -1; sd <= 1; sd += 2) {
-                    float px = east ? cx + k * 2.6f : cx + sd * 2.6f;
-                    float pz = east ? cz + sd * 2.6f : cz + k * 2.6f;
+                    float px = east ? cx + k * 6.0f : cx + sd * 2.6f;
+                    float pz = east ? cz + sd * 2.6f : cz + k * 6.0f;
                     draw_box(V3(px, -0.35f, pz), 0.22f, 0.75f,
                              0.22f, 0, 0x5D4037);
                 }
@@ -33670,7 +29644,7 @@ static void draw_scene_inner() {
             float pd71 = dist2_xz(cx - cam_pos.x, cz - cam_pos.z);
             if (pd71 < 125.0f * 125.0f) {
                 for (int k = 0; k < 4; k++) {
-                    float along71 = -7.0f + k * 4.6f;
+                    float along71 = -12.0f + k * 9.0f;
                     for (int sd = -1; sd <= 1; sd += 2) {
                         float bx71 = east ? cx + along71
                                           : cx + sd * 2.45f;
@@ -33683,8 +29657,8 @@ static void draw_scene_inner() {
                 }
                 // caixas e barris na raiz e perto da ponta
                 const float crate71[4][3] = {
-                    {-7.6f, -2.1f, 0}, {-6.2f, -2.2f, 1},
-                    {5.8f, 2.15f, 1}, {7.2f, 2.05f, 0}};
+                    {-16.0f, -2.1f, 0}, {-14.6f, -2.2f, 1},
+                    {13.5f, 2.15f, 1}, {15.2f, 2.05f, 0}};
                 for (int k = 0; k < 4; k++) {
                     float along71 = crate71[k][0];
                     float side71 = crate71[k][1];
@@ -33704,7 +29678,7 @@ static void draw_scene_inner() {
                 }
                 // pneus pendurados na lateral
                 for (int k = 0; k < 3; k++) {
-                    float along71 = -5.0f + k * 5.0f;
+                    float along71 = -6.0f + k * 10.0f;
                     float bx71 = east ? cx + along71 : cx + 3.15f;
                     float bz71 = east ? cz + 3.15f : cz + along71;
                     draw_box(V3(bx71, -0.05f, bz71),
@@ -33879,13 +29853,11 @@ static void draw_scene_inner() {
         {
             bool armed_draw = p.kind != PED_CIV && p.kind != PED_CORRUPT;
             if (holster_calm() && !is_mission_ped(i)) armed_draw = false;
-            bool aiming_draw = armed_draw && p.shoot_cd > 0.15f &&
-                               p.melee_t <= 0 && p.reload_t <= 0;
-            PersonAnim na = ped_anim(p, armed_draw, aiming_draw,
-                                     100 + i * 37 + p.kind * 11);
             draw_person(p.x, pfeet, p.z, p.yaw,
-                        p.color, p.phase, aiming_draw,
-                        p.crouching,
+                        p.color, p.phase,
+                        armed_draw && p.shoot_cd > 0.15f &&
+                            p.melee_t <= 0 && p.reload_t <= 0,
+                        p.crouching || p.reload_t > 0,
                         armed_draw && p.melee_t <= 0,
                         100 + i * 37 + p.kind * 11, p.kind,
                         p.knock_t > 0 ? POSE_DEAD :
@@ -33893,7 +29865,7 @@ static void draw_scene_inner() {
                         p.stagger_t > 0 ? -0.32f : 0.0f,
                         p.melee_t > 0 ? 1.0f - p.melee_t / 0.32f
                                       : -1.0f,
-                        p.melee_kind, 0, 0, 0, &na);
+                        p.melee_kind);
         }
         if (p.camp_weapon == W_SNIPER || p.camp_weapon == W_RPG ||
             p.camp_weapon == W_SHOTGUN) {
@@ -33911,21 +29883,8 @@ static void draw_scene_inner() {
             draw_label_world(p.x, pfeet + 2.6f + bob, p.z, "$", 0xFFD54F, 1);
         }
     }
-    for (int i = 0; i < 12; i++) { // v1.1.9 Death01 visual
-        const AnimCorpse &cp = g_corpses[i];
-        if (!cp.active || cp.interior) continue;
-        float ct = g_time - cp.t0;
-        if (ct > 2.7f) continue;
-        if (dist2_xz(cp.x - cam_pos.x, cp.z - cam_pos.z) >
-            g_actor_dist * g_actor_dist) continue;
-        PersonAnim da = death_anim(ct);
-        draw_person(cp.x, cp.y, cp.z, cp.yaw, cp.color, 0, false,
-                    false, false, cp.seed, cp.kind, POSE_DEAD, 0,
-                    -1.0f, 0, 0, 0, 0, &da);
-    }
     if (P.vehicle < 0 && P.heli < 0 && !sniper_scope_active()) {
         draw_shadow_blob(P.x, P.z, 0.8f);
-        PersonAnim pla = player_anim();
         draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
                     P.aiming && g_melee_t <= 0, P.crouch, false,
                     1001, -1, g_bail_roll_t > 0 ? POSE_ROLL :
@@ -33933,8 +29892,7 @@ static void draw_scene_inner() {
                     POSE_NORMAL, 0,
                     g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur
                                   : -1.0f,
-                    g_melee_kind, outfit_pants(), outfit_cap(), 0,
-                    &pla);
+                    g_melee_kind, outfit_pants(), outfit_cap());
         if (!P.holstered && g_melee_t <= 0) {
             if (P.aiming) { // LT: unchanged, aligned to crosshair
                 float s = sinf(P.yaw), c = cosf(P.yaw);
@@ -33945,8 +29903,7 @@ static void draw_scene_inner() {
             } else { // v3.16 grip in the right hand, swinging
                 V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
                                            P.walk_phase, false,
-                                           P.crouch, 1001,
-                                           POSE_NORMAL, &pla);
+                                           P.crouch, 1001);
                 draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f,
                                   wr.y - 0.08f,
                                   wr.z + cosf(P.yaw) * 0.05f,
@@ -34607,12 +30564,6 @@ static void draw_defeat() {
          0x90A4AE);
 }
 static void draw_hud(bool paused, float show_controls_t) {
-    if (g_show_fps && !paused) { // v1.1.5 so pelas OPCOES
-        char fps_buf[24];
-        snprintf(fps_buf, sizeof(fps_buf), "%d FPS",
-                 (int)lroundf(g_fps_ema));
-        draw_text_shadow_f(6, 6, fps_buf, 0xB9F6CA, 1.0f);
-    }
     char buf[128];
     const float u = (float)g_rw / 512.0f;
     auto S = [&](float v) { return (int)lroundf(v * u); };
@@ -34910,10 +30861,7 @@ static void draw_hud(bool paused, float show_controls_t) {
         for (int d = 0; d < DIST_N; d++) {
             float tx, tz;
             terr_point(d, tx, tz);
-            // v1.2.12 so perto mesmo (centro do bairro nao
-            // polui o minimapa de longe nem o HUD 144p)
-            if (len2_xz(tx - P.x, tz - P.z) < 40.0f &&
-                mm_pt_near(tx, tz, x, y))
+            if (mm_pt_near(tx, tz, x, y))
                 draw_map_icon(ICON_FLAG, x, y, icon_s - 1, true);
         }
     }
@@ -35083,7 +31031,7 @@ static void draw_hud(bool paused, float show_controls_t) {
     }
 
     if (P.vehicle >= 0 &&
-        !is_boat(g_vehicles[P.vehicle].type)) { // tanque
+        g_vehicles[P.vehicle].type != VT_BOAT) { // tanque
         const Vehicle &v = g_vehicles[P.vehicle];
         int by = g_rh - MY0 - (int)ceilf(7.0f * ts);
         int rows = v.mods.nitro ? 2 : 1; // v0.4.12
@@ -35470,7 +31418,7 @@ static void draw_hud(bool paused, float show_controls_t) {
         else if (in_garage_zone(v.x, v.z))
             snprintf(prompt_buf, sizeof(prompt_buf), "RB: GUARDAR VEICULO (%d/6)",
                      g_garage_n);
-        else if (is_boat(v.type))
+        else if (v.type == VT_BOAT)
             snprintf(prompt_buf, sizeof(prompt_buf),
                      fabsf(v.speed) >= 6.0f
                          ? "BARCO: A ANCORA - SEGURE Y PULA NA AGUA"
@@ -35480,13 +31428,21 @@ static void draw_hud(bool paused, float show_controls_t) {
                  fabsf(v.speed) < 6.0f)
             snprintf(prompt_buf, sizeof(prompt_buf),
                      "VIATURA: SEGURE CLIQUE ESQ SIRENE (TOQUE BUZINA)");
-        else if (is_moto(v.type) && v.speed >= 7.0f &&
+        else if (v.type == VT_MOTO && v.speed >= 7.0f &&
                  v.wheelie < 0.12f)
             snprintf(prompt_buf, sizeof(prompt_buf),
-                     "PUXE O ANALOGICO P/ BAIXO: EMPINAR - A DERRA");
-        else if (is_moto(v.type) && v.wheelie >= 0.12f)
+#ifdef ANDROID
+                     "SEGURE EMPINAR: LEVANTAR A MOTO");
+#else
+                     "PUXE O ANALOGICO P/ BAIXO: EMPINAR");
+#endif
+        else if (v.type == VT_MOTO && v.wheelie >= 0.12f)
             snprintf(prompt_buf, sizeof(prompt_buf),
+#ifdef ANDROID
                      "EMPINANDO! EMPURRE O ANALOGICO P/ CIMA");
+#else
+                     "EMPINANDO! SOLTE A OU LT P/ ABAIXAR");
+#endif
         else if (fabsf(v.speed) >= 6.0f)
             snprintf(prompt_buf, sizeof(prompt_buf),
                      "SEGURE Y: PULAR DO CARRO - LB: ARMAS");
@@ -35636,7 +31592,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             "DICA: ANALOGICO ESQUERDO ANDA - SEGURE A CORRE",
             "DICA: ANALOGICO DIREITO CAMERA - X/B PULA",
             "DICA: ENCOSTE NUM CARRO E APERTE Y P/ ENTRAR",
-            "DICA: SEGURE BACK P/ MAPA - X NO OBJETIVO LIGA A SETA",
+            "DICA: BACK MAPA - X NO OBJETIVO LIGA A SETA",
             "DICA: PERTO DO OBJETIVO, RB INICIA A MISSAO",
             "DICA: D-PAD CIMA ABRE O CELULAR (LONGE DE GENTE)",
             "DICA: SEGURE LT P/ MIRAR - RT ATIRA MIRANDO",
@@ -35784,7 +31740,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             "VEICULO",
             "  RT ACELERAR  LT FREIO/RE  ESQ VIRAR",
             "  A FREIO MAO  SEGURE B NITRO  CLIQUE ESQ BUZINA",
-            "  MOTO: PUXAR ANALOGICO P/ BAIXO EMPINA, A DERRA",
+            "  MOTO: PUXAR ANALOGICO ESQ. P/ BAIXO EMPINA",
             "  VIATURA: SEGURE CLIQUE ESQ = SIRENE",
             "  BARCO (PIER): Y ENTRA/SAI  A ANCORA",
             "  Y SAI DEVAGAR - SEGURE Y PULA DO CARRO",
@@ -35795,8 +31751,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             "  A FREIO  RB METRALHADORA  B FOGUETE",
             "  TOQUE Y SAIR POUSADO",
             "GERAL",
-            "  BACK CAMERA (3 DISTANCIAS) - SEGURE BACK: MAPA",
-            "  MAPA: D-PAD FILTRO, ANALOG ZOOM/PAN, TOQUE BACK FECHA",
+            "  BACK MAPA: D-PAD FILTRO, ANALOG ZOOM/PAN",
             "  MAPA: X NO OBJETIVO LIGA A SETA",
             "  MAPA: X LONGE DELE COLOCA SEU MARCADOR",
             "  CAMPANHA: RB INICIA OBJETIVO NO MARCADOR",
@@ -35823,14 +31778,13 @@ static void draw_hud(bool paused, float show_controls_t) {
             " RT SEM LT SOCA/CHUTA - FACA LT+RT ARREMESSA",
             " LB COBERTURA/ARMAS  LB+RT/LT ASSISTENCIA",
             "VEICULO: RT ACELERA LT FREIO",
-            " A FREIO MAO/DERRA MOTO  B NITRO  BUZINA",
-            " MOTO: PUXAR ANALOGICO P/ BAIXO EMPINA",
+            " A FREIO MAO/MOTO EMPINA  B NITRO  BUZINA",
             " VIATURA SEGURE CLIQUE: SIRENE",
             " Y SAI DEVAGAR  SEGURE Y PULA",
             " RB ATIRA (UMA MAO)  LB ARMAS",
             "HELI: RT SOBE LT DESCE",
             " A FREIO RB TIRO B FOGUETE Y SAI",
-            "BACK CAMERA - SEGURE BACK MAPA - START PAUSA",
+            "BACK MAPA (X SETA/MARCADOR) START PAUSA",
             "OBJETIVO PERTO: RB INICIA - SEGURE BAIXO CANCELA",
             "D-PAD CIMA ALIADO/CELULAR/CORRIDA",
             "POSTO RB ABASTECE - CHUVA ESCORREGA",
@@ -35902,21 +31856,14 @@ static void update_camera(float dt) {
     float ty = P.y + (P.heli >= 0 ? 2.4f : P.aiming ? 1.9f :
                       g_cover_on ? 1.15f : 1.55f) -
                g_land_dip * 0.45f;
-    // v1.1.5 Back: 3 distancias (perto/media/longe) a pe e de
-    // carro, proporcionais ao veiculo. Mirando/interior/cobertura
-    // mantem a distancia propria (jogabilidade nao muda).
-    static const float CAM_MUL[3] = {0.68f, 1.0f, 1.45f};
-    float cam_mul = CAM_MUL[clampi(g_cam_sel, 0, 2)];
-    float dist = P.heli >= 0 ? 17.5f * cam_mul :
+    float dist = P.heli >= 0 ? 17.5f :
                  P.vehicle >= 0
                      ? (g_vehicles[P.vehicle].type == VT_BUS ? 15.5f :
-                        is_boat(g_vehicles[P.vehicle].type)
-                            ? 14.5f :
-                        is_moto(g_vehicles[P.vehicle].type)
-                            ? 9.8f : 11.5f) * cam_mul :
+                        g_vehicles[P.vehicle].type == VT_BOAT
+                            ? 14.5f : 11.5f) :
                  g_interior ? (P.aiming ? 3.2f : 6.2f) :
                  g_cover_on && !P.aiming ? 5.6f :
-                 lerpf(7.8f * cam_mul, 4.4f, g_aim_cam_t);
+                 lerpf(7.8f, 4.4f, g_aim_cam_t);
     float cp = cosf(g_cam_pitch), sp = sinf(g_cam_pitch);
     V3 fwd(fwd_x(g_cam_yaw) * cp, -sp, fwd_z(g_cam_yaw) * cp);
     // screen-right on the ground (facing +Z, right is -X)
@@ -36184,9 +32131,7 @@ int main(int, char **) {
     resolution_init(0);
     { // host sim pinned for deterministic checks; HOST_TIER=n benchmarks
         const char *ht = getenv("HOST_TIER");
-        // v1.2.14: padrao do jogo e HD, mas a suite mede em
-        // 854x480 (tetos calibrados); HOST_TIER mede o HD
-        set_tier(ht ? atoi(ht) : TIER_854);
+        if (ht) set_tier(atoi(ht));
     }
 #else
     resolution_init(g_surface_w);
@@ -36200,6 +32145,8 @@ int main(int, char **) {
 
     present_loading(20, "GERANDO A CIDADE");
     gen_city();
+    present_loading(45, "MONTANDO AS FACHADAS");
+    facades_init(); // descompacta as texturas do MegaKit
     present_loading(55, "CARREGANDO SEU PROGRESSO");
     spawn_initial_world();
     present_loading(80, "PREPARANDO A REDE");
@@ -36274,49 +32221,34 @@ int main(int, char **) {
         // below so physics stays stable and game speed correct at low fps
         float dt = clampf(dt_raw, 0.001f, 0.1f);
 
-        // v1.1.5 Back (Arthur): toque alterna a distancia da
-        // camera (perto/media/longe); segurar abre/fecha o mapa
-        // grande. Com o mapa aberto, toque fecha. Back+Start
-        // segurado sai do jogo. No menu inicial, Back volta.
+        // Back: toque abre/fecha o mapa grande. Segurar nao faz
+        // nada na versao de jogador (sem contador). Back+Start
+        // segurado sai do jogo, nunca com o Guide aberto. No
+        // menu inicial, Back volta uma tela.
         {
             static float back_hold_t = 0;
-            static bool back_map_done = false;
             bool back_held = (in.pad.buttons & XEX_PAD_BACK) &&
                              !(in.pad.buttons & XEX_PAD_START) &&
                              !lan_menu_active() && g_overlay == OV_NONE;
             if (back_held) {
                 back_hold_t += dt_raw;
-                if (back_hold_t >= 0.45f && !back_map_done) {
-                    back_map_done = true;
-                    g_bigmap = !g_bigmap;
-                    if (g_bigmap) {
-                        g_map_cur_x = P.x; g_map_cur_z = P.z;
-                        g_map_cx = 0; g_map_cz = 120.0f;
-                        g_map_zoom = 1.0f;
-                        if (g_tut_step == 3) {
-                            g_tut_step = 4; g_tut_t = 0;
-                        }
-                    }
-                }
             } else {
                 if ((in.prev.buttons & XEX_PAD_BACK) &&
                     !(in.pad.buttons & XEX_PAD_BACK) &&
                     !(in.prev.buttons & XEX_PAD_START) &&
                     !lan_menu_active() && g_overlay == OV_NONE &&
                     back_hold_t > 0.0f && back_hold_t < 0.45f) {
-                    if (g_bigmap) {
-                        g_bigmap = false;
-                    } else {
-                        g_cam_sel = (g_cam_sel + 1) % 3;
-                        save_config();
-                        set_msg(g_cam_sel == 0 ? "CAMERA PERTO" :
-                                g_cam_sel == 1 ? "CAMERA MEDIA" :
-                                                 "CAMERA LONGE");
-                        sfx(700, 700, 0.05f, 0.1f, 2);
+                    g_bigmap = !g_bigmap;
+                    if (g_bigmap) { // v3.21 cursor em voce
+                        g_map_cur_x = P.x; g_map_cur_z = P.z;
+                        g_map_cx = 0; g_map_cz = 120.0f;
+                        g_map_zoom = 1.0f;
+                    }
+                    if (g_bigmap && g_tut_step == 3) {
+                        g_tut_step = 4; g_tut_t = 0;
                     }
                 }
                 back_hold_t = 0;
-                back_map_done = false;
             }
         }
         if ((in.pad.buttons & XEX_PAD_BACK) && (in.pad.buttons & XEX_PAD_START) &&
@@ -36657,8 +32589,7 @@ int main(int, char **) {
             g_heat = 3.0f; P.hp = 72; P.armor = 40; P.money = 1234;
             P.weapon = W_SMG; P.ammo[W_SMG] = 87; P.vehicle = -1; P.aiming = false;
             set_msg("VOCE FOI PRESO! PERDEU ARMAS E METADE DO DINHEIRO.");
-            P.x += 24.0f; // v1.2.12 fora do ponto central (prompt RB)
-            for (int t = 0; t < TIER_1920; t++) { // 1080p so APK
+            for (int t = 0; t < TIER_N; t++) {
                 set_tier(t);
                 update_camera(0);
                 draw_scene();
@@ -36709,7 +32640,6 @@ int main(int, char **) {
                 g_clock_h = saved_clock; daynight_apply();
             }
             set_tier(TIER_854);
-            P.x -= 24.0f; // v1.2.12 restaura posicao do teste HUD
             // ---- v2.0 checks: garage/casa/heli/siege ----
             {
                 auto mk_input = [](uint16_t buttons, uint8_t rt, uint8_t lt,
@@ -37514,7 +33444,7 @@ int main(int, char **) {
                                          mk_input(XEX_PAD_A, 0, 0, 0, 0),
                                          1.0f / 60) &&
                                      g_lan_mode == LUI_OFF;
-                    g_overlay = OV_PAUSE; g_pause_sel = 12; // SAIR
+                    g_overlay = OV_PAUSE; g_pause_sel = 11; // SAIR (v0.7.0)
                     bool exit_ok = pause_frame(
                                        mk_input(XEX_PAD_A, 0, 0, 0, 0)) == 1;
                     g_overlay = OV_NONE;
@@ -39535,8 +35465,8 @@ int main(int, char **) {
                                 update_vehicles(fin, 1.0f / 60);
                             }
                         }
-                        bool fuel_use = g_vehicles[fvi].fuel < 79.8f &&
-                                        g_vehicles[fvi].fuel > 78.0f; // v1.2.5 consumo lento
+                        bool fuel_use = g_vehicles[fvi].fuel < 78.5f &&
+                                        g_vehicles[fvi].fuel > 70.0f;
                         g_vehicles[fvi].fuel = 0;
                         g_vehicles[fvi].speed = 0;
                         g_vehicles[fvi].vx = g_vehicles[fvi].vz = 0;
@@ -39729,12 +35659,9 @@ int main(int, char **) {
                         weather_reset();
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_UNDEFINED__) || \
     defined(__SANITIZE_THREAD__)
-                        bool perf_ok = storm_ms < clear_ms + 22.0;
+                        bool perf_ok = storm_ms < clear_ms + 12.0;
 #else
-                        // v1.2.14 teto recalibrado: distancia de
-                        // render maior + maquina compartilhada
-                        // (a v1.2.13 ja estourava os 3.0 aqui)
-                        bool perf_ok = storm_ms < clear_ms + 4.5;
+                        bool perf_ok = storm_ms < clear_ms + 3.0;
 #endif
                         bool v314_ok = wx_mid && wx_cloudy && wx_storm &&
                             drops_ok && indoor_ok && grip_ok &&
@@ -39803,10 +35730,10 @@ int main(int, char **) {
                         int nboat = 0;
                         for (int i = 0; i < MAX_VEHICLES; i++)
                             if (g_vehicles[i].active &&
-                                is_boat(g_vehicles[i].type))
+                                g_vehicles[i].type == VT_BOAT)
                                 nboat++;
                         bool spots_ok = find_type(VT_BUS) >= 0 &&
-                            find_type(VT_POLICE) >= 0 && nboat >= 11 &&
+                            find_type(VT_POLICE) >= 0 && nboat == 5 &&
                             veh_def(VT_BUS).mass >
                                 veh_def(VT_TRUCK).mass &&
                             veh_def(VT_BUS).top <
@@ -40325,7 +36252,7 @@ int main(int, char **) {
                                     ents[k].type == VT_BUS)
                                     snap_bus = true;
                                 if (ents[k].cls == LAN_ENT_VEHICLE &&
-                                    is_boat(ents[k].type))
+                                    ents[k].type == VT_BOAT)
                                     snap_boat = true;
                                 if (ents[k].cls == LAN_ENT_TANK)
                                     snap_tank = true;
@@ -40408,7 +36335,7 @@ int main(int, char **) {
                             g_sync_veh_replica[1] &&
                             g_vehicles[1].type == VT_BUS &&
                             g_sync_veh_replica[2] &&
-                            is_boat(g_vehicles[2].type) &&
+                            g_vehicles[2].type == VT_BOAT &&
                             g_vehicles[3].siren_on &&
                             g_tanks[0].active && g_police_heli.active;
                         // interpolation: civ moves +2 m next snapshot
@@ -40762,7 +36689,7 @@ int main(int, char **) {
     defined(__SANITIZE_THREAD__)
                         const double ms_cap = 100.0; // sanitizer ~4x
 #else
-                        const double ms_cap = 34.0; // v1.2.14 idem acima
+                        const double ms_cap = 25.0;
 #endif
                         bool v315_ok = tris_near > 200 && tris_group > tris_near &&
                                        tris_crowd > tris_group &&
@@ -40915,8 +36842,7 @@ int main(int, char **) {
                         P.vehicle = vi; P.x = 0; P.z = 48;
                         for (int i = 0; i < 55; i++)
                             update_vehicles(
-                                // v1.1.8: empina so no analogico
-                                mk_input(0, 200, 0, 0, -30000),
+                                mk_input(XEX_PAD_A, 200, 0, 0, 0),
                                 1.0f / 60);
                         float wheelie_up = moto.wheelie;
                         float pitch_up = moto.pitch;
@@ -40926,13 +36852,13 @@ int main(int, char **) {
                         bool wheelie_ok = wheelie_up > 0.32f &&
                             pitch_up < -0.28f &&
                             moto.wheelie < 0.10f;
-                        // low speed: analogico nao levanta
+                        // low speed: A does not lift
                         moto.x = 0; moto.z = 48; moto.yaw = 0;
                         moto.speed = 5.0f; moto.vx = 0; moto.vz = 5.0f;
                         moto.wheelie = 0; moto.wheelie_t = 0;
                         for (int i = 0; i < 60; i++)
                             update_vehicles(
-                                mk_input(0, 0, 0, 0, -30000),
+                                mk_input(XEX_PAD_A, 0, 0, 0, 0),
                                 1.0f / 60);
                         bool wheelie_low = moto.wheelie < 0.06f;
                         // excess full throttle loops out
@@ -41112,6 +37038,13 @@ int main(int, char **) {
                                 g_fb[(i / g_rw) * FB_STRIDE +
                                      (i % g_rw)])
                                 static_diff++;
+                        // o "pisca" com a camera e medido no desenho
+                        // liso: textura troca de texel a cada fracao
+                        // de pixel e isso nao e z-fight (v1.2.0)
+                        const bool hd317 = g_fac_want;
+                        g_fac_want = false;
+                        draw_scene();
+                        memcpy(frame_a, g_fb, sizeof(frame_a));
                         g_cam_yaw += 0.0012f; // ~0.07 degree
                         update_camera(0); draw_scene();
                         long move_diff = 0;
@@ -41123,6 +37056,7 @@ int main(int, char **) {
                         double move_pct = 100.0 * move_diff /
                                           (g_rw * g_rh);
                         g_cam_yaw -= 0.0012f;
+                        g_fac_want = hd317;
                         // intact car + building facade shots
                         dc.dent[0] = dc.dent[1] = dc.dent[2] = 0;
                         dc.dent[4] = dc.dent[6] = 0;
@@ -41367,7 +37301,7 @@ int main(int, char **) {
                                     jeep_ok && armor_ok &&
                                     special_ok && stealth_ok &&
                                     nav_ok && final_ok &&
-                                    VT_COUNT == 23 &&
+                                    VT_COUNT == 18 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v050 table=%d "
                                        "seq=%d steal=%d excl=%d "
@@ -41409,7 +37343,7 @@ int main(int, char **) {
 #endif
                         bool v317_ok = tree_bad == 0 && pole_bad == 0 &&
                             ramp_road == 0 && ramp_blocked == 0 &&
-                            static_diff == 0 && move_pct < 10.0 && // v1.2.13 textura nearest muda mais px
+                            static_diff == 0 && move_pct < 6.0 &&
                             draw_ms < draw_cap;
                         printf("HOSTCHECK v317 trees=%d tree_bad=%d "
                                "pole_bad=%d ramp_road=%d "
@@ -41462,7 +37396,7 @@ int main(int, char **) {
     defined(__SANITIZE_THREAD__)
                                 rain_ms < dry_ms + 4.8;
 #else
-                                rain_ms < dry_ms + 2.5; // v1.2.14 distancia maior
+                                rain_ms < dry_ms + 1.2;
 #endif
                             // artifact: blob under camera must not
                             // paint a screen-wide band
@@ -42001,16 +37935,6 @@ int main(int, char **) {
                             double ms_tunnel = measure("subsolo");
                             draw_hud(false, 0);
                             dump_bmp("host-v319-subsolo.bmp");
-                            // v1.2.11 foto do esgoto novo
-                            tunnel_enter(1, 0);
-                            P.x = -5; P.z = -2.0f;
-                            P.y = SEWER_WALK_Y;
-                            P.yaw = 1.5707963f; g_cam_yaw = P.yaw;
-                            g_cam_pitch = 0.22f;
-                            update_camera(0);
-                            draw_scene();
-                            draw_hud(false, 0);
-                            dump_bmp("host-v1211-esgoto.bmp");
                             g_interior = 0;
                             // ilha da vila
                             clear17();
@@ -42076,10 +38000,10 @@ int main(int, char **) {
 #else
                             const double perf_slack = 1.0;
 #endif
-                            bool perf_ok = ms_dry < 16.0 * perf_slack && // v1.2.14 distancia maior
+                            bool perf_ok = ms_dry < 8.0 * perf_slack &&
                                 ms_rain < ms_dry + 2.5 * perf_slack &&
-                                ms_war < ms_dry + 3.5 * perf_slack && // v1.2.14 idem
-                                ms_roof < ms_dry + 6.5 * perf_slack && // v1.2.13 cidade texturizada vista de cima
+                                ms_war < ms_dry + 2.5 * perf_slack &&
+                                ms_roof < ms_dry + 2.5 * perf_slack &&
                                 ms_tunnel < ms_dry + 1.5 * perf_slack &&
                                 ms_island < ms_dry + 2.5 * perf_slack &&
                                 ms_sea < ms_dry + 2.5 * perf_slack;
@@ -42309,11 +38233,11 @@ int main(int, char **) {
                                 }
                                 bool entered = g_interior == 20 &&
                                     min_y < -2.4f &&
-                                    (idx == 0 ? P.x < -40.0f
-                                              : P.x > 40.0f);
+                                    (idx == 0 ? P.x < -45.0f
+                                              : P.x > 45.0f);
                                 // anda ate a ponta de saida (mesma)
-                                P.x = idx == 0 ? -44.0f : 44.0f;
-                                P.z = 1.9f; P.y = METRO_PLAT_Y;
+                                P.x = idx == 0 ? -50.0f : 50.0f;
+                                P.z = 0; P.y = 0;
                                 g_cam_yaw = idx == 0 ? -1.5707963f
                                                      : 1.5707963f;
                                 for (int f = 0; f < 60 * 4 &&
@@ -42472,7 +38396,7 @@ int main(int, char **) {
                             bool not_saved = !g_dev_unlocked;
                             bool v320_ok = place_ok && steps_ok &&
                                 npc_ok && rail_ok && walk0 && walk1 &&
-                                ms_metro < 18.0 * CL_SAN_SLACK /* v1.2.14 distancia maior */ && locked0 &&
+                                ms_metro < 8.0 * CL_SAN_SLACK && locked0 &&
                                 skip_down && skip_up && dev_blocked &&
                                 wrong_ok && timeout_ok &&
                                 unlock_pause && nav_dev &&
@@ -42774,7 +38698,7 @@ int main(int, char **) {
                             // relativo: ASan e ~3x mais lento
                             bool perf321_ok =
                                 p854 < p640 * 1.9 + 1.5 * CL_SAN_SLACK &&
-                                prain < p854 + 9.0 * CL_SAN_SLACK &&
+                                prain < p854 + 2.5 * CL_SAN_SLACK &&
                                 pwar < p854 * 1.8 + 2.0 * CL_SAN_SLACK &&
                                 pwar_fx < pwar * 1.15 +
                                     0.5 * CL_SAN_SLACK &&
@@ -42903,7 +38827,7 @@ int main(int, char **) {
                                 save_game();
                                 // carros novos dirigiveis/desenhaveis
                                 clear17();
-                                bool cars_ok = VT_COUNT == 23;
+                                bool cars_ok = VT_COUNT == 18;
                                 for (int t = VT_SUV; t <= VT_CONVERTIBLE;
                                      t++) {
                                     int vi2 = spawn_vehicle(
@@ -43526,7 +39450,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.14") == 0;
+                                    strcmp(VERSION, "V1.2.15") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -43684,9 +39608,9 @@ int main(int, char **) {
                                     b_dry > 0 && b_rain > 0 &&
                                     b_night > 0 && b_traffic > 0 &&
                                     b_bank > 0 && b_island > 0 &&
-                                    b_rain < b_dry + 5.0 * bench_slack &&
+                                    b_rain < b_dry + 3.0 * bench_slack &&
                                     b_traffic <
-                                        b_dry + 8.0 * bench_slack; // v1.2.14 distancia maior
+                                        b_dry + 4.0 * bench_slack;
                                 // v0.4.13 pool cheio + estacionado:
                                 // recicla transito longe, poupa
                                 // viatura em perseguicao
@@ -43922,7 +39846,7 @@ int main(int, char **) {
                                         g_peds[i].active = false;
                                     P.x = ix + 2.6f; P.z = iz; P.y = ih;
                                     P.vy = 0; P.hp = 100;
-                                    g_cam_yaw = 1.5707963f;
+                                    g_cam_yaw = -1.5707963f;
                                     g_cover_on = false;
                                     g_lb_hold_t = 0;
                                     g_lb_wheel_done = false;
@@ -44147,7 +40071,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -44253,7 +40177,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -44351,7 +40275,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -44620,7 +40544,7 @@ int main(int, char **) {
                                     g_vetor_want && g_sort_want &&
                                     g_dcbz_want &&
                                     g_pipe_want && g_split_want &&
-                                    g_res_sel == RES_OPT_N - 1 && // v1.2.14 HD
+                                    g_res_sel == 0 &&
                                     g_output_sel == 2;
                                 g_gravar_want = g_cena_want =
                                     g_span_want = false;
@@ -44670,7 +40594,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -45038,7 +40962,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -45313,7 +41237,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -45450,14 +41374,13 @@ int main(int, char **) {
                                                    "w");
                                   if (cf) fclose(cf); }
                                 load_config();
-                                // v1.2.14: padrao desligado (HD fixo)
-                                bool cfg73 = !g_dynres_want;
-                                g_dynres_want = true;
+                                bool cfg73 = g_dynres_want;
+                                g_dynres_want = false;
                                 save_config();
-                                g_dynres_want = false;
+                                g_dynres_want = true;
                                 load_config();
-                                cfg73 = cfg73 && g_dynres_want;
-                                g_dynres_want = false;
+                                cfg73 = cfg73 && !g_dynres_want;
+                                g_dynres_want = true;
                                 save_config();
                                 // restaura estado
                                 weather_force(WX_CLEAR);
@@ -45471,7 +41394,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -45566,12 +41489,12 @@ int main(int, char **) {
                                            "NOVIDADES") == 0 &&
                                     strcmp(PAUSE_OPTS[5],
                                            "AJUDA E CONTROLES") == 0;
-                                // v1.1.5: contador de FPS voltou a
-                                // pedido do Arthur (so nas OPCOES);
-                                // changelog pode falar dele.
                                 bool log_clean = true;
                                 for (int i = 0; i < CHANGELOG_N; i++)
-                                    if (strstr(CHANGELOG[i], "EXP)"))
+                                    if (strstr(CHANGELOG[i],
+                                               "CONTADOR") ||
+                                        strstr(CHANGELOG[i], "FPS") ||
+                                        strstr(CHANGELOG[i], "EXP)"))
                                         log_clean = false;
                                 // save/config da v0.7.3 carregam
                                 { FILE *cf = fopen(config_path(),
@@ -45585,12 +41508,10 @@ int main(int, char **) {
                                       "padrao_v072=1\ndicas=1\n");
                                   fclose(cf); }
                                 load_config();
-                                // v1.2.14: config antiga migra p/ HD
-                                bool cfg_ok =
-                                    g_res_sel == RES_OPT_N - 1 &&
+                                bool cfg_ok = g_res_sel == 4 &&
                                     g_output_sel == 2 &&
                                     g_pipe_want && g_split_want &&
-                                    !g_dynres_want &&
+                                    g_dynres_want &&
                                     g_cfg_dicas_done;
                                 resolution_apply_sel(0);
                                 save_config();
@@ -45641,7 +41562,7 @@ int main(int, char **) {
                                 // voltar ao inicio: o A do pause
                                 // nao reentra no jogo
                                 g_overlay = OV_PAUSE;
-                                g_pause_sel = 11;
+                                g_pause_sel = 10;
                                 pause_frame(mk_input(XEX_PAD_A,
                                                      0, 0, 0, 0));
                                 bool title_ok =
@@ -45671,7 +41592,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -45885,8 +41806,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.14") &&
-                                    strcmp(VERSION, "V1.2.14") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.15") &&
+                                    strcmp(VERSION, "V1.2.15") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -45955,7 +41876,7 @@ int main(int, char **) {
                                         !upd_parse_release(json_pre, rel3);
                                     UpdVersion va, vb;
                                     bool cmp_ok =
-                                        upd_parse_version("v1.1.5", va) &&
+                                        upd_parse_version("v1.1.3", va) &&
                                         upd_parse_version("1.0.9", vb) &&
                                         upd_version_cmp(va, vb) > 0 &&
                                         !upd_parse_version("v1.2-beta", va);
@@ -45986,2078 +41907,6 @@ int main(int, char **) {
                                            pre_ok, cmp_ok, sha_ok,
                                            v110_ok ? "OK" : "FAIL");
                                     if (!v110_ok) return 110;
-                                }
-                                // ---- v1.1.5 camera/FPS/distancia/TLS ----
-                                {
-                                    char st_out[256] = "";
-                                    bool tls_ok = upd_selftest(
-                                        st_out, sizeof(st_out)) &&
-                                        strstr(st_out, "SIG71 OK") &&
-                                        strstr(st_out, "SIG71B OK") &&
-                                        strstr(st_out, "SIG69 OK");
-                                    printf("HOSTCHECK v115 autoteste: %s\n",
-                                           st_out);
-                                    // camera: 3 distancias a pe/carro
-                                    clear17(); spawn_initial_world();
-                                    g_overlay = OV_NONE;
-                                    g_bigmap = false; g_interior = 0;
-                                    P.vehicle = -1; P.heli = -1;
-                                    P.aiming = false; g_cover_on = false;
-                                    g_aim_cam_t = 0;
-                                    P.x = 0.0f; P.z = 0.0f; P.y = 0;
-                                    g_cam_yaw = 0; g_cam_pitch = 0.30f;
-                                    float foot_d[3], car_d[3];
-                                    for (int i = 0; i < 3; i++) {
-                                        g_cam_sel = i;
-                                        update_camera(0);
-                                        foot_d[i] = sqrtf(
-                                            dist2_xz(cam_pos.x - P.x,
-                                                     cam_pos.z - P.z));
-                                    }
-                                    int vi = -1;
-                                    for (int i = 0; i < MAX_VEHICLES; i++)
-                                        if (g_vehicles[i].active &&
-                                            !is_moto(g_vehicles[i].type) &&
-                                            g_vehicles[i].type != VT_BUS &&
-                                            !is_boat(g_vehicles[i].type)) {
-                                            vi = i; break;
-                                        }
-                                    P.vehicle = vi;
-                                    for (int i = 0; i < 3; i++) {
-                                        g_cam_sel = i;
-                                        update_camera(0);
-                                        car_d[i] = sqrtf(
-                                            dist2_xz(cam_pos.x - P.x,
-                                                     cam_pos.z - P.z));
-                                    }
-                                    P.vehicle = -1;
-                                    bool cam_ok = foot_d[0] < foot_d[1] &&
-                                        foot_d[1] < foot_d[2] &&
-                                        car_d[0] < car_d[1] &&
-                                        car_d[1] < car_d[2];
-                                    // opcoes: FPS/distancia/camera
-                                    g_overlay = OV_OPTIONS;
-                                    g_show_fps = false;
-                                    g_options_sel = 14;
-                                    options_frame(mk_input(
-                                        XEX_PAD_RIGHT, 0, 0, 0, 0));
-                                    bool fps_ok = g_show_fps;
-                                    g_view_sel = 0; apply_detail();
-                                    float bld0 = g_detail_buildings;
-                                    float fog0 = FOG_FAR;
-                                    g_options_sel = 15;
-                                    options_frame(mk_input(
-                                        XEX_PAD_RIGHT, 0, 0, 0, 0));
-                                    bool view_ok = g_view_sel == 1 &&
-                                        g_detail_buildings > bld0 * 1.2f &&
-                                        FOG_FAR > fog0 * 1.2f;
-                                    g_cam_sel = 1;
-                                    g_options_sel = 16;
-                                    options_frame(mk_input(
-                                        XEX_PAD_RIGHT, 0, 0, 0, 0));
-                                    cam_ok = cam_ok && g_cam_sel == 2;
-                                    draw_scene(); draw_hud(false, 0);
-                                    draw_options_menu();
-                                    dump_bmp("host-v115-opcoes.bmp");
-                                    g_overlay = OV_NONE;
-                                    // config roundtrip das 3 chaves
-                                    save_config();
-                                    g_show_fps = false;
-                                    g_view_sel = 0; g_cam_sel = 0;
-                                    load_config();
-                                    bool cfg115_ok = g_show_fps &&
-                                        g_view_sel == 1 &&
-                                        g_cam_sel == 2;
-                                    // B cancela procura / volta do
-                                    // disponivel sem travar
-                                    g_lan_mode = LUI_MENU;
-                                    g_upd_state = UPDUI_CHECKING;
-                                    g_upd_manual = true;
-                                    bool b1 = upd_frame(mk_input(
-                                        XEX_PAD_B, 0, 0, 0, 0), 0.016f) &&
-                                        g_upd_state == UPDUI_IDLE;
-                                    g_upd_state = UPDUI_AVAILABLE;
-                                    bool b2 = upd_frame(mk_input(
-                                        XEX_PAD_B, 0, 0, 0, 0), 0.016f) &&
-                                        g_upd_state == UPDUI_IDLE &&
-                                        !g_upd_manual;
-                                    // foto do personagem novo de perto
-                                    clear17(); spawn_initial_world();
-                                    P.vehicle = -1; P.heli = -1;
-                                    P.x = 3.5f; P.z = -30.0f; P.y = 0;
-                                    P.yaw = 3.14159f; g_cam_yaw = 0;
-                                    g_cam_pitch = 0.18f; g_cam_sel = 0;
-                                    g_clock_h = 10.0f;
-                                    daynight_apply();
-                                    update_camera(0); draw_scene();
-                                    draw_hud(false, 0);
-                                    dump_bmp("host-v115-personagem.bmp");
-                                    bool v115_ok = tls_ok && cam_ok &&
-                                        fps_ok && view_ok &&
-                                        cfg115_ok && b1 && b2;
-                                    printf("HOSTCHECK v115 tls=%d cam=%d "
-                                           "fps=%d dist=%d cfg=%d b=%d/%d "
-                                           "pe=%.1f/%.1f/%.1f "
-                                           "carro=%.1f/%.1f/%.1f %s\n",
-                                           tls_ok, cam_ok, fps_ok,
-                                           view_ok, cfg115_ok, b1, b2,
-                                           foot_d[0], foot_d[1],
-                                           foot_d[2], car_d[0],
-                                           car_d[1], car_d[2],
-                                           v115_ok ? "OK" : "FAIL");
-                                    if (!v115_ok) return 115;
-                                    // v1.1.6 carros Quaternius exatos
-                                    {
-                                        int qt = 0; bool qok = true;
-                                        for (int i = 0; i < 7; i++) {
-                                            qt += QCARS[i]->ntris;
-                                            if (QCARS[i]->ntris < 2900 ||
-                                                QCARS[i]->part[0].tn < 1200 ||
-                                                QCARS[i]->part[1].tn != 840 ||
-                                                QCARS[i]->part[2].tn != 420 ||
-                                                QCARS[i]->part[3].tn != 420)
-                                                qok = false;
-                                        }
-                                        int qgt = 0;
-                                        for (int i = 0; i < 7; i++)
-                                            qgt += QGUNS[i]->ntris;
-                                        if (qgt < 8000) qok = false;
-                                        printf("HOSTCHECK v116 qcars=7 "
-                                               "tris=%d qguns_tris=%d por_carro=%d-%d "
-                                               "%s\n", qt, qgt,
-                                               QCARS[0]->ntris,
-                                               QCARS[4]->ntris,
-                                               qok ? "OK" : "FAIL");
-                                        if (!qok) return 116;
-                                    }
-                                    // v1.1.7 carro opaco + NPC sem flash
-                                    {
-                                        // NPC: deslocamento por chamada
-                                        // nao pode passar de velocidade
-                                        // humana (max ~9.5 m/s aliado;
-                                        // civil/rival/policial <=6.6)
-                                        float max_step = 0, max_spd = 0;
-                                        int flash_n = 0, flash_kind = -1;
-                                        for (int scen = 0; scen < 3; scen++) {
-                                            clear17();
-                                            spawn_initial_world();
-                                            g_overlay = OV_NONE;
-                                            g_interior = 0;
-                                            P.vehicle = -1; P.heli = -1;
-                                            P.x = 0; P.z = 0; P.y = 0;
-                                            P.hp = 100;
-                                            g_heat = scen == 2 ? 3.0f : 0;
-                                            weather_force(scen == 1
-                                                ? WX_RAIN : WX_CLEAR);
-                                            if (scen == 1)
-                                                g_weather_intensity = 0.8f;
-                                            float px[MAX_PEDS], pz[MAX_PEDS];
-                                            bool pa[MAX_PEDS];
-                                            int pk[MAX_PEDS];
-                                            for (int i = 0; i < MAX_PEDS; i++) {
-                                                pa[i] = false; pk[i] = -1;
-                                                px[i] = pz[i] = 0;
-                                            }
-                                            for (int f = 0; f < 3600; f++) {
-                                                // jogador anda em circulo
-                                                // devagar (reciclagem)
-                                                float a = f * (1.0f/60) * 0.05f;
-                                                P.x = sinf(a) * 60.0f;
-                                                P.z = cosf(a) * 60.0f - 60.0f;
-                                                P.yaw = a;
-                                                update_peds(1.0f/60);
-                                                for (int i = 0; i < MAX_PEDS; i++) {
-                                                    Ped &q = g_peds[i];
-                                                    if (q.active && pa[i] &&
-                                                        q.kind == pk[i] &&
-                                                        q.kind != PED_ALLY) {
-                                                        float d = len2_xz(
-                                                            q.x - px[i],
-                                                            q.z - pz[i]);
-                                                        if (d > max_step) {
-                                                            max_step = d;
-                                                            flash_kind = q.kind;
-                                                        }
-                                                        if (d * 60.0f > max_spd)
-                                                            max_spd = d * 60.0f;
-                                                        if (d > 0.35f) flash_n++;
-                                                    }
-                                                    pa[i] = q.active;
-                                                    pk[i] = q.kind;
-                                                    px[i] = q.x; pz[i] = q.z;
-                                                }
-                                            }
-                                        }
-                                        weather_force(WX_CLEAR);
-                                        g_weather_intensity = 0;
-                                        g_heat = 0;
-                                        bool ped_ok = max_step <= 0.35f;
-                                        printf("HOSTCHECK v117 npc "
-                                               "max_step=%.3f max_spd=%.1f "
-                                               "flash=%d kind=%d %s\n",
-                                               max_step, max_spd, flash_n,
-                                               flash_kind,
-                                               ped_ok ? "OK" : "FAIL");
-                                        if (!ped_ok) return 117;
-                                        // carro opaco: 4 angulos
-                                        clear17(); spawn_initial_world();
-                                        g_overlay = OV_NONE; g_interior = 0;
-                                        g_clock_h = 10.0f; daynight_apply();
-                                        int vi2 = -1;
-                                        for (int i = 0; i < MAX_VEHICLES; i++)
-                                            if (g_vehicles[i].active) {
-                                                vi2 = i; break;
-                                            }
-                                        Vehicle &hv = g_vehicles[vi2];
-                                        hv.type = VT_HATCH; hv.traffic = false;
-                                        hv.x = 0; hv.z = 0; hv.y = 0;
-                                        hv.yaw = 0.6f; hv.pitch = 0;
-                                        hv.roll = 0; hv.burning = false;
-                                        hv.engine_on = false;
-                                        P.vehicle = vi2; P.heli = -1;
-                                        P.x = hv.x; P.z = hv.z; P.y = 0;
-                                        P.yaw = hv.yaw; g_cam_sel = 0;
-                                        const char *shots[4] = {
-                                            "host-v117-carro-tras.bmp",
-                                            "host-v117-carro-lado.bmp",
-                                            "host-v117-carro-frente.bmp",
-                                            "host-v117-carro-lado2.bmp"};
-                                        for (int k = 0; k < 4; k++) {
-                                            g_cam_yaw = hv.yaw +
-                                                k * 1.5707963f;
-                                            g_cam_pitch = 0.30f;
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(shots[k]);
-                                        }
-                                        P.vehicle = -1;
-                                        printf("HOSTCHECK v117 carro "
-                                               "4 angulos OK\n");
-                                    }
-                                    // v1.1.8 tres motos + A derra
-                                    {
-                                        bool types_ok =
-                                            VT_COUNT == 23 &&
-                                            VT_MOTO == 1 &&
-                                            VT_CHOPPER == 18 &&
-                                            VT_MOTO_SPORT == 19 &&
-                                            is_moto(VT_MOTO) &&
-                                            is_moto(VT_CHOPPER) &&
-                                            is_moto(VT_MOTO_SPORT) &&
-                                            !is_moto(VT_HATCH) &&
-                                            strcmp(VEHICLE_NAMES[VT_MOTO],
-                                                   "MOTO POPULAR") == 0 &&
-                                            strcmp(VEHICLE_NAMES[VT_CHOPPER],
-                                                   "MOTO CHOPPER") == 0 &&
-                                            strcmp(VEHICLE_NAMES[VT_MOTO_SPORT],
-                                                   "MOTO ESPORTIVA") == 0;
-                                        bool defs_ok =
-                                            veh_def(VT_MOTO_SPORT).top >
-                                                veh_def(VT_MOTO).top &&
-                                            veh_def(VT_MOTO_SPORT).accel >
-                                                veh_def(VT_CHOPPER).accel &&
-                                            veh_def(VT_CHOPPER).mass >
-                                                veh_def(VT_MOTO).mass &&
-                                            veh_def(VT_CHOPPER).grip <
-                                                veh_def(VT_MOTO).grip &&
-                                            veh_def(VT_CHOPPER).hp >
-                                                veh_def(VT_MOTO_SPORT).hp &&
-                                            veh_price(VT_MOTO) <
-                                                veh_price(VT_CHOPPER) &&
-                                            veh_price(VT_CHOPPER) <
-                                                veh_price(VT_MOTO_SPORT);
-                                        // transito inclui as tres
-                                        g_rng = 0x118118u;
-                                        int mix_n[VT_COUNT] = {0};
-                                        for (int i = 0; i < 7200; i++)
-                                            mix_n[random_vehicle_type(true)]++;
-                                        bool mix_ok = mix_n[VT_MOTO] > 100 &&
-                                            mix_n[VT_CHOPPER] > 50 &&
-                                            mix_n[VT_MOTO_SPORT] > 50;
-                                        // spawn inicial + estacionadas
-                                        clear17(); spawn_initial_world();
-                                        int starter[VT_COUNT] = {0};
-                                        for (int i = 0; i < MAX_VEHICLES; i++)
-                                            if (g_vehicles[i].active &&
-                                                !g_vehicles[i].traffic)
-                                                starter[g_vehicles[i].type]++;
-                                        int parked_moto = 0;
-                                        for (int i = 0; i < g_nprops; i++)
-                                            if (g_props[i].kind == 6 &&
-                                                is_moto(g_props[i].subtype))
-                                                parked_moto++;
-                                        bool spawn_ok =
-                                            starter[VT_MOTO] >= 1 &&
-                                            starter[VT_CHOPPER] >= 1 &&
-                                            starter[VT_MOTO_SPORT] >= 1 &&
-                                            parked_moto > 0;
-                                        // garagem guarda/tira as tres
-                                        bool garage_ok = true;
-                                        g_garage_n = 0;
-                                        const int MT[3] = {VT_MOTO,
-                                                           VT_CHOPPER,
-                                                           VT_MOTO_SPORT};
-                                        for (int k = 0; k < 3; k++) {
-                                            clear17();
-                                            int vi = spawn_vehicle(
-                                                GARAGE_X, GARAGE_Z, 0,
-                                                MT[k], false, 0x123456);
-                                            P.vehicle = vi;
-                                            P.x = GARAGE_X; P.z = GARAGE_Z;
-                                            garage_store();
-                                            if (g_garage_n != 1 ||
-                                                g_garage[0].type != MT[k])
-                                                garage_ok = false;
-                                            garage_retrieve();
-                                            bool found = false;
-                                            for (int i = 0;
-                                                 i < MAX_VEHICLES; i++)
-                                                if (g_vehicles[i].active &&
-                                                    g_vehicles[i].type ==
-                                                        MT[k])
-                                                    found = true;
-                                            if (!found || g_garage_n != 0)
-                                                garage_ok = false;
-                                        }
-                                        // LAN: tipo novo sobrevive ao
-                                        // decode; lixo clampa p/ hatch
-                                        LanState ls; memset(&ls, 0, sizeof(ls));
-                                        ls.veh_type = VT_MOTO_SPORT;
-                                        uint8_t buf[LAN_STATE_PAYLOAD];
-                                        lanp_pack_state(buf, sizeof(buf), ls);
-                                        LanState ls2;
-                                        bool lan_ok =
-                                            lanp_unpack_state(buf,
-                                                sizeof(buf), ls2) &&
-                                            ls2.veh_type == VT_MOTO_SPORT;
-                                        buf[5] = 99;
-                                        lan_ok = lan_ok &&
-                                            lanp_unpack_state(buf,
-                                                sizeof(buf), ls2) &&
-                                            ls2.veh_type == 0;
-                                        // wheelie SO no analogico, nas
-                                        // tres; esportiva sobe antes
-                                        float wheel_at[3] = {0, 0, 0};
-                                        bool wheel_ok = true;
-                                        for (int k = 0; k < 3; k++) {
-                                            clear17();
-                                            int vi = spawn_vehicle(
-                                                3.5f, -40, 0, MT[k],
-                                                false, 0x6A1B9A);
-                                            Vehicle &m = g_vehicles[vi];
-                                            m.engine_on = true;
-                                            m.speed = 16; m.vz = 16;
-                                            P.vehicle = vi; P.hp = 100;
-                                            P.x = 3.5f; P.z = -40;
-                                            for (int i = 0; i < 24; i++) {
-                                                m.speed = 16;
-                                                update_vehicles(
-                                                    mk_input(0, 150, 0, 0,
-                                                             -30000),
-                                                    1.0f / 60);
-                                            }
-                                            wheel_at[k] = m.wheelie;
-                                            for (int i = 0; i < 48; i++) {
-                                                m.speed = 16;
-                                                update_vehicles(
-                                                    mk_input(0, 150, 0, 0,
-                                                             -30000),
-                                                    1.0f / 60);
-                                            }
-                                            if (m.wheelie < 0.30f ||
-                                                P.vehicle != vi)
-                                                wheel_ok = false;
-                                        }
-                                        bool wheel_order =
-                                            wheel_at[2] > wheel_at[0] &&
-                                            wheel_at[0] > wheel_at[1];
-                                        // A NAO empina (so derra)
-                                        clear17();
-                                        int vi = spawn_vehicle(
-                                            3.5f, -40, 0, VT_MOTO, false,
-                                            0x2471A3);
-                                        Vehicle &m = g_vehicles[vi];
-                                        m.engine_on = true;
-                                        m.speed = 16; m.vz = 16;
-                                        P.vehicle = vi; P.hp = 100;
-                                        P.x = 3.5f; P.z = -40;
-                                        for (int i = 0; i < 70; i++) {
-                                            m.speed = 16;
-                                            update_vehicles(
-                                                mk_input(XEX_PAD_A, 200,
-                                                         0, 0, 0),
-                                                1.0f / 60);
-                                        }
-                                        bool a_no_wheelie =
-                                            m.wheelie < 0.05f &&
-                                            P.vehicle == vi;
-                                        // A em curva derrapa: deslize
-                                        // lateral maior que sem A
-                                        float slip_a = 0, slip_no = 0;
-                                        for (int scen = 0; scen < 2;
-                                             scen++) {
-                                            clear17();
-                                            vi = spawn_vehicle(
-                                                3.5f, -60, 0, VT_MOTO_SPORT,
-                                                false, 0xC62828);
-                                            Vehicle &d = g_vehicles[vi];
-                                            d.engine_on = true;
-                                            d.speed = 18; d.vz = 18;
-                                            P.vehicle = vi; P.hp = 100;
-                                            P.x = 3.5f; P.z = -60;
-                                            float max_slip = 0;
-                                            for (int i = 0; i < 100; i++) {
-                                                update_vehicles(
-                                                    mk_input(
-                                                        scen ? XEX_PAD_A
-                                                             : 0,
-                                                        170, 0, 30000, 0),
-                                                    1.0f / 60);
-                                                float fx = fwd_x(d.yaw);
-                                                float fz = fwd_z(d.yaw);
-                                                float lat = fabsf(
-                                                    d.vx * fz - d.vz * fx);
-                                                if (lat > max_slip)
-                                                    max_slip = lat;
-                                            }
-                                            if (scen) slip_a = max_slip;
-                                            else slip_no = max_slip;
-                                            if (scen &&
-                                                (d.wheelie > 0.05f ||
-                                                 fabsf(d.speed) < 3.0f))
-                                                a_no_wheelie = false;
-                                        }
-                                        bool drift_ok =
-                                            slip_a > slip_no + 0.8f &&
-                                            slip_a > 1.6f;
-                                        // fotos host das tres de perto
-                                        clear17(); spawn_initial_world();
-                                        g_overlay = OV_NONE;
-                                        g_interior = 0;
-                                        g_clock_h = 10.0f;
-                                        daynight_apply();
-                                        weather_force(WX_CLEAR);
-                                        const char *shots[3] = {
-                                            "host-v118-moto-popular.bmp",
-                                            "host-v118-moto-chopper.bmp",
-                                            "host-v118-moto-esportiva.bmp"};
-                                        const uint32_t MCOL[3] = {
-                                            0x2471A3, 0x6A1B9A, 0xC62828};
-                                        for (int k = 0; k < 3; k++) {
-                                            for (int i = 0;
-                                                 i < MAX_VEHICLES; i++)
-                                                g_vehicles[i].active = false;
-                                            int mvi = spawn_vehicle(
-                                                0, 0, 0.6f, MT[k], false,
-                                                MCOL[k]);
-                                            Vehicle &mv = g_vehicles[mvi];
-                                            mv.engine_on = true;
-                                            mv.steer = 0.25f;
-                                            P.vehicle = mvi; P.heli = -1;
-                                            P.x = 0; P.z = 0; P.y = 0;
-                                            P.yaw = 0.6f; g_cam_sel = 0;
-                                            g_cam_yaw = 0.6f + 1.85f;
-                                            g_cam_pitch = 0.24f;
-                                            update_camera(0);
-                                            // foto de perto p/
-                                            // inspecao do modelo
-                                            cam_pos = V3(0, 1.0f, 0) +
-                                                (cam_pos - V3(0, 1.0f, 0)) *
-                                                    0.42f;
-                                            draw_scene();
-                                            dump_bmp(shots[k]);
-                                        }
-                                        P.vehicle = -1;
-                                        bool v118_ok = types_ok && defs_ok &&
-                                            mix_ok && spawn_ok &&
-                                            garage_ok && lan_ok &&
-                                            wheel_ok && wheel_order &&
-                                            a_no_wheelie && drift_ok;
-                                        printf("HOSTCHECK v118 motos "
-                                               "types=%d defs=%d mix=%d/%d/%d "
-                                               "spawn=%d parked=%d garage=%d "
-                                               "lan=%d wheel=%.2f/%.2f/%.2f "
-                                               "a_no_wheelie=%d drift=%.2f/%.2f "
-                                               "%s\n",
-                                               types_ok, defs_ok,
-                                               mix_n[VT_MOTO],
-                                               mix_n[VT_CHOPPER],
-                                               mix_n[VT_MOTO_SPORT],
-                                               spawn_ok, parked_moto,
-                                               garage_ok, lan_ok,
-                                               wheel_at[0], wheel_at[1],
-                                               wheel_at[2], a_no_wheelie,
-                                               slip_a, slip_no,
-                                               v118_ok ? "OK" : "FAIL");
-                                        if (!v118_ok) return 118;
-                                    }
-                                    // v1.1.9 animacoes UAL Quaternius
-                                    {
-                                        bool clips_ok =
-                                            QANIM_COUNT == 29 &&
-                                            QJ_COUNT == 18;
-                                        bool bounds_ok = true;
-                                        for (int ci = 0;
-                                             ci < QANIM_COUNT; ci++) {
-                                            const QAnimClip &qc =
-                                                QANIM_CLIPS[ci];
-                                            if (qc.frames < 2 ||
-                                                qc.dur <= 0)
-                                                clips_ok = false;
-                                            for (int ti = 0; ti <= 8;
-                                                 ti++) {
-                                                float pp[QJ_COUNT][3];
-                                                qanim_sample(
-                                                    ci,
-                                                    qc.dur * ti / 8.0f,
-                                                    pp);
-                                                for (int j = 0;
-                                                     j < QJ_COUNT; j++)
-                                                    for (int k = 0;
-                                                         k < 3; k++) {
-                                                        float v =
-                                                            pp[j][k];
-                                                        if (!(v > -1.9f &&
-                                                              v < 2.1f))
-                                                            bounds_ok =
-                                                                false;
-                                                    }
-                                            }
-                                        }
-                                        PersonAnim a_idle =
-                                            loco_anim(0, 0, 1001, false);
-                                        PersonAnim a_walk =
-                                            loco_anim(1.7f, 1.0f, 1001,
-                                                      false);
-                                        PersonAnim a_jog =
-                                            loco_anim(4.6f, 1.0f, 1001,
-                                                      false);
-                                        PersonAnim a_sprint =
-                                            loco_anim(8.6f, 1.0f, 1001,
-                                                      false);
-                                        PersonAnim a_crouch =
-                                            loco_anim(2.2f, 1.0f, 1001,
-                                                      true);
-                                        bool loco_ok =
-                                            a_idle.w2 < 0.05f &&
-                                            a_walk.clip2 ==
-                                                QANIM_WALK_I &&
-                                            a_jog.clip2 ==
-                                                QANIM_JOG_I &&
-                                            a_sprint.clip2 ==
-                                                QANIM_SPRINT_I &&
-                                            a_sprint.w2 > 0.9f &&
-                                            a_crouch.clip2 ==
-                                                QANIM_CROUCH_FWD_I &&
-                                            a_crouch.w2 > 0.9f;
-                                        // mao direita na arma mirando
-                                        PersonAnim a_aim = a_walk;
-                                        aim_upper(a_aim, 0.0f, false,
-                                                  -1.0f);
-                                        float pa2[QJ_COUNT][3];
-                                        person_anim_pose(a_aim, pa2);
-                                        bool grip_ok =
-                                            fabsf(pa2[QJ_WRIST_R][0] -
-                                                  0.34f) < 0.03f &&
-                                            fabsf(pa2[QJ_WRIST_R][2] -
-                                                  0.74f) < 0.03f &&
-                                            fabsf(pa2[QJ_WRIST_R][1] -
-                                                  1.45f) < 0.08f;
-                                        // soco estica, morte cai,
-                                        // nado horizontal
-                                        float pj[QJ_COUNT][3];
-                                        qanim_sample(
-                                            QANIM_PUNCH_JAB_I, 0.26f,
-                                            pj);
-                                        float pd2[QJ_COUNT][3];
-                                        qanim_sample(QANIM_DEATH_I,
-                                                     2.4f, pd2);
-                                        float ps2[QJ_COUNT][3];
-                                        qanim_sample(QANIM_SWIM_FWD_I,
-                                                     0.4f, ps2);
-                                        bool pose_ok =
-                                            pj[QJ_WRIST_L][2] > 0.55f &&
-                                            pd2[QJ_HEAD][1] < 0.35f &&
-                                            pd2[QJ_PELVIS][1] < 0.20f &&
-                                            ps2[QJ_HEAD][2] > 0.40f;
-                                        // selecao por estado do NPC
-                                        Ped tp;
-                                        memset(&tp, 0, sizeof(tp));
-                                        tp.kind = PED_RIVAL;
-                                        tp.anim_speed = 0;
-                                        tp.reload_t = 1.1f;
-                                        bool ped_ok =
-                                            ped_anim(tp, true, false,
-                                                     137)
-                                                .upper ==
-                                            QANIM_PISTOL_RELOAD_I;
-                                        tp.reload_t = 0;
-                                        tp.shoot_t = 0.30f;
-                                        ped_ok = ped_ok &&
-                                            ped_anim(tp, true, true,
-                                                     137)
-                                                .upper ==
-                                            QANIM_PISTOL_SHOOT_I;
-                                        tp.shoot_t = 0;
-                                        tp.melee_t = 0.16f;
-                                        ped_ok = ped_ok &&
-                                            ped_anim(tp, true, false,
-                                                     137)
-                                                .upper ==
-                                            QANIM_PUNCH_CROSS_I;
-                                        tp.melee_t = 0;
-                                        tp.stagger_t = 0.30f;
-                                        int hit_up =
-                                            ped_anim(tp, true, false,
-                                                     137)
-                                                .upper;
-                                        ped_ok = ped_ok &&
-                                            (hit_up ==
-                                                 QANIM_HIT_CHEST_I ||
-                                             hit_up ==
-                                                 QANIM_HIT_HEAD_I);
-                                        tp.stagger_t = 0;
-                                        tp.knock_t = 0.5f;
-                                        ped_ok = ped_ok &&
-                                            ped_anim(tp, true, false,
-                                                     137)
-                                                .clip ==
-                                            QANIM_DEATH_I;
-                                        // corpo visual ao matar
-                                        for (int i = 0; i < 12; i++)
-                                            g_corpses[i].active =
-                                                false;
-                                        Ped &kp = g_peds[0];
-                                        memset(&kp, 0, sizeof(kp));
-                                        kp.active = true;
-                                        kp.kind = PED_CIV;
-                                        kp.x = 4; kp.z = 6;
-                                        kp.color = 0x336699;
-                                        kill_ped(kp, false);
-                                        bool corpse_ok = !kp.active;
-                                        for (int i = 0; i < 12; i++)
-                                            if (g_corpses[i].active &&
-                                                g_corpses[i].x == 4 &&
-                                                g_corpses[i].z == 6)
-                                                corpse_ok = true;
-                                        // desenho animado gera tris
-                                        P.vehicle = -1; P.heli = -1;
-                                        P.x = 0; P.y = 0; P.z = 0;
-                                        P.yaw = 0; g_cam_yaw = 0;
-                                        g_cam_pitch = 0.30f;
-                                        update_camera(0);
-                                        g_person_tris = 0;
-                                        PersonAnim dw =
-                                            loco_anim(4.6f, 1.2f, 1001,
-                                                      false);
-                                        draw_person(0, 0, 0, 0,
-                                                    0x336699, 1.2f,
-                                                    false, false,
-                                                    false, 1001, -1,
-                                                    POSE_NORMAL, 0,
-                                                    -1.0f, 0, 0, 0, 0,
-                                                    &dw);
-                                        bool draw_ok =
-                                            g_person_tris > 100;
-                                        bool name119_ok =
-                                            strstr(CHANGELOG[0], "V1.2.14") &&
-                                            strcmp(VERSION, "V1.2.14") == 0 &&
-                                            LAN_PROTO_VERSION == 7;
-                                        bool v119_ok = clips_ok &&
-                                            bounds_ok && loco_ok &&
-                                            grip_ok && pose_ok &&
-                                            ped_ok && corpse_ok &&
-                                            draw_ok && name119_ok;
-                                        printf("HOSTCHECK v119 anim "
-                                               "clips=%d bounds=%d "
-                                               "loco=%d grip=%d "
-                                               "pose=%d ped=%d "
-                                               "corpse=%d draw=%d "
-                                               "nome=%d %s\n",
-                                               clips_ok, bounds_ok,
-                                               loco_ok, grip_ok,
-                                               pose_ok, ped_ok,
-                                               corpse_ok, draw_ok,
-                                               name119_ok,
-                                               v119_ok ? "OK"
-                                                       : "FAIL");
-                                        if (!v119_ok) return 119;
-                                        // fotos host (render no PC,
-                                        // nao e captura do Xbox)
-                                        {
-                                            clear17();
-                                            spawn_initial_world();
-                                            for (int i = 0;
-                                                 i < MAX_VEHICLES; i++)
-                                                g_vehicles[i].active =
-                                                    false;
-                                            for (int i = 0;
-                                                 i < MAX_PEDS; i++)
-                                                g_peds[i].active =
-                                                    false;
-                                            for (int i = 0; i < 12; i++)
-                                                g_corpses[i].active =
-                                                    false;
-                                            const int kinds[4] = {
-                                                PED_CIV, PED_POLICE,
-                                                PED_RIVAL, PED_ALLY};
-                                            const float spds[4] = {
-                                                1.7f, 4.6f, 8.6f, 0};
-                                            const uint32_t cols[4] = {
-                                                0xE67E22, 0x2456A6,
-                                                0xC0392B, 0x2E9E57};
-                                            for (int i = 0; i < 4; i++) {
-                                                Ped &pp = g_peds[i];
-                                                memset(&pp, 0,
-                                                       sizeof(pp));
-                                                pp.active = true;
-                                                pp.kind = kinds[i];
-                                                pp.color = cols[i];
-                                                pp.x = -4.5f + i * 3.0f;
-                                                pp.z = 48.0f;
-                                                pp.yaw = 1.5707963f;
-                                                pp.phase = 0.8f + i;
-                                                pp.anim_speed =
-                                                    spds[i];
-                                                pp.hp = 100;
-                                                if (i == 2) {
-                                                    pp.shoot_cd = 1.0f;
-                                                    pp.shoot_t = 0.30f;
-                                                }
-                                                if (i == 3)
-                                                    pp.reload_t = 1.1f;
-                                            }
-                                            P.x = 0; P.y = 0; P.z = 48;
-                                            P.yaw = 1.5707963f;
-                                            P.vehicle = -1;
-                                            P.heli = -1;
-                                            P.aiming = false;
-                                            P.holstered = true;
-                                            P.walk_phase = 1.2f;
-                                            g_player_speed_smooth =
-                                                4.6f;
-                                            g_cam_sel = 0;
-                                            g_cam_yaw = 0;
-                                            g_cam_pitch = 0.16f;
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(
-                                                "host-v119-andando-"
-                                                "correndo.bmp");
-                                            // mirando/atirando
-                                            P.aiming = true;
-                                            P.holstered = false;
-                                            P.weapon = W_PISTOL;
-                                            g_shoot_anim_t = 0.20f;
-                                            g_player_speed_smooth = 0;
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(
-                                                "host-v119-mirando.bmp");
-                                            // GIF: ciclo de corrida
-                                            P.aiming = false;
-                                            P.holstered = true;
-                                            g_shoot_anim_t = 0;
-                                            g_player_speed_smooth =
-                                                8.6f;
-                                            for (int k = 0; k < 12;
-                                                 k++) {
-                                                P.walk_phase =
-                                                    k * 0.5235988f;
-                                                for (int i = 0; i < 4;
-                                                     i++)
-                                                    g_peds[i].phase +=
-                                                        0.45f;
-                                                char fn[64];
-                                                snprintf(
-                                                    fn, sizeof(fn),
-                                                    "host-v119-gif-"
-                                                    "%02d.bmp", k);
-                                                update_camera(0);
-                                                draw_scene();
-                                                dump_bmp(fn);
-                                            }
-                                            P.aiming = false;
-                                            P.holstered = false;
-                                        }
-                                        // v1.2.0 arvores exatas +
-                                        // postura sem cacunda
-                                        {
-                                            int tt = 0, tmin = 99999,
-                                                tmax = 0;
-                                            bool trees_ok =
-                                                QTREE_N == 16;
-                                            for (int i = 0;
-                                                 i < QTREE_N; i++) {
-                                                tt += QTREES[i]->ntris;
-                                                if (QTREES[i]->ntris <
-                                                    tmin)
-                                                    tmin =
-                                                        QTREES[i]
-                                                            ->ntris;
-                                                if (QTREES[i]->ntris >
-                                                    tmax)
-                                                    tmax =
-                                                        QTREES[i]
-                                                            ->ntris;
-                                                if (QTREES[i]->nverts >
-                                                        1750 ||
-                                                    QTREES[i]->height <
-                                                        4.0f)
-                                                    trees_ok = false;
-                                            }
-                                            // distribuicao por bairro
-                                            bool dist_ok =
-                                                QTREES[qtree_pick(
-                                                    DIST_NORTE, 10)]
-                                                        ->kind == 2 &&
-                                                QTREES[qtree_pick(
-                                                    DIST_CENTRO, 10)]
-                                                        ->kind == 0;
-                                            // postura: cabeca alta e
-                                            // atras no idle/andar
-                                            PersonAnim pa;
-                                            pa.clip = QANIM_IDLE_I;
-                                            pa.t = 0.5f;
-                                            float pose120[QJ_COUNT][3];
-                                            person_anim_pose(pa,
-                                                             pose120);
-                                            bool neck_ok =
-                                                pose120[QJ_HEAD][1] >
-                                                    1.66f &&
-                                                pose120[QJ_HEAD][2] <
-                                                    0.04f &&
-                                                pose120[QJ_NECK][1] >
-                                                    1.56f;
-                                            bool v120_ok = trees_ok &&
-                                                dist_ok && neck_ok;
-                                            printf("HOSTCHECK v120 "
-                                                   "arvores=%d tris=%d "
-                                                   "por_arvore=%d-%d "
-                                                   "bairro=%d cabeca="
-                                                   "%.2f/%.2f %s\n",
-                                                   QTREE_N, tt, tmin,
-                                                   tmax, dist_ok,
-                                                   pose120[QJ_HEAD][1],
-                                                   pose120[QJ_HEAD][2],
-                                                   v120_ok ? "OK"
-                                                           : "FAIL");
-                                            if (!v120_ok) return 120;
-                                            // fotos: rua/praca com
-                                            // arvores + postura
-                                            clear17();
-                                            spawn_initial_world();
-                                            for (int i = 0;
-                                                 i < MAX_VEHICLES; i++)
-                                                g_vehicles[i].active =
-                                                    false;
-                                            for (int i = 0;
-                                                 i < MAX_PEDS; i++)
-                                                g_peds[i].active =
-                                                    false;
-                                            // perto de uma arvore
-                                            // de praca p/ a foto
-                                            int ti120 = 0;
-                                            for (int i = 0;
-                                                 i < g_ntrees; i++)
-                                                if (district_at(
-                                                        g_trees[i].x,
-                                                        g_trees[i].z) ==
-                                                    DIST_CENTRO) {
-                                                    ti120 = i; break;
-                                                }
-                                            P.x = g_trees[ti120].x + 7;
-                                            P.y = 0;
-                                            P.z = g_trees[ti120].z + 7;
-                                            P.yaw = -2.356f;
-                                            P.vehicle = -1;
-                                            P.heli = -1;
-                                            P.aiming = false;
-                                            P.holstered = true;
-                                            g_player_speed_smooth = 0;
-                                            g_cam_sel = 1;
-                                            g_cam_yaw = -2.356f;
-                                            g_cam_pitch = 0.22f;
-                                            g_clock_h = 10.0f;
-                                            daynight_apply();
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(
-                                                "host-v120-arvores.bmp");
-                                            // postura de lado/frente
-                                            const int k120[3] = {
-                                                PED_CIV, PED_POLICE,
-                                                PED_RIVAL};
-                                            const uint32_t c120[3] = {
-                                                0xE67E22, 0x2456A6,
-                                                0xC0392B};
-                                            for (int i = 0; i < 3;
-                                                 i++) {
-                                                Ped &pp = g_peds[i];
-                                                memset(&pp, 0,
-                                                       sizeof(pp));
-                                                pp.active = true;
-                                                pp.kind = k120[i];
-                                                pp.color = c120[i];
-                                                pp.x = -3.0f + i * 3.0f;
-                                                pp.z = 48.0f;
-                                                pp.yaw = 1.5707963f;
-                                                pp.phase = 0.8f + i;
-                                                pp.anim_speed =
-                                                    i == 0 ? 0 : 1.7f;
-                                                pp.hp = 100;
-                                            }
-                                            P.x = 0; P.z = 48;
-                                            P.yaw = 1.5707963f;
-                                            g_cam_sel = 0;
-                                            g_cam_yaw = 0;
-                                            g_cam_pitch = 0.14f;
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(
-                                                "host-v120-postura-"
-                                                "lado.bmp");
-                                            g_cam_yaw = 1.5707963f;
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(
-                                                "host-v120-postura-"
-                                                "frente.bmp");
-                                        }
-                                        // v1.2.1 colisoes orientadas
-                                        {
-                                            clear17();
-                                            spawn_initial_world();
-                                            for (int i = 0;
-                                                 i < MAX_VEHICLES; i++)
-                                                g_vehicles[i].active =
-                                                    false;
-                                            for (int i = 0;
-                                                 i < MAX_PEDS; i++)
-                                                g_peds[i].active =
-                                                    false;
-                                            Vehicle &car =
-                                                g_vehicles[0];
-                                            memset(&car, 0,
-                                                   sizeof(car));
-                                            car.active = true;
-                                            car.type = VT_HATCH;
-                                            car.x = 0; car.z = 48;
-                                            car.yaw = 0; car.hp = 100;
-                                            car.color = 0xC0C8D0;
-                                            // jogador andando contra
-                                            // a lateral e a frente:
-                                            // penetracao final ~0
-                                            float maxpen = 0;
-                                            float px = -3.0f, pz = 48;
-                                            for (int k = 0; k < 240;
-                                                 k++) {
-                                                px += 8.6f / 60.0f;
-                                                collide_vehicles_circle(
-                                                    px, pz, 0.45f, 0,
-                                                    -1);
-                                                float nx, nz;
-                                                float pen =
-                                                    veh_circle_pen(
-                                                        car, px, pz,
-                                                        0.45f, nx, nz);
-                                                if (pen > maxpen)
-                                                    maxpen = pen;
-                                            }
-                                            bool side_ok =
-                                                maxpen < 0.001f &&
-                                                px < -1.35f;
-                                            float qx = 0, qz = 43.0f;
-                                            maxpen = 0;
-                                            for (int k = 0; k < 240;
-                                                 k++) {
-                                                qz += 8.6f / 60.0f;
-                                                collide_vehicles_circle(
-                                                    qx, qz, 0.45f, 0,
-                                                    -1);
-                                                float nx, nz;
-                                                float pen =
-                                                    veh_circle_pen(
-                                                        car, qx, qz,
-                                                        0.45f, nx, nz);
-                                                if (pen > maxpen)
-                                                    maxpen = pen;
-                                            }
-                                            bool front_ok =
-                                                maxpen < 0.001f &&
-                                                qz < 45.45f;
-                                            // teto pisavel so de
-                                            // cima, nao do chao
-                                            bool top_ok =
-                                                vehicle_top_at(
-                                                    0, 48, 0) < 0 &&
-                                                vehicle_top_at(
-                                                    0, 48, 1.0f) >
-                                                    1.3f;
-                                            // carro x carro: focinho
-                                            // na traseira penetra e
-                                            // separa; lado a lado
-                                            // com folga nao colide
-                                            Vehicle &car2 =
-                                                g_vehicles[1];
-                                            car2 = car;
-                                            car2.z = 48 + 3.6f;
-                                            float onx, onz;
-                                            float open0 = veh_obb_pen(
-                                                car, car2, onx, onz);
-                                            car.z -= open0 * 0.5f;
-                                            car2.z += open0 * 0.5f;
-                                            float open1 = veh_obb_pen(
-                                                car, car2, onx, onz);
-                                            car2.x = 2.05f;
-                                            car2.z = 48;
-                                            float oside = veh_obb_pen(
-                                                car, car2, onx, onz);
-                                            bool obb_ok = open0 > 0.5f &&
-                                                open1 < 0.001f &&
-                                                oside == 0;
-                                            car.x = 0; car.z = 48;
-                                            car2.active = false;
-                                            // banco/plantador solidos
-                                            Prop bp;
-                                            memset(&bp, 0, sizeof(bp));
-                                            bp.kind = 5;
-                                            bool prop_ok =
-                                                prop_collides(bp);
-                                            bp.kind = 4;
-                                            prop_ok = prop_ok &&
-                                                prop_collides(bp);
-                                            bool v121_ok = side_ok &&
-                                                front_ok && top_ok &&
-                                                obb_ok && prop_ok &&
-                                                strcmp(VERSION, "V1.2.14") == 0;
-                                            printf("HOSTCHECK v121 "
-                                                   "colisao lado=%d "
-                                                   "frente=%d teto=%d "
-                                                   "obb=%.2f/%.3f/%.2f "
-                                                   "prop=%d %s\n",
-                                                   side_ok, front_ok,
-                                                   top_ok, open0,
-                                                   open1, oside,
-                                                   prop_ok,
-                                                   v121_ok ? "OK"
-                                                           : "FAIL");
-                                            if (!v121_ok) return 121;
-                                            // foto: jogador encostado
-                                            // na lateral sem entrar
-                                            P.x = -1.4f; P.y = 0;
-                                            P.z = 48;
-                                            collide_vehicles_circle(
-                                                P.x, P.z, 0.45f, 0,
-                                                -1);
-                                            P.yaw = 1.5707963f;
-                                            P.vehicle = -1;
-                                            P.heli = -1;
-                                            P.aiming = false;
-                                            P.holstered = true;
-                                            g_player_speed_smooth = 0;
-                                            Ped &np = g_peds[0];
-                                            memset(&np, 0, sizeof(np));
-                                            np.active = true;
-                                            np.kind = PED_CIV;
-                                            np.color = 0xE67E22;
-                                            np.x = 1.4f; np.z = 48;
-                                            collide_vehicles_circle(
-                                                np.x, np.z, 0.45f, 0,
-                                                -1);
-                                            np.yaw = -1.5707963f;
-                                            np.hp = 100;
-                                            g_cam_sel = 1;
-                                            g_cam_yaw = -0.7f;
-                                            g_cam_pitch = 0.28f;
-                                            g_clock_h = 10.0f;
-                                            daynight_apply();
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(
-                                                "host-v121-colisao.bmp");
-                                        }
-                                        // v1.2.3 auto-update: zip
-                                        // real da release -> extrai
-                                        // -> instala (troca + backup)
-                                        // -> reabre (XEX2/tamanho);
-                                        // falha mantem atual intacto
-                                        {
-                                            const char *zpath =
-                                                getenv("CL_UPD_ZIP");
-                                            bool zip_ok = false,
-                                                 inst_ok = false,
-                                                 bak_ok = false,
-                                                 fail_ok = false;
-                                            int xlen = 0;
-                                            if (zpath) {
-                                                FILE *zf = fopen(zpath,
-                                                                 "rb");
-                                                if (zf) {
-                                                    int zn = (int)fread(
-                                                        g_upd_zip, 1,
-                                                        UPD_ZIP_CAP, zf);
-                                                    fclose(zf);
-                                                    xlen =
-                                                        upd_extract_xex(
-                                                            g_upd_zip,
-                                                            zn);
-                                                    zip_ok = xlen >
-                                                        1024 &&
-                                                        memcmp(g_upd_xex,
-                                                               "XEX2",
-                                                               4) == 0;
-                                                }
-                                            }
-                                            if (zip_ok) {
-                                                g_upd_xex_len = xlen;
-                                                const char *dir =
-                                                    "/tmp/cl-upd-test";
-                                                char cmd[256];
-                                                snprintf(cmd,
-                                                    sizeof(cmd),
-                                                    "rm -rf %s && "
-                                                    "mkdir -p %s",
-                                                    dir, dir);
-                                                int sysrc =
-                                                    system(cmd);
-                                                (void)sysrc;
-                                                char xp[300], bp[300],
-                                                     tp[300], op[300];
-                                                snprintf(xp, sizeof(xp),
-                                                    "%s/default.xex",
-                                                    dir);
-                                                snprintf(bp, sizeof(bp),
-                                                    "%s/default.xex.bak",
-                                                    dir);
-                                                snprintf(tp, sizeof(tp),
-                                                    "%s/default.xex.novo",
-                                                    dir);
-                                                snprintf(op, sizeof(op),
-                                                    "%s/default.xex.velho",
-                                                    dir);
-                                                static const uint8_t
-                                                    oldx[] =
-                                                    "XEX2-ANTIGO-123456";
-                                                upd_write_file(
-                                                    xp, oldx,
-                                                    (int)sizeof(oldx) -
-                                                        1);
-                                                inst_ok =
-                                                    upd_install_xex_at(
-                                                        xp, bp, tp, op) &&
-                                                    upd_verify_file(
-                                                        xp, g_upd_xex,
-                                                        xlen);
-                                                bak_ok = upd_verify_file(
-                                                    bp, oldx,
-                                                    (int)sizeof(oldx) -
-                                                        1);
-                                                // falha: pasta que nao
-                                                // existe -> etapa dita
-                                                // e atual intacto
-                                                bool bad =
-                                                    upd_install_xex_at(
-                                                        xp,
-                                                        "/tmp/cl-upd-"
-                                                        "nada/bak",
-                                                        "/tmp/cl-upd-"
-                                                        "nada/novo",
-                                                        "/tmp/cl-upd-"
-                                                        "nada/velho");
-                                                fail_ok = !bad &&
-                                                    g_upd_install_err[0] &&
-                                                    upd_verify_file(
-                                                        xp, g_upd_xex,
-                                                        xlen);
-                                            }
-                                            bool v123_ok = zip_ok &&
-                                                inst_ok && bak_ok &&
-                                                fail_ok &&
-                                                strcmp(VERSION, "V1.2.14") == 0 &&
-                                                strcmp(UPD_CURRENT,
-                                                       "1.2.14") == 0;
-                                            // foto costas/lado sem a
-                                            // placa (gola levantada)
-                                            clear17();
-                                            spawn_initial_world();
-                                            P.x = 0; P.y = 0; P.z = 48;
-                                            P.yaw = 1.5707963f;
-                                            P.vehicle = -1;
-                                            P.heli = -1;
-                                            P.aiming = false;
-                                            P.holstered = true;
-                                            g_cam_sel = 0;
-                                            g_cam_yaw = 1.5707963f;
-                                            g_cam_pitch = 0.14f;
-                                            g_clock_h = 10.0f;
-                                            daynight_apply();
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(
-                                                "host-v123-costas.bmp");
-                                            g_cam_yaw = 0;
-                                            update_camera(0);
-                                            draw_scene();
-                                            dump_bmp(
-                                                "host-v123-lado.bmp");
-                                            printf("HOSTCHECK v123 "
-                                                   "update zip=%d "
-                                                   "xex=%d instala=%d "
-                                                   "backup=%d "
-                                                   "falha_intacto=%d "
-                                                   "etapa=%s %s\n",
-                                                   zip_ok, xlen,
-                                                   inst_ok, bak_ok,
-                                                   fail_ok,
-                                                   g_upd_install_err,
-                                                   v123_ok ? "OK"
-                                                           : "FAIL");
-                                            if (!v123_ok) return 123;
-                                            // v1.2.5 pedidos Arthur
-                                            {
-                                                clear17();
-                                                spawn_initial_world();
-                                                bool moto_rua = false;
-                                                bool carro_gar = false;
-                                                for (int i = 0;
-                                                     i < MAX_VEHICLES;
-                                                     i++) {
-                                                    const Vehicle &vv =
-                                                        g_vehicles[i];
-                                                    if (!vv.active)
-                                                        continue;
-                                                    if (is_moto(vv.type) &&
-                                                        vv.x > -7.0f &&
-                                                        vv.x < 7.0f &&
-                                                        vv.z > 0.0f &&
-                                                        vv.z < 48.0f)
-                                                        moto_rua = true;
-                                                    if (!is_moto(vv.type) &&
-                                                        vv.x > -9.0f &&
-                                                        vv.x < 3.0f &&
-                                                        vv.z > 12.0f &&
-                                                        vv.z < 38.0f)
-                                                        carro_gar = true;
-                                                }
-                                                bool geo_ok =
-                                                    GARAGE_X + 6.4f <
-                                                        -7.0f &&
-                                                    !on_pier(
-                                                        CITY_HALF + 4.0f,
-                                                        PIER_EAST_Z) &&
-                                                    on_pier(
-                                                        CITY_HALF + 24.0f,
-                                                        PIER_EAST_Z);
-                                                bool hp_ok =
-                                                    veh_def(VT_MOTO).hp >= 130 &&
-                                                    veh_def(VT_CHOPPER).hp >= 170 &&
-                                                    veh_def(VT_MOTO_SPORT).hp >= 140;
-                                                // capotamento: SUV
-                                                // em curva extrema
-                                                for (int i = 0;
-                                                     i < MAX_VEHICLES;
-                                                     i++)
-                                                    g_vehicles[i].active =
-                                                        false;
-                                                int vi = spawn_vehicle(
-                                                    0, 96, 0, VT_SUV,
-                                                    false);
-                                                P.vehicle = vi;
-                                                P.x = 0; P.z = 96;
-                                                Vehicle &sv =
-                                                    g_vehicles[vi];
-                                                sv.speed = 26.0f;
-                                                sv.vx = 0;
-                                                sv.vz = 26.0f;
-                                                sv.lat_acc = 16.0f;
-                                                sv.steer = -1.0f;
-                                                for (int f = 0;
-                                                     f < 240; f++) {
-                                                    sv.lat_acc = 16.0f;
-                                                    sv.steer = -1.0f;
-                                                    sv.speed = 26.0f;
-                                                    update_vehicles(
-                                                        mk_input(0, 255,
-                                                                 0, 32767,
-                                                                 0),
-                                                        1.0f / 60);
-                                                }
-                                                bool flip_ok =
-                                                    sv.flipped ||
-                                                    fabsf(sv.roll) >
-                                                        1.2f;
-                                                bool save_ok =
-                                                    PAUSE_OPTS[10] &&
-                                                    strstr(PAUSE_OPTS[10],
-                                                           "SALVAR") &&
-                                                    save_game();
-                                                bool v125_ok =
-                                                    !moto_rua &&
-                                                    !carro_gar &&
-                                                    geo_ok && hp_ok &&
-                                                    flip_ok && save_ok;
-                                                printf("HOSTCHECK v125 "
-                                                       "moto_rua=%d "
-                                                       "carro_garagem=%d "
-                                                       "geo=%d hp_moto=%d "
-                                                       "capota=%d "
-                                                       "roll=%.2f "
-                                                       "salvar=%d %s\n",
-                                                       moto_rua,
-                                                       carro_gar,
-                                                       geo_ok, hp_ok,
-                                                       flip_ok, sv.roll,
-                                                       save_ok,
-                                                       v125_ok ? "OK"
-                                                               : "FAIL");
-                                                if (!v125_ok)
-                                                    return 125;
-                                                // v1.2.6 versao unica
-                                                {
-                                                    UpdRelease r125{};
-                                                    upd_parse_version(
-                                                        "v1.2.5",
-                                                        r125.version);
-                                                    UpdRelease r126{};
-                                                    upd_parse_version(
-                                                        "v1.2.6",
-                                                        r126.version);
-                                                    UpdRelease r124{};
-                                                    upd_parse_version(
-                                                        "v1.2.4",
-                                                        r124.version);
-                                                    bool sobe =
-                                                        upd_is_newer_than(
-                                                            r125, "1.1.9");
-                                                    bool igual =
-                                                        !upd_is_newer_than(
-                                                            r126, "1.2.6");
-                                                    bool menor =
-                                                        !upd_is_newer_than(
-                                                            r124, "1.2.6");
-                                                    bool unica =
-                                                        strcmp(VERSION,
-                                                               "V1.2.14") ==
-                                                            0 &&
-                                                        strcmp(UPD_CURRENT,
-                                                               "1.2.14") ==
-                                                            0 &&
-                                                        upd_is_newer_than(
-                                                            r126, "1.2.6") ==
-                                                            false;
-                                                    bool v126_ok =
-                                                        sobe && igual &&
-                                                        menor && unica;
-                                                    printf("HOSTCHECK v126 "
-                                                           "1.1.9->1.2.5=%d "
-                                                           "igual=%d "
-                                                           "menor=%d "
-                                                           "unica=%d %s\n",
-                                                           sobe, igual,
-                                                           menor, unica,
-                                                           v126_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    if (!v126_ok)
-                                                        return 126;
-                                                }
-                                                // v1.2.7 faixa do
-                                                // sharpen: interior
-                                                // plano nao herda a
-                                                // cor da borda
-                                                {
-                                                    static uint32_t
-                                                        row127[230];
-                                                    for (int x = 0;
-                                                         x < 230; x++)
-                                                        row127[x] =
-                                                            x < 10
-                                                                ? 0x9AA0A4
-                                                            : x < 110
-                                                                ? 0x3B4046
-                                                            : x < 120
-                                                                ? 0x101418
-                                                            : x < 220
-                                                                ? 0x3B4046
-                                                                : 0x9AA0A4;
-                                                    // fb temporario:
-                                                    // usa a 1a linha
-                                                    // do g_fb (stride)
-                                                    for (int x = 0;
-                                                         x < 230; x++)
-                                                        g_fb[x] =
-                                                            row127[x];
-                                                    preconvert_source(
-                                                        true, true,
-                                                        g_fb, 230, 1);
-                                                    bool faixa_ok =
-                                                        g_fb_dst[50] ==
-                                                            g_fb_dst[170] &&
-                                                        g_fb_dst[50] !=
-                                                            g_fb_dst[10] &&
-                                                        g_fb_dst[170] !=
-                                                            g_fb_dst[120];
-                                                    UpdRelease r127{};
-                                                    upd_parse_version(
-                                                        "v1.2.7",
-                                                        r127.version);
-                                                    bool v127_ok =
-                                                        faixa_ok &&
-                                                        upd_is_newer_than(
-                                                            r127,
-                                                            "1.2.6") &&
-                                                        !upd_is_newer_than(
-                                                            r127,
-                                                            "1.2.7");
-                                                    printf("HOSTCHECK v127 "
-                                                           "faixa_sharpen=%d "
-                                                           "oeste=%08x "
-                                                           "leste=%08x %s\n",
-                                                           faixa_ok,
-                                                           g_fb_dst[50],
-                                                           g_fb_dst[170],
-                                                           v127_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    if (!v127_ok)
-                                                        return 127;
-                                                }
-                                                // v1.2.8 janelas:
-                                                // cruzeta fora do
-                                                // plano do vidro
-                                                // (sem z-fighting)
-                                                {
-                                                    UpdRelease r128{};
-                                                    upd_parse_version(
-                                                        "v1.2.8",
-                                                        r128.version);
-                                                    bool v128_ok =
-                                                        upd_is_newer_than(
-                                                            r128,
-                                                            "1.2.7") &&
-                                                        !upd_is_newer_than(
-                                                            r128,
-                                                            "1.2.8");
-                                                    printf("HOSTCHECK v128 "
-                                                           "janela_offset=1 "
-                                                           "%s\n",
-                                                           v128_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    if (!v128_ok)
-                                                        return 128;
-                                                }
-                                                // v1.2.9 janelas de
-                                                // baixo: terreo com
-                                                // vitrine sem janela
-                                                // por tras (cruzeta
-                                                // no plano da vitrine)
-                                                {
-                                                    UpdRelease r129{};
-                                                    upd_parse_version(
-                                                        "v1.2.9",
-                                                        r129.version);
-                                                    bool v129_ok =
-                                                        upd_is_newer_than(
-                                                            r129,
-                                                            "1.2.8") &&
-                                                        !upd_is_newer_than(
-                                                            r129,
-                                                            "1.2.9");
-                                                    printf("HOSTCHECK v129 "
-                                                           "terreo_vitrine=1 "
-                                                           "%s\n",
-                                                           v129_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    if (!v129_ok)
-                                                        return 129;
-                                                }
-                                                // v1.2.10 metro:
-                                                // plataforma alta,
-                                                // trilhos baixos,
-                                                // escada subindo e
-                                                // trem passando
-                                                {
-                                                    float tcx2;
-                                                    int tdir2;
-                                                    bool trem_ok =
-                                                        metro_train_at(
-                                                            2.0f, tcx2,
-                                                            tdir2) &&
-                                                        !metro_train_at(
-                                                            20.0f, tcx2,
-                                                            tdir2);
-                                                    bool geo_ok =
-                                                        metro_ground(
-                                                            0, 1.9f) >
-                                                            metro_ground(
-                                                                0, -1.5f) &&
-                                                        metro_ground(
-                                                            52.0f, 1.9f) >
-                                                            metro_ground(
-                                                                47.0f, 1.9f);
-                                                    UpdRelease r1210{};
-                                                    upd_parse_version(
-                                                        "v1.2.10",
-                                                        r1210.version);
-                                                    bool v1210_ok =
-                                                        trem_ok && geo_ok &&
-                                                        upd_is_newer_than(
-                                                            r1210,
-                                                            "1.2.9") &&
-                                                        !upd_is_newer_than(
-                                                            r1210,
-                                                            "1.2.10");
-                                                    printf("HOSTCHECK "
-                                                           "v1210 metro=%d "
-                                                           "plat_trilho=%d "
-                                                           "%s\n",
-                                                           trem_ok,
-                                                           geo_ok,
-                                                           v1210_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    if (!v1210_ok)
-                                                        return 1210;
-                                                }
-                                                // v1.2.11 esgoto:
-                                                // passarela alta,
-                                                // canal baixo no
-                                                // meio, arco sobe
-                                                // p/ o centro
-                                                {
-                                                    bool geo_ok =
-                                                        sewer_ground(
-                                                            2.0f) >
-                                                            sewer_ground(
-                                                                0.0f) &&
-                                                        sewer_ground(
-                                                            -2.0f) ==
-                                                            sewer_ground(
-                                                                2.0f) &&
-                                                        SEWER_ARCH_Y[6] >
-                                                            SEWER_ARCH_Y[1] &&
-                                                        SEWER_ARCH_Z[0] ==
-                                                            -SEWER_ARCH_Z[12];
-                                                    UpdRelease r1211{};
-                                                    upd_parse_version(
-                                                        "v1.2.11",
-                                                        r1211.version);
-                                                    bool v1211_ok =
-                                                        geo_ok &&
-                                                        upd_is_newer_than(
-                                                            r1211,
-                                                            "1.2.10") &&
-                                                        !upd_is_newer_than(
-                                                            r1211,
-                                                            "1.2.11");
-                                                    printf("HOSTCHECK "
-                                                           "v1211 esgoto=%d "
-                                                           "canal=%d %s\n",
-                                                           geo_ok,
-                                                           sewer_ground(0.0f) <
-                                                               sewer_ground(2.0f),
-                                                           v1211_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    if (!v1211_ok)
-                                                        return 1211;
-                                                }
-                                                // v1.2.12 aquatico
-                                                // novo + patrulha
-                                                // das ilhas +
-                                                // territorio no
-                                                // centro c/ ondas
-                                                {
-                                                    bool tipos_ok =
-                                                        is_boat(VT_JETSKI) &&
-                                                        is_boat(VT_LANCHA) &&
-                                                        is_boat(VT_PESCA) &&
-                                                        VT_COUNT == 23;
-                                                    bool spots_ok =
-                                                        false;
-                                                    int aq = 0;
-                                                    for (int i = 0;
-                                                         i < 13; i++)
-                                                        if (is_boat(
-                                                                SPECIAL_SPOTS[i]
-                                                                    .type))
-                                                            aq++;
-                                                    spots_ok = aq >= 9;
-                                                    float cx, cz;
-                                                    terr_point(
-                                                        DIST_CENTRO,
-                                                        cx, cz);
-                                                    bool centro_ok =
-                                                        cx == 0 &&
-                                                        cz == 0;
-                                                    terr_point(
-                                                        DIST_NORTE,
-                                                        cx, cz);
-                                                    centro_ok =
-                                                        centro_ok &&
-                                                        cx == 0 &&
-                                                        cz == -288;
-                                                    terr_point(
-                                                        DIST_ILHAS,
-                                                        cx, cz);
-                                                    centro_ok =
-                                                        centro_ok &&
-                                                        cx == 10 &&
-                                                        cz == 626;
-                                                    bool patr_ok =
-                                                        g_ipatrol[0]
-                                                                .active &&
-                                                        g_ipatrol[1]
-                                                                .active &&
-                                                        g_ipatrol[2]
-                                                                .active;
-                                                    // foto: aqua-
-                                                    // ticos no pier
-                                                    clear17();
-                                                    spawn_initial_world();
-                                                    weather_force(
-                                                        WX_CLEAR);
-                                                    g_clock_h = 10;
-                                                    daynight_apply();
-                                                    spawn_vehicle(
-                                                        PIER_SOUTH_X - 6.5f,
-                                                        CITY_HALF + 34,
-                                                        0, VT_LANCHA,
-                                                        false, 0xAB47BC);
-                                                    spawn_vehicle(
-                                                        PIER_SOUTH_X + 6.5f,
-                                                        CITY_HALF + 32,
-                                                        0, VT_JETSKI,
-                                                        false, 0xFF7043);
-                                                    spawn_vehicle(
-                                                        PIER_SOUTH_X,
-                                                        CITY_HALF + 42,
-                                                        0, VT_PESCA,
-                                                        false, 0x8D6E63);
-                                                    P.hp = 100;
-                                                    g_hurt_flash = 0;
-                                                    set_msg("");
-                                                    P.x = PIER_SOUTH_X;
-                                                    P.z = CITY_HALF + 18;
-                                                    P.y = 0.3f;
-                                                    P.vehicle = -1;
-                                                    P.heli = -1;
-                                                    P.yaw = 0;
-                                                    g_cam_yaw = 0;
-                                                    g_cam_pitch = 0.32f;
-                                                    g_interior = 0;
-                                                    update_camera(0);
-                                                    draw_scene();
-                                                    draw_hud(false, 0);
-                                                    dump_bmp(
-                                                        "host-v1212-aquatico.bmp");
-                                                    // foto: patrulha
-                                                    // rival na ilha
-                                                    g_ipatrol[1].angle =
-                                                        -1.5707963f;
-                                                    P.x = ISLANDS[1].x +
-                                                          14;
-                                                    P.z = ISLANDS[1].z -
-                                                          ISLANDS[1].r -
-                                                          2;
-                                                    P.y = 0.3f;
-                                                    P.yaw = 3.1415926f;
-                                                    g_cam_yaw = P.yaw;
-                                                    g_cam_pitch = 0.3f;
-                                                    update_camera(0);
-                                                    draw_scene();
-                                                    draw_hud(false, 0);
-                                                    dump_bmp(
-                                                        "host-v1212-patrulha.bmp");
-                                                    bool v1212_ok =
-                                                        tipos_ok &&
-                                                        spots_ok &&
-                                                        centro_ok &&
-                                                        patr_ok &&
-                                                        strcmp(VERSION,
-                                                               "V1.2.14") ==
-                                                            0;
-                                                    printf("HOSTCHECK "
-                                                           "v1212 aquatico=%d "
-                                                           "spots=%d "
-                                                           "centro=%d "
-                                                           "patrulha=%d %s\n",
-                                                           tipos_ok, aq,
-                                                           centro_ok,
-                                                           patr_ok,
-                                                           v1212_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    if (!v1212_ok)
-                                                        return 1212;
-                                                }
-                                                // v1.2.13 texturas
-                                                // procedurais +
-                                                // rosto/roupa + carro
-                                                {
-                                                    tex_init();
-                                                    bool var_ok = true;
-                                                    for (int ti = 0;
-                                                         ti < TEX_N;
-                                                         ti++) {
-                                                        int mn = 255,
-                                                            mx = 0;
-                                                        for (int k = 0;
-                                                             k < 128 * 128;
-                                                             k += 37) {
-                                                            int lum =
-                                                                (int)((g_tex[ti][k] >> 16) & 255);
-                                                            if (lum < mn)
-                                                                mn = lum;
-                                                            if (lum > mx)
-                                                                mx = lum;
-                                                        }
-                                                        if (mx - mn < 24)
-                                                            var_ok = false;
-                                                    }
-                                                    bool det_ok =
-                                                        tex_gen_pixel(TEX_BRICK, 37, 53) ==
-                                                            g_tex[TEX_BRICK][53 * 128 + 37] &&
-                                                        tex_gen_pixel(TEX_ASPHALT, 101, 9) ==
-                                                            g_tex[TEX_ASPHALT][9 * 128 + 101] &&
-                                                        tex_gen_pixel(TEX_ROOF, 64, 64) ==
-                                                            g_tex[TEX_ROOF][64 * 128 + 64];
-                                                    clear17();
-                                                    spawn_initial_world();
-                                                    weather_force(WX_CLEAR);
-                                                    g_clock_h = 10;
-                                                    daynight_apply();
-                                                    set_tier(TIER_928);
-                                                    apply_detail();
-                                                    spawn_vehicle(3.6f, 16.0f,
-                                                                  3.5f,
-                                                                  VT_PICKUP,
-                                                                  false,
-                                                                  0xB03A2E);
-                                                    P.hp = 100;
-                                                    g_hurt_flash = 0;
-                                                    set_msg("");
-                                                    P.x = 0; P.z = 36;
-                                                    P.y = 0;
-                                                    P.vehicle = -1;
-                                                    P.heli = -1;
-                                                    P.yaw = 3.1415926f;
-                                                    g_cam_yaw = P.yaw;
-                                                    g_cam_pitch = 0.30f;
-                                                    g_interior = 0;
-                                                    update_camera(0);
-                                                    g_perf_tpx = 0;
-                                                    draw_scene();
-                                                    long tpx_near =
-                                                        g_perf_tpx;
-                                                    draw_hud(false, 0);
-                                                    dump_bmp("host-v1213-rua.bmp");
-                                                    // cores distintas
-                                                    // amostradas
-                                                    static uint32_t seen13[8192];
-                                                    int nseen13 = 0;
-                                                    for (int yy = g_rh / 3;
-                                                         yy < g_rh;
-                                                         yy += 3)
-                                                        for (int xx = 0;
-                                                             xx < g_rw;
-                                                             xx += 3) {
-                                                            uint32_t c13 =
-                                                                g_fb[yy * FB_STRIDE + xx];
-                                                            bool dup13 = false;
-                                                            for (int k = 0;
-                                                                 k < nseen13;
-                                                                 k++)
-                                                                if (seen13[k] == c13) {
-                                                                    dup13 = true;
-                                                                    break;
-                                                                }
-                                                            if (!dup13 &&
-                                                                nseen13 < 8192)
-                                                                seen13[nseen13++] = c13;
-                                                        }
-                                                    // faixa dividida
-                                                    // == um nucleo
-                                                    cap_begin();
-                                                    draw_scene_inner();
-                                                    int n13 = g_cap_n;
-                                                    bool nc13 =
-                                                        g_cap_need_clear;
-                                                    g_cap_recording = false;
-                                                    g_cap_n = 0;
-                                                    g_cap_need_clear = false;
-                                                    cap_replay_band(0, g_rh,
-                                                                    n13, nc13);
-                                                    uint32_t hash1 = 0;
-                                                    for (int yy = 0;
-                                                         yy < g_rh; yy++)
-                                                        for (int xx = 0;
-                                                             xx < g_rw;
-                                                             xx++) {
-                                                            hash1 = hash1 * 31 +
-                                                                g_fb[yy * FB_STRIDE + xx];
-                                                            hash1 = hash1 * 31 +
-                                                                (uint32_t)(g_zb[yy * FB_STRIDE + xx] * 1e6f);
-                                                        }
-                                                    cap_replay_band(0, g_rh / 2,
-                                                                    n13, nc13);
-                                                    cap_replay_band(g_rh / 2,
-                                                                    g_rh,
-                                                                    n13, nc13);
-                                                    uint32_t hash2 = 0;
-                                                    for (int yy = 0;
-                                                         yy < g_rh; yy++)
-                                                        for (int xx = 0;
-                                                             xx < g_rw;
-                                                             xx++) {
-                                                            hash2 = hash2 * 31 +
-                                                                g_fb[yy * FB_STRIDE + xx];
-                                                            hash2 = hash2 * 31 +
-                                                                (uint32_t)(g_zb[yy * FB_STRIDE + xx] * 1e6f);
-                                                        }
-                                                    bool faixa_ok =
-                                                        hash1 == hash2 &&
-                                                        n13 > 1000;
-                                                    // transicao longe/
-                                                    // perto do chao
-                                                    render_clear();
-                                                    float fcx = cam_pos.x +
-                                                        cam_fwd.x * 170.0f;
-                                                    float fcz = cam_pos.z +
-                                                        cam_fwd.z * 170.0f;
-                                                    g_perf_tpx = 0;
-                                                    quad_ground(fcx - 10,
-                                                                fcz - 10,
-                                                                fcx + 10,
-                                                                fcz + 10,
-                                                                0.05f,
-                                                                TEX_ASPHALT,
-                                                                8.0f);
-                                                    bool longe_ok =
-                                                        g_perf_tpx == 0;
-                                                    float ncx = cam_pos.x +
-                                                        cam_fwd.x * 12.0f;
-                                                    float ncz = cam_pos.z +
-                                                        cam_fwd.z * 12.0f;
-                                                    g_perf_tpx = 0;
-                                                    quad_ground(ncx - 4,
-                                                                ncz - 4,
-                                                                ncx + 4,
-                                                                ncz + 4,
-                                                                0.05f,
-                                                                TEX_ASPHALT,
-                                                                8.0f);
-                                                    bool perto_ok =
-                                                        g_perf_tpx > 0;
-                                                    // foto: personagem
-                                                    // de frente, perto
-                                                    update_camera(0);
-                                                    draw_scene();
-                                                    float pfx = cam_pos.x +
-                                                        cam_fwd.x * 3.4f;
-                                                    float pfz = cam_pos.z +
-                                                        cam_fwd.z * 3.4f;
-                                                    draw_person(pfx, 0, pfz,
-                                                                0.0f,
-                                                                0x2471A3,
-                                                                0, false,
-                                                                false,
-                                                                false, 7,
-                                                                PED_CIV);
-                                                    draw_person(pfx + 1.1f,
-                                                                0, pfz - 0.4f,
-                                                                0.3f,
-                                                                0xC0392B,
-                                                                0, false,
-                                                                false,
-                                                                false, 1001,
-                                                                PED_CIV);
-                                                    dump_bmp("host-v1213-personagem.bmp");
-                                                    UpdRelease r1213{};
-                                                    upd_parse_version(
-                                                        "v1.2.13",
-                                                        r1213.version);
-                                                    bool v1213_ok =
-                                                        var_ok && det_ok &&
-                                                        tpx_near > 20000 &&
-                                                        nseen13 > 140 &&
-                                                        faixa_ok &&
-                                                        longe_ok &&
-                                                        perto_ok &&
-                                                        strcmp(VERSION,
-                                                               "V" UPD_CURRENT) == 0 &&
-                                                        upd_is_newer_than(
-                                                            r1213,
-                                                            "1.2.12") &&
-                                                        !upd_is_newer_than(
-                                                            r1213,
-                                                            "1.2.13");
-                                                    printf("HOSTCHECK "
-                                                           "v1213 tex_var=%d "
-                                                           "det=%d tpx=%ld "
-                                                           "cores=%d "
-                                                           "faixa=%d "
-                                                           "longe=%d "
-                                                           "perto=%d %s\n",
-                                                           var_ok, det_ok,
-                                                           tpx_near,
-                                                           nseen13,
-                                                           faixa_ok,
-                                                           longe_ok,
-                                                           perto_ok,
-                                                           v1213_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    set_tier(TIER_854);
-                                                    if (!v1213_ok)
-                                                        return 1213;
-                                                }
-                                                // v1.2.14 HD padrao
-                                                // + personagem
-                                                // definido
-                                                {
-                                                    // config antiga
-                                                    // (520p salvo,
-                                                    // sem marcador)
-                                                    // migra p/ HD
-                                                    FILE *cf14 =
-                                                        fopen(config_path(), "w");
-                                                    if (cf14) {
-                                                        fprintf(cf14,
-                                                            "resolucao_idx=0\n"
-                                                            "resol_dinamica_chuva=1\n");
-                                                        fclose(cf14);
-                                                    }
-                                                    load_config();
-                                                    bool hd_mig =
-                                                        g_res_sel ==
-                                                            RES_OPT_N - 1 &&
-                                                        !g_dynres_want;
-                                                    save_config();
-                                                    // escolha depois
-                                                    // do marcador fica
-                                                    g_res_sel = 0;
-                                                    save_config();
-                                                    load_config();
-                                                    bool hd_keep =
-                                                        g_res_sel == 0;
-                                                    // HD renderiza
-                                                    // 720p no host
-                                                    resolution_apply_sel(
-                                                        RES_OPT_N - 1);
-                                                    bool hd_res =
-                                                        g_rw == 1280 &&
-                                                        g_rh == 720 &&
-                                                        tex_range() >
-                                                            50.0f;
-                                                    // foto HD da rua
-                                                    clear17();
-                                                    spawn_initial_world();
-                                                    weather_force(WX_CLEAR);
-                                                    g_clock_h = 10;
-                                                    daynight_apply();
-                                                    P.x = 0; P.z = 36;
-                                                    P.y = 0;
-                                                    P.vehicle = -1;
-                                                    P.heli = -1;
-                                                    P.yaw = 3.1415926f;
-                                                    g_cam_yaw = P.yaw;
-                                                    g_cam_pitch = 0.30f;
-                                                    g_interior = 0;
-                                                    update_camera(0);
-                                                    draw_scene();
-                                                    draw_hud(false, 0);
-                                                    dump_bmp("host-v1214-hd.bmp");
-                                                    // foto personagem
-                                                    // de frente/perto
-                                                    float qx =
-                                                        cam_pos.x +
-                                                        cam_fwd.x * 3.2f;
-                                                    float qz =
-                                                        cam_pos.z +
-                                                        cam_fwd.z * 3.2f;
-                                                    g_person_tris = 0;
-                                                    draw_person(qx, 0, qz,
-                                                                0.0f,
-                                                                0x2471A3,
-                                                                0, false,
-                                                                false,
-                                                                false, 7,
-                                                                PED_CIV);
-                                                    int tris14 =
-                                                        g_person_tris;
-                                                    draw_person(qx + 1.05f,
-                                                                0,
-                                                                qz - 0.35f,
-                                                                0.3f,
-                                                                0xC0392B,
-                                                                0, false,
-                                                                false,
-                                                                false,
-                                                                1001,
-                                                                PED_CIV);
-                                                    dump_bmp("host-v1214-personagem.bmp");
-                                                    // costas e lado
-                                                    draw_scene();
-                                                    draw_person(qx, 0, qz,
-                                                                3.1415926f,
-                                                                0x2471A3,
-                                                                0.7f, false,
-                                                                false,
-                                                                false, 7,
-                                                                PED_CIV);
-                                                    draw_person(qx + 1.05f,
-                                                                0,
-                                                                qz - 0.35f,
-                                                                1.5707963f,
-                                                                0xC0392B,
-                                                                1.4f, false,
-                                                                false,
-                                                                false,
-                                                                1001,
-                                                                PED_CIV);
-                                                    dump_bmp("host-v1214-costas-lado.bmp");
-                                                    UpdRelease r1214{};
-                                                    upd_parse_version(
-                                                        "v1.2.14",
-                                                        r1214.version);
-                                                    bool v1214_ok =
-                                                        hd_mig && hd_keep &&
-                                                        hd_res &&
-                                                        g_detail_trees > 105.0f &&
-                                                        g_detail_buildings > 230.0f &&
-                                                        tris14 > 500 &&
-                                                        strcmp(VERSION,
-                                                               "V1.2.14") == 0 &&
-                                                        upd_is_newer_than(
-                                                            r1214,
-                                                            "1.2.13") &&
-                                                        !upd_is_newer_than(
-                                                            r1214,
-                                                            "1.2.14");
-                                                    printf("HOSTCHECK "
-                                                           "v1214 hd_mig=%d "
-                                                           "keep=%d res=%dx%d "
-                                                           "tex=%.0f "
-                                                           "tris=%d %s\n",
-                                                           hd_mig, hd_keep,
-                                                           g_rw, g_rh,
-                                                           tex_range(),
-                                                           tris14,
-                                                           v1214_ok
-                                                               ? "OK"
-                                                               : "FAIL");
-                                                    set_tier(TIER_854);
-                                                    if (!v1214_ok)
-                                                        return 1214;
-                                                }
-                                            }
-                                        }
-                                    }
-
                                 }
                             }
                         clear17(); spawn_initial_world();
