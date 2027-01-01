@@ -304,7 +304,7 @@ static inline int lanp_pack_state(uint8_t *p, int cap, const LanState &s) {
 static inline bool lanp_unpack_state(const uint8_t *p, int len, LanState &s) {
     if (!p || len != LAN_STATE_PAYLOAD) return false;
     s.mode = p[0] <= (uint8_t)LAN_MODE_HELI ? p[0] : (uint8_t)LAN_MODE_FOOT;
-    s.weapon = p[1] <= 14 ? p[1] : 0; // v7: exclusivas 12..14
+    s.weapon = p[1] <= 15 ? p[1] : 0; // v7: exclusivas 12..14, fuzil 15
     s.flags = p[2] & (LAN_SF_AIMING | LAN_SF_CROUCH | LAN_SF_DEAD |
                       LAN_SF_NITRO | LAN_SF_HOLSTERED | LAN_SF_SIREN |
                       LAN_SF_PASSENGER);

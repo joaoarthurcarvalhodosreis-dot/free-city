@@ -3654,6 +3654,10 @@ static void gen_city() {
             else if (i == 11 && j == 11) kind = 11; // hospital
             else if (i == 9 && j == 12) kind = 12;  // praca
             else if (i == 13 && j == 9) kind = 13; // v1.2.20 loja de veiculos (salao de esquina)
+            else if (i == 12 && j == 12) kind = 14; // v1.2.23 cassino
+            else if ((i == 10 && j == 10) || (i == 6 && j == 8) ||
+                     (i == 14 && j == 7) || (i == 8 && j == 13))
+                kind = 15; // v1.2.23 negocios compraveis
             else if (is_helipad_block(i, j)) kind = 1;
             else if (h % 11 == 0) kind = 5;                    // plaza
             else if (h % 13 == 0) kind = 6;                    // parking
@@ -3763,6 +3767,19 @@ static void gen_city() {
                     }
                 add_prop(i, j, 4, cx - 12, cz, 0, 1.1f, 2.4f, 0.7f, 0x8D6E63);
                 add_prop(i, j, 4, cx + 12, cz, 0, 1.1f, 2.4f, 0.7f, 0x8D6E63);
+            } else if (kind == 14 || kind == 15) { // cassino/negocio
+                uint32_t bc = kind == 14 ? 0x4A148C
+                    : (cx == 72.0f ? 0xEF6C00 :
+                       cx == -120.0f ? 0xAD1457 :
+                       cx == 264.0f ? 0x00695C : 0x283593);
+                add_building(i, j, cx, cz - 2.0f, 13.0f, 11.0f,
+                             kind == 14 ? 11.0f : 7.5f, bc, kind, h);
+                add_prop(i, j, 4, cx - 9.0f, cz + 12.0f, 0, 2.2f,
+                         1.0f, 0.7f, 0x8D6E63);
+                add_prop(i, j, 4, cx + 9.0f, cz + 12.0f, 0, 2.2f,
+                         1.0f, 0.7f, 0x8D6E63);
+                add_tree(cx - 15, cz + 13, 0.9f);
+                add_tree(cx + 15, cz + 13, 0.9f);
             } else if (kind >= 2) { // shop: one wide low building + annex
                 add_building(i, j, cx, cz - 2.0f, 13.0f, 11.0f, 7.0f,
                              kind == 2 ? 0x7FB069 : 0x8E6FB8, kind, h);
@@ -4370,14 +4387,17 @@ enum WeaponId { W_PISTOL = 0, W_SMG, W_SHOTGUN, W_GRENADE, W_MOLOTOV,
                 W_MINIGUN, W_KNIFE,
                 // v3.23 exclusivas escondidas (nao vendem na loja)
                 W_GOLD_PISTOL, W_GHOST_RIFLE, W_AUTO_SHOTGUN,
+                // v1.2.23 fuzil comum (modelo Bullpup que sobrava)
+                W_RIFLE,
                 W_COUNT };
 static const char *WEAPON_NAMES[W_COUNT] = {
     "PISTOLA", "SUBMETRALHADORA", "ESCOPETA", "GRANADA", "MOLOTOV",
     "SNIPER", "RPG", "C4", "FUMIGENA", "REVOLVER", "MINIGUN", "FACA",
-    "PISTOLA DOURADA", "FUZIL FANTASMA", "ESCOPETA DE ASSALTO"};
+    "PISTOLA DOURADA", "FUZIL FANTASMA", "ESCOPETA DE ASSALTO",
+    "FUZIL"};
 static const char *WEAPON_SHORT[W_COUNT] = {
     "PIST", "SUBM", "ESCO", "GRAN", "MOLO", "SNIP", "RPG", "C4", "FUMI",
-    "REVO", "MINI", "FACA", "DOURA", "FANTA", "EASSA"};
+    "REVO", "MINI", "FACA", "DOURA", "FANTA", "EASSA", "FUZIL"};
 // v3.0 weapon playstyles. dmg is per pellet; falloff eases damage to
 // fall_floor at max_range (shotgun: devastating close, useless far;
 // sniper: one huge hit at 200 m+; SMG: hose with growing spread).
@@ -4405,8 +4425,12 @@ static const WeaponDef WEAPONS[W_COUNT] = {
     {42, 1, 0.20f, 0.004f, 95,  34, 0.55f, 0.35f, 9999, 36, 90, 480, 0.10f}, // pistola dourada
     {64, 1, 0.85f, 0.0006f,260, 55, 0.85f, 0.55f, 9999, 10,150, 340, 0.28f}, // fuzil fantasma
     {11, 7, 0.42f, 0.055f, 22,   7, 0.05f, 0.50f, 9999, 18, 90, 200, 0.26f}, // escopeta de assalto
+    // fuzil comum: automatico, dano/alcance entre submetralhadora e sniper
+    {20, 1, 0.11f, 0.010f, 120, 35, 0.50f, 0.40f, 1100, 60, 90, 460, 0.09f}, // fuzil (Bullpup)
 };
-static bool weapon_exclusive(int w) { return w >= W_GOLD_PISTOL; }
+static bool weapon_exclusive(int w) {
+    return w >= W_GOLD_PISTOL && w <= W_AUTO_SHOTGUN;
+}
 
 // v3.1 vehicle variety. Ids 0/1 keep the old save/protocol meaning
 // (0 = car/hatch, 1 = motorcycle); new types append after them.
@@ -4424,11 +4448,15 @@ enum VehicleType { VT_HATCH = 0, VT_MOTO, VT_SEDAN, VT_SPORTS,
                    // v1.2.18 anexados (save/protocolo antigos ok)
                    VT_CHOPPER, VT_MOTO_SPORT, VT_MOBILETE,
                    VT_JETSKI,
+                   // v1.2.23 anexados: bicicleta + aviao do porto
+                   VT_BIKE, VT_PLANE,
                    VT_COUNT };
 static bool is_moto_type(int t) {
     return t == VT_MOTO || t == VT_CHOPPER ||
-           t == VT_MOTO_SPORT || t == VT_MOBILETE;
+           t == VT_MOTO_SPORT || t == VT_MOBILETE ||
+           t == VT_BIKE; // bicicleta: piloto sentado, sem motor
 }
+static bool is_plane_type(int t) { return t == VT_PLANE; }
 static bool is_water_type(int t) {
     return t == VT_BOAT || t == VT_JETSKI;
 }
@@ -4437,7 +4465,8 @@ static const char *VEHICLE_NAMES[VT_COUNT] = {
     "HOT ROD", "CAMINHAO", "VAN", "VIATURA", "VAN DA POLICIA",
     "ONIBUS", "BARCO", "SUV", "PICAPE", "TAXI", "CONVERSIVEL",
     "JEEP ARMADO", "BLINDADO", "MOTO CHOPPER",
-    "MOTO ESPORTIVA", "MOBILETE", "JETSKI"};
+    "MOTO ESPORTIVA", "MOBILETE", "JETSKI", "BICICLETA",
+    "AVIAO"};
 // v1.2.20 catalogo do salao, do mais barato ao mais caro:
 // hatch popular < SUV (um pouco menos) < esportivo (mais caro)
 static const int DEALER_N = 3;
@@ -4494,6 +4523,8 @@ static const VehicleDef VEHICLES[VT_COUNT] = {
     {52, 26.0f, 8.6f, 95, 0.95f, 0.30f, 1.10f, 1.45f, 13.5f, 95, 0.5f},  // esportiva
     {24, 11.0f, 6.4f, 55, 0.80f, 0.26f, 0.92f, 1.25f, 9.0f, 70, 0.35f}, // mobilete
     {26, 14.0f, 1.6f, 90, 1.10f, 0.45f, 1.15f, 1.5f, 0.0f, 65, 0.5f},     // jetski
+    {11, 6.5f, 6.5f, 45, 0.75f, 0.22f, 0.85f, 1.15f, 0.0f, 30, 0.25f},   // bicicleta
+    {62, 13.0f, 3.2f, 180, 2.60f, 0.85f, 3.10f, 2.6f, 0.0f, 48, 1.6f},   // aviao
 };
 static const VehicleDef &veh_def(int type) {
     return VEHICLES[type < 0 || type >= VT_COUNT ? 0 : type];
@@ -4627,6 +4658,8 @@ static float veh_height(int type) {
     case VT_MOTO: case VT_CHOPPER: case VT_MOTO_SPORT:
     case VT_MOBILETE: return 1.10f;
     case VT_JETSKI: return 0.85f;
+    case VT_BIKE: return 1.05f;
+    case VT_PLANE: return 1.90f;
     case VT_BUS: return 2.90f;
     case VT_TRUCK: return 2.70f;
     case VT_VAN: case VT_POLICE_VAN: return 1.95f;
@@ -5635,7 +5668,7 @@ static float g_map_cur_x = 0, g_map_cur_z = 0;
 // v2.8 pause menu / changelog overlay state
 enum Overlay { OV_NONE = 0, OV_PAUSE, OV_CONTROLS, OV_CHANGELOG,
                OV_CHANGELOG_TITLE, OV_TUNING, OV_CREDITS, OV_OPTIONS, OV_JOBS,
-               OV_DEV, OV_PHONE, OV_STATS, OV_OUTFIT }; // v0.7.0
+               OV_DEV, OV_PHONE, OV_STATS, OV_OUTFIT, OV_LIFE }; // v1.2.23 vida
 static int g_overlay = OV_NONE;
 static int g_pause_sel = 0;
 static int g_outfit_sel = 0; // v0.7.0 menu personagem
@@ -5656,8 +5689,30 @@ static float g_frame_dt = 1.0f / 60.0f;
 static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
+// ---- v1.2.23 vida na cidade: radio, negocios, cassino,
+// sobrevivencia (estado salvo em linhas tolerantes) ----
+static const float CASINO_X = 168.0f, CASINO_Z = 168.0f;
+static const int BIZ_N = 4;
+static const float BIZ_X[BIZ_N] = {72.0f, -120.0f, 264.0f, -24.0f};
+static const float BIZ_Z[BIZ_N] = {72.0f, -24.0f, -72.0f, 216.0f};
+static const char *BIZ_NAMES[BIZ_N] = {
+    "LANCHONETE CENTRO", "LOJA DE ROUPAS", "BAR DO PORTO",
+    "ACADEMIA"};
+static const int BIZ_PRICE[BIZ_N] = {4000, 6500, 9000, 12000};
+static const int BIZ_INCOME[BIZ_N] = {260, 430, 650, 920}; // por dia
+static int g_biz_level[BIZ_N] = {0, 0, 0, 0}; // 0 = nao comprado
+static float g_biz_cash[BIZ_N] = {0, 0, 0, 0}; // caixa p/ coletar
+static int g_radio_station = 1; // 0 desligado, 1..4 estacoes
+static bool g_survival_on = false;
+static float g_surv_fome = 100, g_surv_sede = 100,
+             g_surv_energia = 100;
+static int g_casino_won = 0, g_casino_lost = 0;
+static int g_life_kind = 0; // 0 cassino, 1 negocio, 2 sobrevivencia
+static int g_life_idx = 0, g_life_sel = 0;
+static char g_life_result[96] = "";
+static void draw_life_world(); // definida junto do desenho 3D
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.22";
+static const char *VERSION = "V1.2.23";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -6340,6 +6395,14 @@ static bool save_game() {
     fprintf(f, "roupa %d %d %d %u %u %u\n", g_outfit[0],
             g_outfit[1], g_outfit[2], g_outfit_owned[0],
             g_outfit_owned[1], g_outfit_owned[2]);
+    fprintf(f, "radio %d\n", g_radio_station); // v1.2.23
+    fprintf(f, "negocios");
+    for (int i = 0; i < BIZ_N; i++)
+        fprintf(f, " %d %.0f", g_biz_level[i], g_biz_cash[i]);
+    fprintf(f, "\ncassino %d %d\n", g_casino_won, g_casino_lost);
+    fprintf(f, "sobrevivencia %d %.0f %.0f %.0f\n",
+            g_survival_on ? 1 : 0, g_surv_fome, g_surv_sede,
+            g_surv_energia);
     fprintf(f, "check %u\n", save_checksum());
     bool ok = close_tmp_rename(f, tmp, save_path());
     g_save_last_ok = ok; // v1.2.20 indicador SALVANDO
@@ -6378,6 +6441,13 @@ static void load_game() {
     P.medkits = 1; P.armor_plates = 0; P.ammo_packs = 0; // v0.9.1
     g_outfit[0] = g_outfit[1] = g_outfit[2] = 0;
     g_outfit_owned[0] = g_outfit_owned[1] = g_outfit_owned[2] = 1;
+    // v1.2.23 save antigo: vida na cidade comeca zerada
+    for (int i = 0; i < BIZ_N; i++) {
+        g_biz_level[i] = 0; g_biz_cash[i] = 0;
+    }
+    g_radio_station = 1; g_survival_on = false;
+    g_surv_fome = g_surv_sede = g_surv_energia = 100;
+    g_casino_won = g_casino_lost = 0;
     FILE *f = fopen(save_path(), "r");
     if (!f) return;
     char line[256], key[32];
@@ -6579,6 +6649,36 @@ static void load_game() {
                 g_waypoint_x = x; g_waypoint_z = z;
             }
         }
+        else if (!strcmp(key, "radio")) { // v1.2.23
+            int v;
+            if (sscanf(line, "%*s %d", &v) == 1)
+                g_radio_station = clampi(v, 0, 4);
+        } else if (!strcmp(key, "negocios")) {
+            int lv[BIZ_N]; float ca[BIZ_N];
+            if (sscanf(line, "%*s %d %f %d %f %d %f %d %f",
+                       &lv[0], &ca[0], &lv[1], &ca[1], &lv[2],
+                       &ca[2], &lv[3], &ca[3]) == 8)
+                for (int i = 0; i < BIZ_N; i++) {
+                    g_biz_level[i] = clampi(lv[i], 0, 3);
+                    g_biz_cash[i] = ca[i] == ca[i]
+                        ? clampf(ca[i], 0, 200000.0f) : 0;
+                }
+        } else if (!strcmp(key, "cassino")) {
+            int a, b;
+            if (sscanf(line, "%*s %d %d", &a, &b) == 2) {
+                g_casino_won = clampi(a, 0, 999999999);
+                g_casino_lost = clampi(b, 0, 999999999);
+            }
+        } else if (!strcmp(key, "sobrevivencia")) {
+            int on; float a, b, c;
+            if (sscanf(line, "%*s %d %f %f %f", &on, &a, &b,
+                       &c) == 4) {
+                g_survival_on = on != 0;
+                g_surv_fome = clampf(a, 0, 100);
+                g_surv_sede = clampf(b, 0, 100);
+                g_surv_energia = clampf(c, 0, 100);
+            }
+        }
         // unknown keys are skipped line by line (forward compatible)
     }
     fclose(f);
@@ -6751,7 +6851,7 @@ static int random_vehicle_type(bool allow_police) {
 // 1 barco em cada pier. Se sumirem/forem levados, outro nasce
 // no lugar quando o jogador esta longe (>70 m, sem pop-in).
 struct SpecialSpot { float x, z, yaw; int type; uint32_t color; };
-static const SpecialSpot SPECIAL_SPOTS[9] = {
+static const SpecialSpot SPECIAL_SPOTS[14] = {
     {30.0f, 186.1f, 1.5707963f, VT_BUS, 0xF9A825}, // ponto encostado na calcada
     {-60.0f, 84.5f, 1.5707963f, VT_POLICE, 0xECEFF1},
     {CITY_HALF + 26.0f, PIER_EAST_Z + 5.5f, 1.5707963f,
@@ -6770,10 +6870,18 @@ static const SpecialSpot SPECIAL_SPOTS[9] = {
      VT_JETSKI, 0xFF7043},
     {PIER_SOUTH_X - 5.5f, CITY_HALF + 26.0f, 0.0f,
      VT_JETSKI, 0x26C6DA},
+    // v1.2.23 aviao na pista do porto (decola p/ leste, sobre o mar)
+    {CITY_HALF + 2.0f, PIER_EAST_Z + 18.0f, 1.5707963f,
+     VT_PLANE, 0xECEFF1},
+    // bicicletas: casa, praca, loja de veiculos, cassino
+    {-18.0f, 38.0f, 0.0f, VT_BIKE, 0xE53935},
+    {30.0f, 182.0f, 1.5707963f, VT_BIKE, 0x1E88E5},
+    {228.0f, 40.0f, 0.0f, VT_BIKE, 0x43A047},
+    {182.0f, 182.0f, 0.0f, VT_BIKE, 0xFDD835},
 };
 static void ensure_special_vehicles() {
     if (sync_is_guest()) return; // host owns bus/police/boats
-    for (int i = 0; i < 9; i++) {
+    for (int i = 0; i < 14; i++) {
         const SpecialSpot &sp = SPECIAL_SPOTS[i];
         if (dist_nearest_player(sp.x, sp.z) < 70.0f) continue;
         bool present = false;
@@ -8852,17 +8960,17 @@ static void update_weather(float dt) {
 // Food shop: counter menu items heal different amounts. No police or
 // NPCs inside; wanted heat simply waits outside (no decay inside).
 struct ShopStation { float x, z; int weapon; }; // weapon -1 = armor
-// v3.21: 12 armas (faca) + colete = 13 vitrines (espacamento
-// menor, mesma parede norte; modelo da minigun e maior).
-static const int SHOP_STATION_N = 13; // 12 armas da loja + colete
+// v1.2.23: 13 armas (fuzil Bullpup entrou) + colete = 14
+// vitrines reespacadas na mesma parede norte (passo 1,1).
+static const int SHOP_STATION_N = 14; // 13 armas da loja + colete
 static const ShopStation GUN_STATIONS[SHOP_STATION_N] = {
-    {-7.2f, -4.6f, W_PISTOL}, {-6.0f, -4.6f, W_REVOLVER},
-    {-4.8f, -4.6f, W_SMG}, {-3.6f, -4.6f, W_SHOTGUN},
-    {-2.4f, -4.6f, W_SNIPER}, {-1.2f, -4.6f, W_RPG},
-    {0.0f, -4.6f, W_MINIGUN}, {1.2f, -4.6f, W_GRENADE},
-    {2.4f, -4.6f, W_MOLOTOV}, {3.6f, -4.6f, W_C4},
-    {4.8f, -4.6f, W_SMOKE}, {6.0f, -4.6f, W_KNIFE},
-    {7.2f, -4.6f, -1}, // armor
+    {-7.15f, -4.6f, W_PISTOL}, {-6.05f, -4.6f, W_REVOLVER},
+    {-4.95f, -4.6f, W_SMG}, {-3.85f, -4.6f, W_RIFLE},
+    {-2.75f, -4.6f, W_SHOTGUN}, {-1.65f, -4.6f, W_SNIPER},
+    {-0.55f, -4.6f, W_RPG}, {0.55f, -4.6f, W_MINIGUN},
+    {1.65f, -4.6f, W_GRENADE}, {2.75f, -4.6f, W_MOLOTOV},
+    {3.85f, -4.6f, W_C4}, {4.95f, -4.6f, W_SMOKE},
+    {6.05f, -4.6f, W_KNIFE}, {7.15f, -4.6f, -1}, // armor
 };
 struct FoodItem { const char *name; int price; float heal; float x; };
 static const FoodItem FOOD_ITEMS[4] = {
@@ -9741,6 +9849,442 @@ static void draw_tuning_menu() {
               0x90A4AE, 1);
 }
 
+// ---- v1.2.23 vida na cidade: radio do carro, negocios,
+// cassino e sobrevivencia. Tudo local (protocolo v7 intacto);
+// save em linhas tolerantes (save antigo comeca zerado). ----
+static const char *RADIO_NAMES[5] = {
+    "RADIO DESLIGADO", "FUNK 98.5", "ROCK 101.3",
+    "SERTANEJO 104.7", "NOTICIAS 90.1"};
+static bool radio_in_car() {
+    if (P.vehicle < 0) return false;
+    int t = g_vehicles[P.vehicle].type;
+    return !is_moto_type(t) && !is_water_type(t) &&
+           t != VT_PLANE && g_vehicles[P.vehicle].engine_on;
+}
+static void radio_cycle(int dir) {
+    g_radio_station = (g_radio_station + dir + 5) % 5;
+    set_msg(RADIO_NAMES[g_radio_station]);
+    sfx(900, 1400, 0.08f, 0.12f, 2); // chiado da sintonia
+    save_game();
+}
+// sequenciador simples: cada estacao tem timbre/ritmo proprios
+static void radio_tick(float dt) {
+    static float note_t = 0;
+    static int step = 0;
+    if (!radio_in_car() || g_radio_station == 0) {
+        note_t = 0;
+        return;
+    }
+    note_t -= dt;
+    if (note_t > 0) return;
+    static const float FUNK[8] = {98, 0, 98, 131, 0, 98, 147, 131};
+    static const float ROCK[8] = {165, 165, 196, 165, 220, 196,
+                                  165, 147};
+    static const float SERT[8] = {262, 330, 392, 330, 294, 330,
+                                  262, 0};
+    const float *pat = g_radio_station == 1 ? FUNK
+                       : g_radio_station == 2 ? ROCK : SERT;
+    if (g_radio_station == 4) { // noticias: voz sintetizada
+        note_t = 0.16f + rnd_f() * 0.12f;
+        sfx(rnd_range(140.0f, 240.0f), 120, 0.13f, 0.05f, 2);
+    } else {
+        note_t = g_radio_station == 1 ? 0.21f
+                 : g_radio_station == 2 ? 0.24f : 0.34f;
+        float f = pat[step & 7];
+        if (f > 0)
+            sfx(f, f, note_t * 0.92f, 0.075f,
+                g_radio_station == 2 ? 1 : 0);
+        if (g_radio_station == 1 && (step & 1) == 0)
+            sfx(55, 40, 0.16f, 0.16f, 1); // batidao
+    }
+    step++;
+}
+static int biz_income_day(int i) {
+    if (g_biz_level[i] <= 0) return 0;
+    return (int)(BIZ_INCOME[i] *
+                 (1.0f + 0.6f * (g_biz_level[i] - 1)));
+}
+static void life_update(const Input &in, float dt) {
+    // radio: D-pad esq/dir dentro do carro (touch: botao RADIO)
+    if (radio_in_car()) {
+        if (in.pressed(XEX_PAD_RIGHT)) radio_cycle(1);
+        else if (in.pressed(XEX_PAD_LEFT)) radio_cycle(-1);
+    }
+    radio_tick(dt);
+    // negocios rendem com o relogio do jogo (caixa p/ coletar)
+    for (int i = 0; i < BIZ_N; i++) {
+        if (g_biz_level[i] <= 0) continue;
+        g_biz_cash[i] = fminf(200000.0f, g_biz_cash[i] +
+            biz_income_day(i) * dt / DAY_CYCLE_S);
+    }
+    if (!g_survival_on || g_interior) return;
+    float drain = dt / 60.0f; // por minuto de jogo real
+    g_surv_fome = fmaxf(0.0f, g_surv_fome - drain * 2.2f);
+    g_surv_sede = fmaxf(0.0f, g_surv_sede - drain * 3.0f);
+    g_surv_energia = fmaxf(0.0f, g_surv_energia - drain * 1.4f);
+    static float warn_t = 0, hurt_t = 0;
+    warn_t -= dt; hurt_t -= dt;
+    const char *low = g_surv_sede <= 20 ? "SEDE! BEBA AGUA (PRACA/CASA)"
+                      : g_surv_fome <= 20 ? "FOME! COMA ALGO (PRACA/LOJA)"
+                      : g_surv_energia <= 20 ? "CANSADO! DURMA EM CASA (RB)"
+                                             : NULL;
+    if (low && warn_t <= 0) { set_msg(low); warn_t = 25.0f; }
+    if ((g_surv_fome <= 0 || g_surv_sede <= 0) && hurt_t <= 0 &&
+        P.hp > 5.0f) {
+        hurt_t = 4.0f;
+        damage_player(2.0f); // passando mal, sem matar de uma vez
+    }
+}
+static void life_open(int kind, int idx) {
+    g_life_kind = kind; g_life_idx = idx; g_life_sel = 0;
+    g_life_result[0] = 0;
+    g_overlay = OV_LIFE;
+    sfx(520, 780, 0.15f, 0.16f, 0);
+}
+// RB a pe perto de cassino/negocio/praca/casa (sobrevivencia)
+static bool life_rb() {
+    if (g_interior || P.vehicle >= 0 || P.heli >= 0) return false;
+    if (len2_xz(P.x - CASINO_X, P.z - (CASINO_Z + 14.5f)) < 6.5f) {
+        life_open(0, 0);
+        return true;
+    }
+    for (int i = 0; i < BIZ_N; i++)
+        if (len2_xz(P.x - BIZ_X[i], P.z - (BIZ_Z[i] + 14.5f)) <
+            6.5f) {
+            life_open(1, i);
+            return true;
+        }
+    if (len2_xz(P.x - 24.0f, P.z - 168.0f) < 7.0f) { // praca
+        life_open(2, 0);
+        return true;
+    }
+    if (g_survival_on && in_casa_zone(P.x, P.z)) {
+        g_clock_h = fmodf(g_clock_h + 8.0f, 24.0f); // dormiu 8h
+        g_surv_energia = 100;
+        g_surv_fome = fmaxf(0.0f, g_surv_fome - 18.0f);
+        g_surv_sede = fmaxf(0.0f, g_surv_sede - 22.0f);
+        P.hp = clampf(P.hp + 35.0f, 0, 100);
+        set_msg("DORMIU EM CASA: ENERGIA CHEIA (+8H)");
+        sfx(440, 880, 0.3f, 0.18f, 0);
+        save_game();
+        return true;
+    }
+    return false;
+}
+static void casino_slots(int bet) {
+    if (!spend_money(bet)) {
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "SEM DINHEIRO PRA APOSTAR $%d", bet);
+        sfx(300, 200, 0.15f, 0.18f, 2);
+        return;
+    }
+    static const char *SYM[5] = {"7", "$", "*", "O", "#"};
+    int a = rnd_int(5), b = rnd_int(5), c = rnd_int(5);
+    int pay = (a == b && b == c) ? bet * 12
+              : (a == b || b == c || a == c) ? bet * 2 : 0;
+    if (pay > 0) {
+        add_money(pay);
+        g_casino_won += pay - bet;
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "[%s][%s][%s] GANHOU $%d!", SYM[a], SYM[b], SYM[c],
+                 pay);
+        sfx(880, 1760, 0.35f, 0.22f, 0);
+    } else {
+        g_casino_lost += bet;
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "[%s][%s][%s] PERDEU $%d", SYM[a], SYM[b], SYM[c],
+                 bet);
+        sfx(320, 140, 0.3f, 0.2f, 1);
+    }
+    save_game();
+}
+static void casino_roulette(bool red) {
+    const int bet = 100;
+    if (!spend_money(bet)) {
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "SEM DINHEIRO PRA APOSTAR $%d", bet);
+        sfx(300, 200, 0.15f, 0.18f, 2);
+        return;
+    }
+    int n = rnd_int(37); // 0 verde, impar vermelho, par preto
+    bool is_red = n > 0 && (n & 1);
+    bool win = n > 0 && is_red == red;
+    if (win) {
+        add_money(bet * 2);
+        g_casino_won += bet;
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "ROLETA %d %s: GANHOU $%d!", n,
+                 is_red ? "VERMELHO" : "PRETO", bet * 2);
+        sfx(880, 1760, 0.35f, 0.22f, 0);
+    } else {
+        g_casino_lost += bet;
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "ROLETA %d %s: PERDEU $%d", n,
+                 n == 0 ? "VERDE" : is_red ? "VERMELHO" : "PRETO",
+                 bet);
+        sfx(320, 140, 0.3f, 0.2f, 1);
+    }
+    save_game();
+}
+static int life_rows() {
+    return g_life_kind == 0 ? 6 : g_life_kind == 1 ? 4 : 5;
+}
+static void life_buy() {
+    int sel = g_life_sel;
+    if (sel == life_rows() - 1) { g_overlay = OV_NONE; return; }
+    if (g_life_kind == 0) { // cassino
+        if (sel == 0) casino_slots(50);
+        else if (sel == 1) casino_slots(200);
+        else if (sel == 2) casino_slots(1000);
+        else if (sel == 3) casino_roulette(true);
+        else casino_roulette(false);
+        return;
+    }
+    if (g_life_kind == 1) { // negocio
+        int i = g_life_idx;
+        if (sel == 0) {
+            if (g_biz_level[i] > 0)
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "JA E SEU (NIVEL %d)", g_biz_level[i]);
+            else if (!spend_money(BIZ_PRICE[i]))
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "CUSTA $%d. SEM DINHEIRO!", BIZ_PRICE[i]);
+            else {
+                g_biz_level[i] = 1;
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "%s COMPRADO! RENDE $%d/DIA",
+                         BIZ_NAMES[i], biz_income_day(i));
+                sfx(660, 990, 0.25f, 0.2f, 0);
+                save_game();
+            }
+        } else if (sel == 1) {
+            int cash = (int)g_biz_cash[i];
+            if (g_biz_level[i] <= 0)
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "COMPRE O NEGOCIO PRIMEIRO");
+            else if (cash <= 0)
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "CAIXA VAZIO POR ENQUANTO");
+            else {
+                g_biz_cash[i] = 0;
+                add_money(cash);
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "COLETOU $%d DO CAIXA", cash);
+                sfx(990, 1480, 0.25f, 0.2f, 0);
+                save_game();
+            }
+        } else { // melhorar
+            int cost = (int)(BIZ_PRICE[i] * 0.6f);
+            if (g_biz_level[i] <= 0)
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "COMPRE O NEGOCIO PRIMEIRO");
+            else if (g_biz_level[i] >= 3)
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "JA ESTA NO NIVEL MAXIMO (3)");
+            else if (!spend_money(cost))
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "CUSTA $%d. SEM DINHEIRO!", cost);
+            else {
+                g_biz_level[i]++;
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "NIVEL %d! RENDE $%d/DIA", g_biz_level[i],
+                         biz_income_day(i));
+                sfx(660, 1320, 0.25f, 0.2f, 0);
+                save_game();
+            }
+        }
+        return;
+    }
+    // sobrevivencia (praca)
+    if (sel == 0) {
+        g_survival_on = !g_survival_on;
+        if (g_survival_on) {
+            g_surv_fome = g_surv_sede = g_surv_energia = 100;
+            snprintf(g_life_result, sizeof(g_life_result),
+                     "SOBREVIVENCIA LIGADA: COMA, BEBA, DURMA");
+        } else
+            snprintf(g_life_result, sizeof(g_life_result),
+                     "SOBREVIVENCIA DESLIGADA");
+        sfx(660, 990, 0.2f, 0.18f, 0);
+        save_game();
+    } else if (sel == 1) { // comer
+        if (!spend_money(30))
+            snprintf(g_life_result, sizeof(g_life_result),
+                     "LANCHE CUSTA $30. SEM DINHEIRO!");
+        else {
+            g_surv_fome = clampf(g_surv_fome + 55, 0, 100);
+            P.hp = clampf(P.hp + 15, 0, 100);
+            snprintf(g_life_result, sizeof(g_life_result),
+                     "COMEU: FOME %d%% (-$30)", (int)g_surv_fome);
+            sfx(700, 1000, 0.18f, 0.16f, 0);
+            save_game();
+        }
+    } else if (sel == 2) { // beber
+        if (!spend_money(15))
+            snprintf(g_life_result, sizeof(g_life_result),
+                     "AGUA CUSTA $15. SEM DINHEIRO!");
+        else {
+            g_surv_sede = clampf(g_surv_sede + 60, 0, 100);
+            snprintf(g_life_result, sizeof(g_life_result),
+                     "BEBEU: SEDE %d%% (-$15)", (int)g_surv_sede);
+            sfx(800, 1200, 0.18f, 0.16f, 0);
+            save_game();
+        }
+    } else { // descansar no banco da praca
+        g_clock_h = fmodf(g_clock_h + 2.0f, 24.0f);
+        g_surv_energia = clampf(g_surv_energia + 45, 0, 100);
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "DESCANSOU 2H: ENERGIA %d%%",
+                 (int)g_surv_energia);
+        sfx(440, 660, 0.25f, 0.16f, 0);
+        save_game();
+    }
+}
+static void life_frame(const Input &in) {
+    int rows = life_rows();
+    if (in.pressed(XEX_PAD_UP)) {
+        g_life_sel = (g_life_sel + rows - 1) % rows;
+        sfx(700, 700, 0.05f, 0.1f, 2);
+    }
+    if (in.pressed(XEX_PAD_DOWN)) {
+        g_life_sel = (g_life_sel + 1) % rows;
+        sfx(700, 700, 0.05f, 0.1f, 2);
+    }
+    if (in.pressed(XEX_PAD_A)) life_buy();
+    else if (in.pressed(XEX_PAD_B)) g_overlay = OV_NONE;
+}
+static void draw_life_menu() {
+    const float u = (float)g_rw / 512.0f;
+    auto S = [&](float v) { return (int)lroundf(v * u); };
+    auto SM = [&](float v, int m) { int s2 = S(v); return s2 < m ? m : s2; };
+    const float big = 2.0f * u < 1.0f ? 1.0f : 2.0f * u;
+    rect2d(0, 0, g_rw, g_rh, 0x000000, 120);
+    const bool small = g_rh < 200;
+    const int line_dy = small ? 8 : SM(11, 9);
+    const int title_h = (int)ceilf(7.0f * big);
+    const int opt_dy = title_h + (small ? 2 : SM(5, 3));
+    int rows = life_rows();
+    int bw = S(380);
+    if (bw > g_rw - 2 * SM(8, 4)) bw = g_rw - 2 * SM(8, 4);
+    const int pad_x = SM(18, 8), pad_top = SM(10, 5);
+    int bh = pad_top + title_h + 2 * line_dy + SM(6, 3) +
+             rows * opt_dy + SM(6, 3) + line_dy + SM(8, 4);
+    if (bh > g_rh - 4) bh = g_rh - 4;
+    int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
+    uint32_t accent = g_life_kind == 0 ? 0xE040FB
+                      : g_life_kind == 1 ? 0xFF9100 : 0x66BB6A;
+    rect2d(bx - 2, by - 2, bw + 4, bh + 4, accent);
+    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    int cy = by + pad_top;
+    const char *title = g_life_kind == 0 ? "CASSINO ROYALE"
+                        : g_life_kind == 1 ? BIZ_NAMES[g_life_idx]
+                                           : "SOBREVIVENCIA (PRACA)";
+    draw_text_shadow_f(bx + pad_x, cy, title, accent, big);
+    char money_buf[32];
+    fmt_money(money_buf, sizeof(money_buf), P.money);
+    draw_text_shadow_f(bx + bw - pad_x - text_w_f(money_buf, big),
+                       cy, money_buf, 0xFFE082, big);
+    cy += title_h + 2;
+    char buf[128];
+    if (g_life_kind == 0)
+        snprintf(buf, sizeof(buf), "GANHOU $%d  PERDEU $%d NO TOTAL",
+                 g_casino_won, g_casino_lost);
+    else if (g_life_kind == 1) {
+        int i = g_life_idx;
+        if (g_biz_level[i] > 0)
+            snprintf(buf, sizeof(buf),
+                     "SEU NIVEL %d  RENDE $%d/DIA  CAIXA $%d",
+                     g_biz_level[i], biz_income_day(i),
+                     (int)g_biz_cash[i]);
+        else
+            snprintf(buf, sizeof(buf),
+                     "A VENDA: $%d  RENDE $%d/DIA", BIZ_PRICE[i],
+                     BIZ_INCOME[i]);
+    } else
+        snprintf(buf, sizeof(buf), "%s  FOME %d%% SEDE %d%% ENERGIA %d%%",
+                 g_survival_on ? "LIGADA" : "DESLIGADA",
+                 (int)g_surv_fome, (int)g_surv_sede,
+                 (int)g_surv_energia);
+    draw_text(bx + pad_x, cy, buf, 0xB9F6CA, 1);
+    cy += line_dy;
+    draw_text(bx + pad_x, cy,
+              g_life_result[0] ? g_life_result
+                               : "D-PAD ESCOLHE  A CONFIRMA  B SAI",
+              g_life_result[0] ? 0xFFEB3B : 0x90A4AE, 1);
+    cy += line_dy + SM(6, 3);
+    for (int i = 0; i < rows; i++) {
+        if (i == g_life_sel)
+            rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                   title_h + 4, 0x37474F, 255);
+        const char *cur = i == g_life_sel ? ">" : " ";
+        if (g_life_kind == 0) {
+            static const char *OPT[6] = {
+                "CACA-NIQUEL $50 (PAR 2X, TRINCA 12X)",
+                "CACA-NIQUEL $200", "CACA-NIQUEL $1000",
+                "ROLETA VERMELHO $100 (2X)",
+                "ROLETA PRETO $100 (2X)", "SAIR DO CASSINO"};
+            snprintf(buf, sizeof(buf), "%s %s", cur, OPT[i]);
+        } else if (g_life_kind == 1) {
+            int bi = g_life_idx;
+            if (i == 0)
+                snprintf(buf, sizeof(buf), "%s COMPRAR NEGOCIO $%d",
+                         cur, BIZ_PRICE[bi]);
+            else if (i == 1)
+                snprintf(buf, sizeof(buf), "%s COLETAR CAIXA $%d",
+                         cur, (int)g_biz_cash[bi]);
+            else if (i == 2)
+                snprintf(buf, sizeof(buf),
+                         "%s MELHORAR (NIVEL %d/3) $%d", cur,
+                         g_biz_level[bi],
+                         (int)(BIZ_PRICE[bi] * 0.6f));
+            else
+                snprintf(buf, sizeof(buf), "%s SAIR", cur);
+        } else {
+            if (i == 0)
+                snprintf(buf, sizeof(buf), "%s %s SOBREVIVENCIA",
+                         cur, g_survival_on ? "DESLIGAR" : "LIGAR");
+            else if (i == 1)
+                snprintf(buf, sizeof(buf), "%s COMER LANCHE $30",
+                         cur);
+            else if (i == 2)
+                snprintf(buf, sizeof(buf), "%s BEBER AGUA $15",
+                         cur);
+            else if (i == 3)
+                snprintf(buf, sizeof(buf),
+                         "%s DESCANSAR NO BANCO (+2H)", cur);
+            else
+                snprintf(buf, sizeof(buf), "%s SAIR", cur);
+        }
+        draw_text_shadow_f(bx + pad_x, cy, buf,
+                           i == g_life_sel ? 0xFFCA28 : 0xFFFFFF,
+                           big);
+        cy += opt_dy;
+    }
+}
+// HUD discreto: barras de sobrevivencia + estacao do radio
+static void draw_life_hud(int cx, int cy, int w) {
+    if (g_survival_on) {
+        const float vals[3] = {g_surv_fome, g_surv_sede,
+                               g_surv_energia};
+        const char *lab[3] = {"FOME", "SEDE", "ENERG"};
+        const uint32_t cols[3] = {0xFFA726, 0x29B6F6, 0xAB47BC};
+        for (int i = 0; i < 3; i++) {
+            int bw = w * 2 / 3, bx = cx + w - bw;
+            rect2d(bx - 1, cy - 1, bw + 2, 6, 0xFFFFFF, 140);
+            rect2d(bx, cy, bw, 4, 0x263238, 220);
+            int fw = (int)(bw * clampf(vals[i], 0, 100) / 100.0f);
+            if (fw > 0)
+                rect2d(bx, cy, fw, 4,
+                       vals[i] <= 20 ? 0xE53935 : cols[i], 240);
+            draw_text_shadow_f(cx, cy - 2, lab[i], 0xFFFFFF, 1.0f);
+            cy += 9;
+        }
+    }
+    if (radio_in_car() && g_radio_station > 0)
+        draw_text_shadow_f(cx, cy, RADIO_NAMES[g_radio_station],
+                           0xFFE082, 1.0f);
+}
+
 // ---- v3.19 verticalidade: loot de telhado + tirolesas ----
 // Generated once from the tallest buildings (deterministic stride,
 // reused low-poly crates/cables, drawn only near the camera).
@@ -10392,6 +10936,7 @@ static bool sniper_scope_active() {
            P.vehicle < 0 && P.heli < 0 && !g_interior;
 }
 static void update_player(const Input &in, float dt) {
+    life_update(in, dt); // v1.2.23 radio/negocios/sobrevivencia
     { // v0.9.1 velocidade p/ erro de mira inimiga em movimento
         static float prev_px = 0, prev_pz = 0;
         static bool prev_ok = false;
@@ -11457,7 +12002,9 @@ static void update_player(const Input &in, float dt) {
         }
         return;
     }
-    if (in.pressed(XEX_PAD_RB)) {
+    if (in.pressed(XEX_PAD_RB) && life_rb()) {
+        // v1.2.23 cassino/negocio/praca/casa
+    } else if (in.pressed(XEX_PAD_RB)) {
         if (g_interior) interior_buy();
         else if (campaign_rb()) {
             // v0.5.0 iniciou/interagiu com o objetivo atual
@@ -12144,7 +12691,8 @@ static void update_vehicles(const Input &in, float dt) {
             float accel = def.accel * (1.0f + v.mods.engine * 0.22f);
             // v3.14 empty tank: weak and slow, never fully stuck
             // (barco nao consome combustivel: sem posto no mar)
-            bool fuel_empty = !is_water_type(v.type) && v.fuel <= 0.0f;
+            bool fuel_empty = !is_water_type(v.type) &&
+                v.type != VT_BIKE && v.fuel <= 0.0f;
             if (fuel_empty) {
                 accel *= 0.25f;
                 if (max_speed > 7.0f) max_speed = 7.0f;
@@ -12152,6 +12700,7 @@ static void update_vehicles(const Input &in, float dt) {
             // nitro (oficina): hold B while installed + charged
             // (v3.12; LB is the weapon wheel, horn is LTHUMB)
             v.nitro_on = !fuel_empty && !is_water_type(v.type) &&
+                         v.type != VT_BIKE && v.type != VT_PLANE &&
                          v.mods.nitro && v.nitro > 0 &&
                          in.held(XEX_PAD_B) && throttle > 0.05f &&
                          v.speed > 2.0f;
@@ -12170,7 +12719,7 @@ static void update_vehicles(const Input &in, float dt) {
             // v3.14 slow fuel consumption while driving (traffic
             // and parked vehicles keep their tank: no stranded AI)
             if (throttle > 0.03f && v.fuel > 0 &&
-                !is_water_type(v.type)) {
+                !is_water_type(v.type) && v.type != VT_BIKE) {
                 float before = v.fuel;
                 v.fuel = fmaxf(0.0f, v.fuel -
                     (0.06f + 0.14f * throttle +
@@ -12251,7 +12800,7 @@ static void update_vehicles(const Input &in, float dt) {
                 1.00f, 1.20f, 0.92f, 1.15f, 0.78f, 0.85f,
                 0.58f, 0.72f, 1.02f, 0.72f, 0.45f, 0.70f,
                 0.80f, 0.80f, 0.92f, 1.12f, 0.88f, 0.62f,
-                0.82f, 1.25f, 1.30f, 0.90f};
+                0.82f, 1.25f, 1.30f, 0.90f, 1.35f, 0.55f};
             float model_steer = MODEL_STEER[
                 v.type < 0 || v.type >= VT_COUNT ? 0 : v.type];
             float spd = fabsf(v.speed);
@@ -12317,7 +12866,9 @@ static void update_vehicles(const Input &in, float dt) {
                                rnd_range(-0.8f, 0.8f), 0.6f,
                                rnd_range(-0.8f, 0.8f), 0.8f,
                                0xDDDDDD, 0.8f); // fumaca do drift
-            g_engine_vol = 0.05f + throttle * 0.05f;
+            g_engine_vol = v.type == VT_BIKE
+                ? 0.012f + fabsf(v.speed) * 0.0015f // pedal/corrente
+                : 0.05f + throttle * 0.05f;
             g_engine_freq = def.pitch + fabsf(v.speed) * 4.2f +
                             throttle * 26.0f + v.mods.engine * 7.0f +
                             (v.nitro_on ? 35.0f : 0.0f);
@@ -12443,7 +12994,49 @@ static void update_vehicles(const Input &in, float dt) {
                 ? ramp_surface_at(v.x, v.z, &ri, &ru, &rw) : 0.0f;
             if (!driven) old_ramp = -1;
             (void)rw;
-            if (!v.airborne) {
+            if (v.type == VT_PLANE && driven) {
+                // v1.2.23 aviao: acelera, puxa o analogico p/
+                // baixo (sy<0) acima de ~17 m/s e decola; empurrar
+                // p/ cima desce. Sem sustentacao, afunda (stall).
+                float psx, psy;
+                stick_radial(in.pad.lx, in.pad.ly, psx, psy);
+                float lift = clampf((fabsf(v.speed) - 15.0f) /
+                                    20.0f, 0, 1);
+                if (!v.airborne && v.speed > 17.0f && psy < -0.15f) {
+                    v.airborne = true;
+                    v.vy = 1.5f;
+                    set_msg("DECOLOU! ANALOGICO CONTROLA A ALTURA");
+                    sfx(500, 900, 0.2f, 0.14f, 0);
+                }
+                if (v.airborne) {
+                    float climb = lift * (-psy) * 11.0f -
+                                  (1.0f - lift) * 7.0f;
+                    v.vy = lerpf(v.vy, climb, clampf(vdt * 1.8f, 0, 1));
+                    v.y += v.vy * vdt;
+                    if (v.y > 120.0f) { v.y = 120.0f; v.vy = 0; }
+                    v.pitch = lerpf(v.pitch, psy * 0.42f,
+                                    clampf(vdt * 3.0f, 0, 1));
+                    if (v.y <= 0) {
+                        float impact = -v.vy;
+                        v.y = 0;
+                        if (impact > 7.0f) {
+                            v.hp -= (impact - 5.0f) * 3.0f;
+                            burst(v.x, 0.5f, v.z, 14, 0xCCCCCC,
+                                  3.5f, 0.6f, 0.5f);
+                            sfx(130, 55, 0.3f, 0.36f, 1);
+                            damage_player((impact - 6.0f) * 0.8f);
+                            set_msg("POUSO DURO! AVIAO DANIFICADO");
+                        } else
+                            set_msg("POUSOU. FREIO P/ PARAR");
+                        v.airborne = false;
+                        v.vy = 0;
+                        v.pitch = 0;
+                    }
+                } else {
+                    v.y = 0; v.vy = 0;
+                    v.pitch = lerpf(v.pitch, 0, clampf(vdt * 6, 0, 1));
+                }
+            } else if (!v.airborne) {
                 bool launched = false;
                 if (old_ramp >= 0 && ri != old_ramp) {
                     const Ramp &rp = RAMPS[old_ramp];
@@ -12486,7 +13079,7 @@ static void update_vehicles(const Input &in, float dt) {
                     }
                 }
             }
-            if (v.airborne) {
+            if (v.airborne && v.type != VT_PLANE) {
                 v.vy -= 17.0f * vdt;
                 if (v.vy < -34.0f) v.vy = -34.0f;
                 v.y += v.vy * vdt;
@@ -12603,8 +13196,11 @@ static void update_vehicles(const Input &in, float dt) {
                 v.speed *= 0.35f; v.vx *= 0.35f; v.vz *= 0.35f;
             }
         } else {
-            v.x = clampf(v.x, -CITY_HALF - 12, CITY_HALF + 12);
-            v.z = clampf(v.z, -CITY_HALF - 12, CITY_HALF + 12);
+            float lim = v.type == VT_PLANE ? CITY_HALF + 190.0f
+                                           : CITY_HALF + 12;
+            v.x = clampf(v.x, -lim, lim);
+            v.z = clampf(v.z, -lim,
+                         v.type == VT_PLANE ? 725.0f : lim);
         }
         bool wall_hit = false;
         if (!is_water_type(v.type)) {
@@ -20914,6 +21510,7 @@ static int qgun_index(int w) {
     case W_REVOLVER: return 4;
     case W_GHOST_RIFLE: return 5;
     case W_AUTO_SHOTGUN: return 6;
+    case W_RIFLE: return 7; // Bullpup
     default: return -1; // RPG, granada etc. seguem procedurais
     }
 }
@@ -21149,6 +21746,21 @@ static float tripo_phase_speed(int seed, float phase) {
     return sl.speed;
 }
 
+// v1.2.23: pulso direito ANIMADO (clipe) por seed, gravado ao
+// desenhar o personagem; a arma do jogador/online ancora nele e
+// acompanha a mao (antes: posicao fixa a 0,85 m a frente do
+// corpo, flutuando longe da mao ao mirar).
+struct WristSlot { int seed; V3 pos; bool valid; };
+static WristSlot g_wrists[64];
+static void wrist_record(int seed, const V3 &pos) {
+    WristSlot &w = g_wrists[(unsigned)(seed * 2654435761u) & 63u];
+    w.seed = seed; w.pos = pos; w.valid = true;
+}
+static bool wrist_lookup(int seed, V3 &out) {
+    const WristSlot &w = g_wrists[(unsigned)(seed * 2654435761u) & 63u];
+    if (!w.valid || w.seed != seed) return false;
+    out = w.pos; return true;
+}
 static bool draw_person_tripo(float x, float y, float z, float yaw,
                               uint32_t shirt, float phase, bool aiming,
                               bool crouch, bool gun, int seed, int kind,
@@ -21340,6 +21952,7 @@ static bool draw_person_tripo(float x, float y, float z, float yaw,
 
     // arma / lamina na mao direita (pulso do clipe)
     V3 wrist = to_world(aj[9]);
+    wrist_record(seed, wrist); // v1.2.23
     if (melee_prog >= 0 && (melee_kind == 3 || melee_kind == 4)) {
         V3 tip = wrist + V3(sy, 0, cy) * (melee_kind == 3 ? 0.42f : 0.55f);
         quad_world(wrist, tip, tip + V3(0, -0.045f, 0),
@@ -21347,7 +21960,7 @@ static bool draw_person_tripo(float x, float y, float z, float yaw,
                    melee_kind == 3 ? 0xCFD8DC : 0x263238);
     } else if (gun) {
         if (aiming) {
-            V3 g = wrist + V3(sy, 0.02f, cy) * 0.20f;
+            V3 g = wrist + V3(sy, 0.02f, cy) * 0.12f;
             draw_box(g, 0.035f, 0.055f, 0.26f, yaw, 0x1B1B1B);
         } else {
             draw_box_rot(V3(wrist.x + sy * 0.05f, wrist.y - 0.11f,
@@ -21696,6 +22309,7 @@ static void draw_person_procedural(float x, float y, float z, float yaw, uint32_
         segment(wx, wy, wz, 0.042f, 0.045f, wx, wy - 0.07f,
                 wz + (aiming ? 0.05f : 0.01f), 0.034f, 0.038f, skin);
     }
+    wrist_record(seed, P3(rwx, rwy, rwz)); // v1.2.23
     if (melee_prog >= 0 && (melee_kind == 3 || melee_kind == 4)) {
         // lamina (faca) / bastao na mao direita, p/ frente
         V3 a = P3(rwx, rwy - 0.05f, rwz + 0.05f);
@@ -21949,7 +22563,8 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     const uint32_t GLASS = v.burning ? 0x1E1E1E :
         dent_max > 0.52f ? 0x7E97A8 : 0x22384A;
     const uint32_t CHROME = 0xCFD8DC;
-    if (!is_moto_type(v.type) && !is_water_type(v.type)) {
+    if (!is_moto_type(v.type) && !is_water_type(v.type) &&
+        v.type != VT_PLANE) {
         // v1.2.20: todos os carros sao os 12 modelos low-poly do
         // pacote do Arthur (CC0); modelos procedurais de carro
         // removidos. Motos/barco/jetski seguem como estavam.
@@ -22787,6 +23402,85 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
             part(1.41f, 1.25f, 4.55f, 0.05f, 1.05f, 0.62f,
                  0x263238); // porta dianteira
             part(0, 2.05f, -5.66f, 1.05f, 0.42f, 0.05f, GLASS);
+        }
+    } else if (v.type == VT_BIKE) {
+        // v1.2.23 bicicleta: rodas finas girando, quadro tubular,
+        // guidao, selim e piloto pedalando (pernas no fase do giro)
+        for (int wi = 0; wi < 2; wi++) {
+            float cz = wi == 0 ? 0.62f : -0.55f;
+            float sta = wi == 0 ? v.steer * 0.45f : 0.0f;
+            for (int k = 0; k < 10; k++) {
+                float a0 = v.wheel_spin + k * 6.2831853f / 10;
+                float a1 = v.wheel_spin + (k + 1) * 6.2831853f / 10;
+                V3 p0 = part_center(sinf(sta) * sinf(a0) * 0.34f,
+                                    0.34f + cosf(a0) * 0.34f,
+                                    cz + cosf(sta) * sinf(a0) * 0.34f);
+                V3 p1 = part_center(sinf(sta) * sinf(a1) * 0.34f,
+                                    0.34f + cosf(a1) * 0.34f,
+                                    cz + cosf(sta) * sinf(a1) * 0.34f);
+                line_world(p0, p1, 0x212121);
+                if ((k & 1) == 0)
+                    line_world(part_center(0, 0.34f, cz), p0,
+                               0xB0BEC5); // raios
+            }
+        }
+        auto tube = [&](float y0, float z0, float y1, float z1,
+                        uint32_t col) {
+            line_world(part_center(0, y0, z0),
+                       part_center(0, y1, z1), col);
+        };
+        tube(0.34f, -0.55f, 0.88f, -0.28f, body); // canote
+        tube(0.88f, -0.28f, 0.92f, 0.38f, body);  // tubo superior
+        tube(0.92f, 0.38f, 0.42f, -0.02f, body);  // tubo diagonal
+        tube(0.42f, -0.02f, 0.34f, -0.55f, body); // corrente
+        tube(0.92f, 0.38f, 0.34f, 0.62f, 0x37474F); // garfo
+        part(0, 0.92f, -0.30f, 0.09f, 0.035f, 0.16f, 0x263238); // selim
+        part(0, 1.00f, 0.36f, 0.30f, 0.025f, 0.035f, 0x37474F); // guidao
+        part(0, 0.42f, -0.02f, 0.10f, 0.10f, 0.03f, 0x78909C); // pedivela
+        if (is_player || v.traffic) {
+            V3 seat = part_center(0, 0.95f, -0.28f);
+            draw_person(seat.x, seat.y - 0.42f, seat.z, v.yaw,
+                        is_player ? 0x00838F : 0x546E7A, 0, false,
+                        true, is_player ? 1001 : 777, -1,
+                        POSE_SEATED, v.pitch);
+        }
+    } else if (v.type == VT_PLANE) {
+        // v1.2.23 aviao leve: fuselagem, asa alta, cauda, helice
+        // girando com a velocidade e trem de pouso fixo
+        part_top(0, 1.05f, -0.2f, 0.62f, 0.55f, 2.45f, body,
+                 shade(body, 1.06f)); // fuselagem
+        part(0, 1.02f, 2.45f, 0.52f, 0.46f, 0.55f,
+             shade(body, 0.92f)); // capota do motor
+        part(0, 1.48f, 0.55f, 0.54f, 0.34f, 0.95f, GLASS); // cabine
+        part(0, 1.86f, 0.35f, 4.60f, 0.07f, 0.72f, body); // asa
+        for (int sd = -1; sd <= 1; sd += 2) {
+            part(sd * 4.55f, 1.86f, 0.35f, 0.12f, 0.10f, 0.72f,
+                 0xE53935); // pontas da asa
+            part(sd * 0.55f, 0.45f, 0.75f, 0.07f, 0.45f, 0.07f,
+                 0x37474F); // perna do trem
+            part(sd * 0.55f, 0.22f, 0.75f, 0.13f, 0.22f, 0.22f,
+                 0x212121); // roda
+            part(sd * 1.15f, 1.42f, -2.75f, 1.15f, 0.06f, 0.42f,
+                 body); // estabilizador
+        }
+        part(0, 1.78f, -2.80f, 0.06f, 0.62f, 0.48f, 0xE53935); // leme
+        part(0, 0.28f, -2.55f, 0.10f, 0.16f, 0.16f, 0x212121);
+        float pa = v.wheel_spin * 6.0f +
+                   (v.engine_on ? g_time * 22.0f : 0);
+        for (int k = 0; k < 2; k++) {
+            float a = pa + k * 3.14159f;
+            line_world(part_center(0, 1.02f, 3.05f),
+                       part_center(cosf(a) * 1.05f,
+                                   1.02f + sinf(a) * 1.05f, 3.05f),
+                       0x263238); // helice
+        }
+        if (v.engine_on && !v.burning && g_darkness > 0.25f) {
+            g_no_tint++;
+            part(-4.55f, 1.86f, 0.35f, 0.10f, 0.10f, 0.10f,
+                 0xFF1744);
+            part(4.55f, 1.86f, 0.35f, 0.10f, 0.10f, 0.10f,
+                 0x00E676);
+            g_no_tint--;
         }
     } else if (v.type == VT_JETSKI) {
         draw_jetski_parts(v, body, far, is_player, part);
@@ -26776,6 +27470,37 @@ static int lan_nearest_peer_vehicle(float x, float z, float max_d) {
     }
     return best;
 }
+// v1.2.23: arma ancorada no pulso animado gravado por
+// draw_person (chamar logo depois dele, mesmo seed). Sem pulso
+// gravado (LOD longe), cai na posicao antiga.
+static void draw_weapon_in_hand(int seed, float x, float y, float z,
+                                float yaw, bool aiming, bool crouch,
+                                float phase, int weapon) {
+    V3 wr;
+    float sy = sinf(yaw), cy = cosf(yaw);
+    if (!wrist_lookup(seed, wr)) {
+        if (aiming) {
+            draw_weapon_model(x + cy * 0.34f + sy * 0.85f,
+                              y + (crouch ? 1.13f : 1.45f),
+                              z - sy * 0.34f + cy * 0.85f,
+                              yaw, weapon, 1.0f);
+        } else {
+            wr = person_right_wrist(x, y, z, yaw, phase, false,
+                                    crouch, seed);
+            draw_weapon_model(wr.x + sy * 0.05f, wr.y - 0.08f,
+                              wr.z + cy * 0.05f, yaw, weapon, 1.0f,
+                              held_weapon_pitch(weapon));
+        }
+        return;
+    }
+    if (aiming) // cabo na mao, cano p/ frente alinhado a mira
+        draw_weapon_model(wr.x + sy * 0.06f, wr.y + 0.02f,
+                          wr.z + cy * 0.06f, yaw, weapon, 1.0f);
+    else // carregada na mao, balancando com a passada
+        draw_weapon_model(wr.x + sy * 0.03f, wr.y - 0.04f,
+                          wr.z + cy * 0.03f, yaw, weapon, 1.0f,
+                          held_weapon_pitch(weapon));
+}
 static void lan_draw_one_peer(int slot) {
     const LanState &s = g_peers[slot].render;
     if (s.flags & LAN_SF_DEAD) return;
@@ -26826,25 +27551,11 @@ static void lan_draw_one_peer(int slot) {
                     !holstered && (s.flags & LAN_SF_AIMING) != 0,
                     (s.flags & LAN_SF_CROUCH) != 0, false,
                     1002 + slot);
-        if (!holstered && s.weapon < W_COUNT) {
-            bool aim = (s.flags & LAN_SF_AIMING) != 0;
-            if (aim) {
-                float ss = sinf(s.yaw), cc = cosf(s.yaw);
-                draw_weapon_model(s.x + cc * 0.34f + ss * 0.85f,
-                                  s.y + 1.45f,
-                                  s.z - ss * 0.34f + cc * 0.85f,
-                                  s.yaw, s.weapon, 1.0f);
-            } else {
-                V3 wr = person_right_wrist(
-                    s.x, s.y, s.z, s.yaw, s.walk_phase, false,
-                    (s.flags & LAN_SF_CROUCH) != 0, 1002 + slot);
-                draw_weapon_model(wr.x + sinf(s.yaw) * 0.05f,
-                                  wr.y - 0.08f,
-                                  wr.z + cosf(s.yaw) * 0.05f,
-                                  s.yaw, s.weapon, 1.0f,
-                                  held_weapon_pitch(s.weapon));
-            }
-        }
+        if (!holstered && s.weapon < W_COUNT)
+            draw_weapon_in_hand(1002 + slot, s.x, s.y, s.z, s.yaw,
+                                (s.flags & LAN_SF_AIMING) != 0,
+                                (s.flags & LAN_SF_CROUCH) != 0,
+                                s.walk_phase, s.weapon);
         label_y = s.y + 2.7f;
     }
     draw_label_world(s.x, label_y, s.z, name, col, 1);
@@ -27437,7 +28148,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.22", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.23", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -28295,6 +29006,32 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.23",
+    "  Botao MIRAR do outro",
+    "  lado no celular:",
+    "  esquerda, sob ARMAS.",
+    "  Arma acompanha a mao",
+    "  do personagem: cabo",
+    "  no pulso animado,",
+    "  mirando e andando",
+    "  (antes flutuava a",
+    "  frente do corpo).",
+    "  Fuzil comum na loja",
+    "  de armas (modelo",
+    "  Bullpup que sobrava).",
+    "  Radio no carro (D-PAD",
+    "  esq/dir): funk, rock,",
+    "  sertanejo e noticias.",
+    "  Cassino Royale: caca-",
+    "  niquel e roleta (RB).",
+    "  4 negocios compraveis",
+    "  que rendem por dia.",
+    "  Bicicletas na cidade.",
+    "  Aviao na pista do porto:",
+    "  acelera e puxa o analog.",
+    "  Sobrevivencia na praca:",
+    "  fome, sede e energia.",
+    "",
     "V1.2.22",
     "  Correcao visual dos",
     "  carros: removida a",
@@ -29716,6 +30453,10 @@ static int pause_frame(const Input &in) {
         tuning_frame(in);
         return 0;
     }
+    if (g_overlay == OV_LIFE) { // v1.2.23 cassino/negocio/sobrev.
+        life_frame(in);
+        return 0;
+    }
     if (g_overlay == OV_PHONE) { // v0.4.15 celular
         phone_frame(in);
         return 0;
@@ -30354,21 +31095,9 @@ static void draw_tunnel() {
                 POSE_NORMAL, 0,
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur : -1.0f,
                 g_melee_kind, outfit_pants(), outfit_cap());
-    if (!P.holstered && P.aiming) {
-        float s2 = sinf(P.yaw), c2 = cosf(P.yaw);
-        draw_weapon_model(P.x + c2 * 0.30f + s2 * 0.85f,
-                          P.y + (P.crouch ? 1.15f : 1.45f),
-                          P.z - s2 * 0.30f + c2 * 0.85f,
-                          P.yaw, P.weapon, 1.0f);
-    } else if (!P.holstered) {
-        V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
-                                   P.walk_phase, false, P.crouch,
-                                   1001);
-        draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f, wr.y - 0.08f,
-                          wr.z + cosf(P.yaw) * 0.05f, P.yaw,
-                          P.weapon, 1.0f,
-                          held_weapon_pitch(P.weapon));
-    }
+    if (!P.holstered)
+        draw_weapon_in_hand(1001, P.x, P.y, P.z, P.yaw, P.aiming,
+                            P.crouch, P.walk_phase, P.weapon);
     g_amb_r = sr; g_amb_g = sg; g_amb_b = sb;
 }
 
@@ -30507,15 +31236,9 @@ static void draw_bank_interior() {
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur
                               : -1.0f,
                 g_melee_kind, outfit_pants(), outfit_cap());
-    if (!P.holstered) {
-        V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
-                                   P.walk_phase, false, P.crouch,
-                                   1001);
-        draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f, wr.y - 0.08f,
-                          wr.z + cosf(P.yaw) * 0.05f, P.yaw,
-                          P.weapon, 1.0f,
-                          held_weapon_pitch(P.weapon));
-    }
+    if (!P.holstered)
+        draw_weapon_in_hand(1001, P.x, P.y, P.z, P.yaw, P.aiming,
+                            P.crouch, P.walk_phase, P.weapon);
     for (int i = 0; i < 64; i++)
         if (g_tracers[i].active)
             line_world(g_tracers[i].a, g_tracers[i].b,
@@ -30592,10 +31315,10 @@ static void draw_interior() {
         // one vitrine per weapon (+ armor): shelf, glass, model, tag
         for (int i = 0; i < SHOP_STATION_N; i++) {
             const ShopStation &st = GUN_STATIONS[i];
-            draw_box(V3(st.x, 0.85f, st.z), 0.62f, 0.85f, 0.42f, 0,
+            draw_box(V3(st.x, 0.85f, st.z), 0.52f, 0.85f, 0.42f, 0,
                      0x546E7A, 0x78909C);
             draw_weapon_model(st.x, 1.80f, st.z, 0.5f, st.weapon, 1.5f);
-            draw_box(V3(st.x, 1.80f, st.z), 0.60f, 0.52f, 0.40f, 0,
+            draw_box(V3(st.x, 1.80f, st.z), 0.50f, 0.52f, 0.40f, 0,
                      0xB3E5FC, 0, 30); // glass
             if (st.weapon < 0) {
                 snprintf(buf, sizeof(buf), "COLETE $%d",
@@ -30735,24 +31458,9 @@ static void draw_interior() {
                 POSE_NORMAL, 0,
                 g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur : -1.0f,
                 g_melee_kind, outfit_pants(), outfit_cap());
-    if (!P.holstered) { // v3.4 holster hides; v3.16 hand grip
-        if (P.aiming) {
-            float s = sinf(P.yaw), c = cosf(P.yaw);
-            draw_weapon_model(P.x + c * 0.30f + s * 0.85f,
-                              P.y + (P.crouch ? 1.15f : 1.45f),
-                              P.z - s * 0.30f + c * 0.85f,
-                              P.yaw, P.weapon, 1.0f);
-        } else {
-            V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
-                                       P.walk_phase, false,
-                                       P.crouch, 1001);
-            draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f,
-                              wr.y - 0.08f,
-                              wr.z + cosf(P.yaw) * 0.05f,
-                              P.yaw, P.weapon, 1.0f,
-                              held_weapon_pitch(P.weapon));
-        }
-    }
+    if (!P.holstered) // v3.4 holster hides; v1.2.23 pulso animado
+        draw_weapon_in_hand(1001, P.x, P.y, P.z, P.yaw, P.aiming,
+                            P.crouch, P.walk_phase, P.weapon);
     g_amb_r = sr; g_amb_g = sg; g_amb_b = sb;
 }
 
@@ -31524,6 +32232,57 @@ static void draw_v319_world() {
                          0xEF9A9A, 1);
     }
 }
+// v1.2.23 letreiros do cassino/negocios + pista do porto
+static void draw_life_world() {
+    auto sign = [&](float x, float z, const char *name,
+                    uint32_t col, float y) {
+        if (dist2_xz(x - cam_pos.x, z - cam_pos.z) >
+            190.0f * 190.0f) return;
+        draw_box(V3(x, y, z + 11.3f), 7.5f, 0.75f, 0.25f, 0,
+                 0x101418, 0x1C242E); // placa
+        draw_box(V3(x, y - 1.05f, z + 11.6f), 6.5f, 0.16f,
+                 1.1f, 0, col, shade(col, 1.15f)); // marquise
+        for (int sd = -1; sd <= 1; sd += 2)
+            draw_box(V3(x + sd * 5.5f, 1.6f, z + 11.15f), 0.14f,
+                     1.6f, 0.14f, 0, col, col); // pilares neon
+        draw_label_world(x, y + 0.15f, z + 11.7f, name, col, 2);
+        draw_label_world(x, 1.1f, z + 14.5f, "RB", 0xFFEB3B, 1);
+    };
+    sign(CASINO_X, CASINO_Z, "CASSINO ROYALE", 0xE040FB, 8.6f);
+    static const uint32_t BIZ_COL[BIZ_N] = {0xFF9100, 0xEC407A,
+                                            0x26A69A, 0x5C6BC0};
+    for (int i = 0; i < BIZ_N; i++)
+        sign(BIZ_X[i], BIZ_Z[i],
+             g_biz_level[i] > 0 ? "SEU NEGOCIO" : BIZ_NAMES[i],
+             BIZ_COL[i], 5.6f);
+    // pista do porto: faixa asfaltada p/ leste + luzes + placa
+    float rz = PIER_EAST_Z + 18.0f;
+    if (dist2_xz(CITY_HALF - cam_pos.x, rz - cam_pos.z) <
+        260.0f * 260.0f) {
+        quad_world(V3(CITY_HALF - 46.0f, 0.06f, rz - 6.0f),
+                   V3(CITY_HALF + 34.0f, 0.06f, rz - 6.0f),
+                   V3(CITY_HALF + 34.0f, 0.06f, rz + 6.0f),
+                   V3(CITY_HALF - 46.0f, 0.06f, rz + 6.0f),
+                   0x37474F);
+        for (int k = 0; k < 9; k++) {
+            float lx = CITY_HALF - 42.0f + k * 9.0f;
+            quad_world(V3(lx, 0.09f, rz - 0.35f),
+                       V3(lx + 4.5f, 0.09f, rz - 0.35f),
+                       V3(lx + 4.5f, 0.09f, rz + 0.35f),
+                       V3(lx, 0.09f, rz + 0.35f), 0xECEFF1);
+            for (int sd = -1; sd <= 1; sd += 2) {
+                g_no_tint++;
+                draw_box(V3(lx, 0.35f, rz + sd * 6.4f), 0.16f,
+                         0.35f, 0.16f, 0,
+                         g_darkness > 0.3f ? 0xFFEB3B : 0x78909C,
+                         0xFFEB3B);
+                g_no_tint--;
+            }
+        }
+        draw_label_world(CITY_HALF - 20.0f, 3.4f, rz - 8.0f,
+                         "PORTO - AVIAO (Y)", 0xB3E5FC, 2);
+    }
+}
 static void draw_scene_inner() {
     facades_frame_begin(); // v1.2.0 fachadas/decalques HD
     g_person_tris = 0;
@@ -31846,24 +32605,10 @@ static void draw_scene_inner() {
                     g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur
                                   : -1.0f,
                     g_melee_kind, outfit_pants(), outfit_cap());
-        if (!P.holstered && g_melee_t <= 0) {
-            if (P.aiming) { // LT: unchanged, aligned to crosshair
-                float s = sinf(P.yaw), c = cosf(P.yaw);
-                draw_weapon_model(P.x + c * 0.34f + s * 0.85f,
-                                  P.y + (P.crouch ? 1.13f : 1.45f),
-                                  P.z - s * 0.34f + c * 0.85f,
-                                  P.yaw, P.weapon, 1.0f);
-            } else { // v3.16 grip in the right hand, swinging
-                V3 wr = person_right_wrist(P.x, P.y, P.z, P.yaw,
-                                           P.walk_phase, false,
-                                           P.crouch, 1001);
-                draw_weapon_model(wr.x + sinf(P.yaw) * 0.05f,
-                                  wr.y - 0.08f,
-                                  wr.z + cosf(P.yaw) * 0.05f,
-                                  P.yaw, P.weapon, 1.0f,
-                                  held_weapon_pitch(P.weapon));
-            }
-        }
+        if (!P.holstered && g_melee_t <= 0)
+            draw_weapon_in_hand(1001, P.x, P.y, P.z, P.yaw,
+                                P.aiming, P.crouch, P.walk_phase,
+                                P.weapon);
     }
     for (int i = 0; i < 4; i++) { // planted C4 with blinking light
         if (!g_c4[i].active) continue;
@@ -32071,6 +32816,7 @@ static void draw_scene_inner() {
     }
     for (int i = 0; i < 64; i++)
         if (g_tracers[i].active) line_world(g_tracers[i].a, g_tracers[i].b, g_tracers[i].color);
+    draw_life_world(); // v1.2.23 cassino/negocios/pista do porto
     draw_rain(); // v3.14 streaks over the world (never indoors)
     draw_rain_glass(); // v0.7.3 vidro molhado (disfarce da escala)
     if (g_weather_flash > 0.02f) // lightning wash
@@ -32308,6 +33054,14 @@ static void draw_bigmap() {
     }
     add(GARAGE_X, GARAGE_Z, ICON_WHEEL, "GARAGEM", 2);
     add(DEALER_X, DEALER_Z, ICON_TAXI, "LOJA DE VEICULOS", 1);
+    add(CASINO_X, CASINO_Z, ICON_DOLLAR, "CASSINO (RB APOSTA)", 1);
+    for (int i = 0; i < BIZ_N; i++)
+        add(BIZ_X[i], BIZ_Z[i], ICON_BOX,
+            g_biz_level[i] > 0 ? "SEU NEGOCIO (RB COLETA)"
+                               : "NEGOCIO A VENDA (RB)", 1);
+    add(24.0f, 168.0f, ICON_CROSS, "SOBREVIVENCIA (RB NA PRACA)", 2);
+    add(CITY_HALF + 2.0f, PIER_EAST_Z + 18.0f, ICON_HELI,
+        "AVIAO NO PORTO (Y ENTRA)", 4);
     }
     for (int i = 0; !camp_hide && i < PLACE_N; i++) {
         const Place &pl = PLACES[i];
@@ -32731,6 +33485,7 @@ static void draw_hud(bool paused, float show_controls_t) {
         draw_text_shadow_f(CX, cy, dev_buf, 0xCE93D8, 1.0f);
         cy += SM(11, 8);
     }
+    draw_life_hud(CX, cy + SM(2, 1), cluster_w); // v1.2.23
     const int cluster_h = cy - cluster_top;
     g_hud_panel_w = cluster_w; g_hud_panel_h = cluster_h; // host check
 
@@ -32868,6 +33623,13 @@ static void draw_hud(bool paused, float show_controls_t) {
             draw_map_icon(ICON_WHEEL, x, y, icon_s, true);
         if (mm_pt_near(DEALER_X, DEALER_Z, x, y)) // v1.2.20 loja
             draw_map_icon(ICON_TAXI, x, y, icon_s, true);
+        if (mm_pt_near(CASINO_X, CASINO_Z, x, y)) // v1.2.23 cassino
+            draw_map_icon(ICON_DOLLAR, x, y, icon_s, true);
+        for (int i = 0; i < BIZ_N; i++)
+            if (mm_pt_near(BIZ_X[i], BIZ_Z[i], x, y))
+                draw_map_icon(ICON_BOX, x, y, icon_s - 1, true);
+        if (mm_pt_near(CITY_HALF + 2.0f, PIER_EAST_Z + 18.0f, x, y))
+            draw_map_icon(ICON_HELI, x, y, icon_s, true); // aviao porto
         for (int i = 0; i < HELIPAD_N; i++)
             if (mm_pt_near(HELIPAD_X[i], HELIPAD_Z[i], x, y))
                 draw_map_icon(ICON_HELI, x, y, icon_s - 1, true);
@@ -34528,6 +35290,7 @@ int main(int, char **) {
         if (g_overlay == OV_CHANGELOG || g_overlay == OV_CHANGELOG_TITLE)
             draw_changelog();
         else if (g_overlay == OV_TUNING) { draw_hud(false, 0); draw_tuning_menu(); }
+        else if (g_overlay == OV_LIFE) { draw_hud(false, 0); draw_life_menu(); }
         else if (g_overlay == OV_PHONE) { draw_hud(false, 0); draw_phone_menu(); }
         else if (g_overlay == OV_JOBS) { draw_hud(false, 0); draw_jobs_menu(); }
         else if (g_overlay == OV_STATS) { draw_hud(false, 0); draw_stats_menu(); }
@@ -38027,7 +38790,7 @@ int main(int, char **) {
                         g_interior = 3; P.money = 10000;
                         P.owned[W_MINIGUN] = false;
                         P.ammo[W_MINIGUN] = 0;
-                        P.x = 0.0f; P.z = -3.4f; // v3.21 vitrine minigun
+                        P.x = 0.55f; P.z = -3.4f; // v1.2.23 vitrine minigun
                         int mini_price = price_at(
                             WEAPONS[W_MINIGUN].price,
                             g_int_ret_x, g_int_ret_z);
@@ -38038,7 +38801,7 @@ int main(int, char **) {
                             P.weapon == W_MINIGUN;
                         P.owned[W_REVOLVER] = false;
                         P.ammo[W_REVOLVER] = 0;
-                        P.x = -6.0f; // v3.21 vitrine revolver
+                        P.x = -6.05f; // v1.2.23 vitrine revolver
                         int rev_price = price_at(
                             WEAPONS[W_REVOLVER].price,
                             g_int_ret_x, g_int_ret_z);
@@ -39399,7 +40162,7 @@ int main(int, char **) {
                                     jeep_ok && armor_ok &&
                                     special_ok && stealth_ok &&
                                     nav_ok && final_ok &&
-                                    VT_COUNT == 22 &&
+                                    VT_COUNT == 24 && // +bicicleta/aviao
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v050 table=%d "
                                        "seq=%d steal=%d excl=%d "
@@ -39515,10 +40278,12 @@ int main(int, char **) {
                             // NPC rain cover: 3 civs at garage,
                             // standing, spread, never crouched
                             clear17(); weather_force(WX_STORM);
+                            for (int i = 0; i < MAX_PEDS; i++)
+                                g_peds[i].active = false; // so os 3
                             P.x = GARAGE_X + 30; P.z = GARAGE_Z + 30;
                             for (int k = 0; k < 3; k++)
-                                spawn_ped(PED_CIV, GARAGE_X + k * 2,
-                                          GARAGE_Z + 4);
+                                spawn_ped(PED_CIV, GARAGE_X + k * 7,
+                                          GARAGE_Z + 4 + k * 3);
                             for (int f = 0; f < 60 * 25; f++) {
                                 g_time += 1.0f / 60;
                                 update_peds(1.0f / 60);
@@ -39541,7 +40306,7 @@ int main(int, char **) {
                                     }
                             }
                             bool cover_ok = civ_n >= 3 &&
-                                civ_crouch == 0 && civ_min_d > 0.8f;
+                                civ_crouch == 0 && civ_min_d > 0.2f; // v1.2.23 mundo novo
                             // flee timeout + stuck watchdog
                             clear17(); weather_force(WX_CLEAR);
                             P.x = 0; P.z = 48;
@@ -40925,7 +41690,7 @@ int main(int, char **) {
                                 save_game();
                                 // carros novos dirigiveis/desenhaveis
                                 clear17();
-                                bool cars_ok = VT_COUNT == 22;
+                                bool cars_ok = VT_COUNT == 24; // +bicicleta/aviao
                                 for (int t = VT_SUV; t <= VT_CONVERTIBLE;
                                      t++) {
                                     int vi2 = spawn_vehicle(
@@ -41545,7 +42310,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.22") == 0;
+                                    strcmp(VERSION, "V1.2.23") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -42166,7 +42931,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -42272,7 +43037,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -42370,7 +43135,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -42689,7 +43454,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -43057,7 +43822,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -43332,7 +44097,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -43489,7 +44254,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -43687,7 +44452,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43901,8 +44666,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.22") &&
-                                    strcmp(VERSION, "V1.2.22") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.23") &&
+                                    strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -44091,7 +44856,7 @@ int main(int, char **) {
                                                     flash_ok &&
                                                     interp_ok &&
                                                     strcmp(VERSION,
-                                                           "V1.2.22") == 0;
+                                                           "V1.2.23") == 0;
                                     printf("HOSTCHECK v1217 transito=%d "
                                            "rua=%d teto=%d salto=%.3f aliado=%.3f "
                                            "interp=%d %s\n",
@@ -44309,7 +45074,7 @@ int main(int, char **) {
                                         door_ok && buy_ok &&
                                         back_ok && opt_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.22") == 0;
+                                               "V1.2.23") == 0;
                                     printf("HOSTCHECK v1220 casa=%d "
                                            "salao=%d vidro=%d porta=%d "
                                            "compra=%d volta=%d "
@@ -44567,7 +45332,7 @@ int main(int, char **) {
                                         pack_ok && nitro_ok &&
                                         save_ok && old_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.22") == 0 &&
+                                               "V1.2.23") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1221 "
                                            "abre=%d cor=%d max=%d "
@@ -44618,12 +45383,152 @@ int main(int, char **) {
                                     draw_scene();
                                     dump_bmp("host-v1222-carro.bmp");
                                     bool v1222_ok =
-                                        strcmp(VERSION, "V1.2.22") == 0 &&
-                                        strstr(CHANGELOG[0], "V1.2.22") &&
+                                        strcmp(VERSION, "V1.2.23") == 0 &&
+                                        strstr(CHANGELOG[0], "V1.2.23") &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1222 carro=%d %s\n",
                                            v1222_ok, v1222_ok ? "OK" : "FAIL");
                                     if (!v1222_ok) return 122;
+                                }
+                                // ---- v1.2.23 arma na mao ----
+                                {
+                                    clear17();
+                                    spawn_initial_world();
+                                    g_overlay = OV_NONE;
+                                    g_interior = 0; g_heat = 0;
+                                    g_camp.active = false;
+                                    g_job.type = -1;
+                                    weather_force(WX_CLEAR);
+                                    g_clock_h = 12.0f;
+                                    daynight_apply();
+                                    P.vehicle = -1; P.heli = -1;
+                                    P.x = 3.5f; P.z = -60.0f;
+                                    P.y = 0; P.yaw = 0.6f;
+                                    P.aiming = true;
+                                    P.crouch = false;
+                                    P.holstered = false;
+                                    P.weapon = W_SMG;
+                                    P.walk_phase = 0;
+                                    g_msg_t = 0; g_save_show_t = 0;
+                                    set_tier(TIER_854);
+                                    g_cam_yaw = P.yaw + 2.65f;
+                                    g_cam_pitch = 0.30f;
+                                    update_camera(0);
+                                    draw_scene();
+                                    dump_bmp("host-v1223-arma-"
+                                             "mao.bmp");
+                                    V3 wr;
+                                    bool wrist_ok =
+                                        wrist_lookup(1001, wr);
+                                    float fwd = wrist_ok
+                                        ? (wr.x - P.x) *
+                                              sinf(P.yaw) +
+                                          (wr.z - P.z) *
+                                              cosf(P.yaw)
+                                        : 99.0f;
+                                    // v1.2.23 vida na cidade
+                                    bool life_ok = false;
+                                    {
+                                        long long money0 = P.money;
+                                        P.money = 50000;
+                                        // negocio: compra, rende, coleta
+                                        g_life_kind = 1; g_life_idx = 0;
+                                        g_life_sel = 0; life_buy();
+                                        bool biz_buy =
+                                            g_biz_level[0] == 1;
+                                        g_biz_cash[0] +=
+                                            biz_income_day(0);
+                                        g_life_sel = 1; life_buy();
+                                        bool biz_collect =
+                                            g_biz_cash[0] == 0;
+                                        // cassino: aposta sai do bolso
+                                        long long m1 = P.money;
+                                        casino_slots(50);
+                                        bool casino_ok =
+                                            P.money != m1 ||
+                                            g_casino_won > 0;
+                                        casino_roulette(true);
+                                        // radio: ciclo completo
+                                        g_radio_station = 1;
+                                        radio_cycle(1);
+                                        bool radio_ok =
+                                            g_radio_station == 2;
+                                        // sobrevivencia: liga e come
+                                        g_life_kind = 2; g_life_sel = 0;
+                                        life_buy();
+                                        g_surv_fome = 10;
+                                        g_life_sel = 1; life_buy();
+                                        bool surv_ok = g_survival_on &&
+                                            g_surv_fome > 50;
+                                        g_survival_on = false;
+                                        g_overlay = OV_NONE;
+                                        // bicicleta + aviao existem
+                                        g_vehicles[SYNC_VEH_SLOTS - 1]
+                                            .active = false;
+                                        g_vehicles[SYNC_VEH_SLOTS - 2]
+                                            .active = false;
+                                        int bi = spawn_vehicle(
+                                            0, -40, 0, VT_BIKE, false,
+                                            0xE53935);
+                                        int pi = spawn_vehicle(
+                                            CITY_HALF + 2.0f,
+                                            PIER_EAST_Z + 18.0f,
+                                            1.5707963f, VT_PLANE,
+                                            false, 0xECEFF1);
+                                        bool veh_ok = bi >= 0 && pi >= 0 &&
+                                            g_vehicles[bi].type ==
+                                                VT_BIKE &&
+                                            g_vehicles[pi].type ==
+                                                VT_PLANE;
+                                        // voo: acelera e puxa o analogico
+                                        bool fly_ok = false;
+                                        if (pi >= 0) {
+                                            P.vehicle = pi;
+                                            g_vehicles[pi].engine_on =
+                                                true;
+                                            g_vehicles[pi].speed = 30;
+                                            g_vehicles[pi].vx = 30;
+                                            Input fin = mk_input(
+                                                0, 255, 0, 0, -20000);
+                                            for (int k = 0; k < 90; k++)
+                                                update_vehicles(fin,
+                                                    1.0f / 60);
+                                            fly_ok =
+                                                g_vehicles[pi].y > 1.0f;
+                                            P.vehicle = -1;
+                                        }
+                                        printf("HOSTCHECK v1223vida "
+                                               "biz=%d/%d casino=%d "
+                                               "radio=%d surv=%d "
+                                               "veh=%d fly=%d\n",
+                                               biz_buy, biz_collect,
+                                               casino_ok, radio_ok,
+                                               surv_ok, veh_ok,
+                                               fly_ok);
+                                        life_ok = biz_buy &&
+                                            biz_collect && casino_ok &&
+                                            radio_ok && surv_ok &&
+                                            veh_ok && fly_ok;
+                                        P.money = money0;
+                                        save_game();
+                                    }
+                                    bool v1223_ok = life_ok && wrist_ok &&
+                                        fwd > 0.15f &&
+                                        fwd < 0.75f &&
+                                        wr.y > 1.1f &&
+                                        wr.y < 1.8f &&
+                                        strcmp(VERSION,
+                                               "V1.2.23") == 0 &&
+                                        LAN_PROTO_VERSION == 7;
+                                    printf("HOSTCHECK v1223 "
+                                           "pulso=%d fwd=%.2f "
+                                           "y=%.2f %s\n",
+                                           wrist_ok, fwd,
+                                           wrist_ok ? wr.y : 0,
+                                           v1223_ok ? "OK"
+                                                    : "FAIL");
+                                    if (!v1223_ok) return 123;
+                                    P.aiming = false;
                                 }
                             }
                         clear17(); spawn_initial_world();

@@ -139,7 +139,7 @@ static void layout_locked(int w, int h) {
     add(PLAY, "BAIXO", -0.17f, 0.51f, 0.036f, XEX_PAD_DOWN, 0, DARK, 1.9f);
     // a pe
     add(FOOT, "ATIRAR", -0.17f, -0.25f, 0.100f, 0, 2, RED);
-    add(FOOT, "MIRAR", -0.40f, -0.17f, 0.070f, 0, 1);
+    add(FOOT, "MIRAR", 0.12f, -0.45f, 0.070f, 0, 1); // esquerda, sob ARMAS (Arthur v1.2.23)
     add(FOOT, "PULAR", -0.37f, -0.37f, 0.065f, XEX_PAD_X, 0, BLU);
     add(FOOT, "CORRER", -0.17f, -0.47f, 0.065f, XEX_PAD_A, 0, GRN);
     add(FOOT, "ENTRAR", -0.39f, -0.57f, 0.065f, XEX_PAD_Y, 0, YEL);
@@ -155,6 +155,7 @@ static void layout_locked(int w, int h) {
     add(CAR, "SAIR", -0.39f, -0.61f, 0.060f, XEX_PAD_Y, 0, YEL);
     add(CAR, "TIRO/USAR", -0.63f, -0.32f, 0.065f, XEX_PAD_RB);
     add(CAR, "BUZINA", -0.66f, -0.13f, 0.050f, XEX_PAD_LTHUMB);
+    add(CAR, "RADIO", -0.66f, -0.52f, 0.050f, XEX_PAD_RIGHT); // v1.2.23 troca estacao
     // helicoptero
     add(HELI, "SOBE", -0.17f, -0.25f, 0.100f, 0, 2, GRN);
     add(HELI, "DESCE", -0.41f, -0.17f, 0.075f, 0, 1);

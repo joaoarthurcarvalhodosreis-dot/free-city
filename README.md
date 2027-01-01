@@ -58,6 +58,20 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.23
+
+- **Botão MIRAR do outro lado no Android:** saiu da direita e foi para a esquerda, embaixo do botão ARMAS. O polegar direito fica livre para ATIRAR e arrastar a câmera mirando.
+- **Arma acompanhando a mão:** a arma do jogador (e do outro jogador no online) agora ancora no pulso direito animado do personagem — mirando, andando, agachado e nos interiores. Antes ela era desenhada numa posição fixa a 0,85 m à frente do corpo, flutuando longe da mão ao mirar.
+- **Fuzil comum na loja de armas:** o modelo Bullpup que sobrava no pacote virou arma de verdade — vitrine própria na loja (14 vitrines reespaçadas na parede), $1100, automático, dano/alcance entre a submetralhadora e a sniper, pacote de 60 munições por $90. Save antigo carrega igual (arma nova anexada no fim da lista); no online com versão antiga o outro jogador vê pistola no lugar do fuzil.
+**Vida na cidade (lista do Arthur):**
+- **Rádio no carro:** D-pad esquerda/direita troca a estação dentro do carro (Android: botão RADIO) — Funk 98.5, Rock 101.3, Sertanejo 104.7, Notícias 90.1 e desligado. Toca só com o motor ligado; a estação fica salva.
+- **Cassino Royale** (ícone $ no mapa): RB na porta abre o menu — caça-níquel de $50/$200/$1000 (par paga 2x, trinca 12x) e roleta vermelho/preto de $100 (2x). Ganhos/perdas acumulados aparecem no menu e ficam salvos.
+- **Negócios compráveis:** Lanchonete Centro ($4000), Loja de Roupas ($6500), Bar do Porto ($9000) e Academia ($12000). Rendem por dia de jogo no caixa; RB na porta compra, coleta o caixa e melhora até o nível 3 (+60% de renda por nível). Ícone de caixa no mapa.
+- **Bicicletas:** 4 espalhadas (casa, praça, loja de veículos e cassino). Y entra, RT pedala, sem combustível nem motor; empina puxando o analógico como nas motos.
+- **Avião no porto:** pista asfaltada ao lado do pier leste, avião estacionado nela (ícone no mapa). Y entra, RT acelera pela pista e, acima de ~65 km/h, puxar o analógico esquerdo para baixo decola; empurrar para cima desce. Sem velocidade ele afunda (stall) e pouso duro danifica. Combustível e dano como nos carros; no online com versão antiga o outro jogador vê um hatch no lugar.
+- **Sobrevivência (opcional):** RB na praça liga/desliga. Ligada, fome/sede/energia caem com o tempo e aparecem em barras no HUD; comer ($30) e beber ($15) na praça, descansar no banco (+2h) e dormir em casa com RB (+8h, energia cheia). Fome ou sede no zero machucam aos poucos. Estado salvo.
+- Save antigo carrega igual (linhas novas tolerantes); sem mudança de Title ID `434C5631` ou protocolo multiplayer v7. Rollback: v1.2.22.
+
 ## Novidades v1.2.22
 
 - Correção visual dos carros: removida a camada procedural de espelhos, faróis, lanternas, grade, para-choques, maçanetas, placa, saias, aerofólio, rack e antena que a v1.2.21 desenhava por cima dos 12 modelos low-poly. Os modelos já trazem esse acabamento; agora aparece um modelo só, sem parecer dois carros sobrepostos.
