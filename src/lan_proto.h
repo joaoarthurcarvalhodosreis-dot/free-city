@@ -308,7 +308,7 @@ static inline bool lanp_unpack_state(const uint8_t *p, int len, LanState &s) {
                       LAN_SF_NITRO | LAN_SF_HOLSTERED | LAN_SF_SIREN);
     s.hp = p[3] > 100 ? 100 : p[3];
     s.armor = p[4] > 100 ? 100 : p[4];
-    s.veh_type = p[5] < 20 ? p[5] : 0; // v1.1.8: +jeep/blindado/chopper/esportiva (byte igual, proto v7)
+    s.veh_type = p[5] < 16 ? p[5] : 0; // v7: SUV/picape/taxi/conversivel
     s.x = lanp_clampf(lanp_get_i32(p + 6) / 100.0f, -1000.0f, 1000.0f);
     s.y = lanp_clampf(lanp_get_i32(p + 10) / 100.0f, -100.0f, 500.0f);
     s.z = lanp_clampf(lanp_get_i32(p + 14) / 100.0f, -1000.0f, 1000.0f);

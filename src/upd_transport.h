@@ -36,7 +36,7 @@ struct UpdSink {
 //   timeout_ms prazo total somando DNS, conexoes, TLS e corpo de todos
 //             os redirects; <= 0 usa 120 s.
 //
-// Headers enviados: User-Agent: FreeCity/1.1.3, Accept:
+// Headers enviados: User-Agent: FreeCity/1.2.0, Accept:
 // application/vnd.github+json para api.github.com e */* nos demais,
 // Connection: close. Sem compressao (sem Accept-Encoding).
 bool upd_https_get(const char *url, UpdSink &sink, volatile int *cancel,
