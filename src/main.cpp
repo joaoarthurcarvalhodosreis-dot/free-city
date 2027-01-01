@@ -5427,9 +5427,9 @@ static DirectorCaps director_caps(int stars) {
     int want_police = stars == 0 ? 0 : 2 + stars; // 2*->4 .. 5*->7
     DirectorCaps c;
     switch (director_tier()) {
-    case 2: c = {2, 3, want_police < 3 ? want_police : 3, 7, 120.0f}; break;
-    case 1: c = {3, 6, want_police < 6 ? want_police : 6, 12, 180.0f}; break;
-    default: c = {4, 9, want_police, 16, 340.0f}; break; // v0.9.1 rival 5->4
+    case 2: c = {2, 3, want_police < 3 ? want_police : 3, 9, 120.0f}; break; // v1.2.17 mais transito
+    case 1: c = {3, 6, want_police < 6 ? want_police : 6, 16, 180.0f}; break; // v1.2.17
+    default: c = {4, 9, want_police, 22, 340.0f}; break; // v1.2.17 transito 16->22 (teto efetivo era 14)
     }
     // chuva/efeitos cedem transito antes da resolucao cair
     if (g_weather_intensity > 0.25f) c.traffic -= 4;
@@ -5477,7 +5477,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.16";
+static const char *VERSION = "V1.2.17";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -6592,7 +6592,7 @@ static void spawn_traffic_far() {
         ax = g_guest_x; az = g_guest_z;
     }
     // put a traffic vehicle on a road line, away from the anchor
-    for (int tries = 0; tries < 8; tries++) {
+    for (int tries = 0; tries < 28; tries++) { // v1.2.17: enche o teto novo
         bool vertical = rnd_f() < 0.5f;
         int line = 1 + rnd_int(GRID - 1);
         float along = rnd_range(-CITY_HALF + 20, CITY_HALF - 20);
@@ -6615,7 +6615,7 @@ static void spawn_traffic_far() {
         for (int k = 0; k < MAX_VEHICLES; k++)
             if (g_vehicles[k].active &&
                 dist2_xz(x - g_vehicles[k].x, z - g_vehicles[k].z) <
-                    11.0f * 11.0f) gap = false;
+                    8.5f * 8.5f) gap = false; // v1.2.17
         if (!gap) continue;
         int vi = spawn_vehicle(x, z, yaw, random_vehicle_type(true), true);
         if (vi >= 0) {
@@ -12380,7 +12380,12 @@ static void update_vehicles(const Input &in, float dt) {
                     }
                     p.hp -= spd * 4.0f;
                     if (p.hp <= 0) kill_ped(p, driven);
-                    else { p.x += v.vx * 0.35f; p.z += v.vz * 0.35f; p.fleeing = true; }
+                    else { // v1.2.17: arremesso limitado (antes ate ~10 m num frame)
+                        float kx = v.vx * 0.35f, kz = v.vz * 0.35f;
+                        float kd = len2_xz(kx, kz);
+                        if (kd > 3.0f) { kx *= 3.0f / kd; kz *= 3.0f / kd; }
+                        p.x += kx; p.z += kz; p.fleeing = true;
+                    }
                     if (driven) { add_heat(0.4f); note_provocation(); }
                 }
             }
@@ -13128,7 +13133,7 @@ static void update_peds(float dt) {
         }
         if (caps.rival > 8) caps.rival = 8; // v0.9.1
         if (caps.civ > 14) caps.civ = 14;
-        if (caps.traffic > 14) caps.traffic = 14;
+        if (caps.traffic > 22) caps.traffic = 22; // v1.2.17
         // alto/rapido o diretor manda: bairro nao fura o teto
         if (dtier > 0) {
             DirectorCaps base = director_caps(stars);
@@ -13170,7 +13175,7 @@ static void update_peds(float dt) {
         }
     }
     if (!sync_is_guest() && traffic_timer <= 0 && g_spawn_budget_t <= 0) {
-        traffic_timer = 1.6f * rate;
+        traffic_timer = 1.1f * rate; // v1.2.17 repoe mais rapido
         int traffic = 0;
         for (int i = 0; i < MAX_VEHICLES; i++) if (g_vehicles[i].active && g_vehicles[i].traffic) traffic++;
         if (traffic < caps.traffic) {
@@ -13243,6 +13248,11 @@ static void update_peds(float dt) {
             continue;
         }
         if (p.hp <= 0) { kill_ped(p, false); continue; }
+        // v1.2.17 NPC flash: posicao no inicio da atualizacao; no
+        // fim o deslocamento e limitado a velocidade humana, entao
+        // nenhum caminho (watchdog, colisao, aliado atrasado) faz o
+        // NPC atravessar o mapa num frame so.
+        float ped_ox = p.x, ped_oz = p.z;
         { // v3.19: NPC de ilha nao entra no mar
             int isl = p.camp_y > 8.0f ? -1 : island_at(p.x, p.z);
             if (isl >= 0) {
@@ -13364,7 +13374,7 @@ static void update_peds(float dt) {
                 tx = P.x + c * ox + s * oz;
                 tz = P.z - s * ox + c * oz;
                 float slot_d = len2_xz(tx - p.x, tz - p.z);
-                if (dist > 48.0f) { p.x = tx; p.z = tz; slot_d = 0; } // left behind
+                // v1.2.17: aliado atrasado corre atras (9.5 m/s), sem teleporte p/ do lado do jogador
                 move_speed = slot_d > 14.0f ? 9.5f : slot_d > 4.0f ? 7.0f :
                              slot_d > 1.2f ? 3.4f : 0.0f;
                 // nearest hostile in range with a clear shot
@@ -13939,13 +13949,17 @@ static void update_peds(float dt) {
                     p.state_t = 999.0f; // one recovery attempt
                     p.fleeing = false;
                     p.think_t = 0;
-                    if (point_in_building(p.x, 1.0f, p.z)) {
-                        p.x = floorf(p.x / PITCH + 0.5f) * PITCH;
-                        p.z = floorf(p.z / PITCH + 0.5f) * PITCH;
-                    } else { // sidestep out of the corner
-                        p.x += cosf(p.yaw) * 2.2f;
-                        p.z -= sinf(p.yaw) * 2.2f;
-                        collide_buildings(p.x, p.z, 0.45f, 0);
+                    // v1.2.17 NPC flash: nada de snap p/ linha da
+                    // rua (ate ~34 m num frame) nem passo lateral
+                    // instantaneo. O alvo vira a esquina/rua mais
+                    // perto e ele SAI ANDANDO ate la; a trava de
+                    // deslocamento abaixo limita qualquer empurrao
+                    // de colisao no caminho.
+                    p.tx = floorf(p.x / PITCH + 0.5f) * PITCH;
+                    p.tz = floorf(p.z / PITCH + 0.5f) * PITCH;
+                    if (len2_xz(p.tx - p.x, p.tz - p.z) < 3.0f) {
+                        p.tx += cosf(p.yaw) * 6.0f;
+                        p.tz -= sinf(p.yaw) * 6.0f;
                     }
                     // deterministic (no RNG: keeps world gen stable)
                     uint32_t wh = hash2(i * 131 + (int)g_time,
@@ -13959,15 +13973,17 @@ static void update_peds(float dt) {
                 } else if (p.stuck_t > 5.0f) {
                     p.stuck_t = 0; p.state_t = 0;
                     if (p.kind == PED_ALLY) {
-                        p.x = P.x; p.z = P.z; // back to the player
+                        // v1.2.17: volta correndo, sem teleporte
+                        p.tx = P.x; p.tz = P.z;
                     } else if (p.kind == PED_CORRUPT) {
-                        p.x = p.tx; p.z = p.tz; // back to his spot
+                        // ja tem tx/tz no ponto dele: anda de volta
                     } else if (!is_mission_ped(i)) {
                         p.active = false; // respawn far via director
                         continue;
                     } else {
-                        p.x = floorf(p.x / PITCH + 0.5f) * PITCH;
-                        p.z = floorf(p.z / PITCH + 0.5f) * PITCH;
+                        // missao: alvo na rua, sai andando
+                        p.tx = floorf(p.x / PITCH + 0.5f) * PITCH;
+                        p.tz = floorf(p.z / PITCH + 0.5f) * PITCH;
                     }
                     p.last_x = p.x; p.last_z = p.z;
                 }
@@ -13976,6 +13992,21 @@ static void update_peds(float dt) {
             p.stuck_t = 0;
             p.last_x = p.x; p.last_z = p.z;
             if (p.state_t >= 900.0f) p.state_t = 0;
+        }
+        // v1.2.17 NPC flash: trava de velocidade humana. O maior
+        // deslocamento legitimo e o aliado correndo atras (9.5 m/s)
+        // vezes o pdt (com stagger); qualquer salto maior (snap,
+        // empurrao de colisao de dentro de predio, teleporte) e
+        // cortado p/ esse limite e o NPC chega andando nos
+        // frames seguintes. Aliado dentro do veiculo segue o carro.
+        if (!p.riding) {
+            float ddx = p.x - ped_ox, ddz = p.z - ped_oz;
+            float dd = len2_xz(ddx, ddz);
+            float max_disp = 10.5f * pdt + 0.12f;
+            if (dd > max_disp && dd > 0.001f) {
+                p.x = ped_ox + ddx / dd * max_disp;
+                p.z = ped_oz + ddz / dd * max_disp;
+            }
         }
         // fire patches hurt everyone except allies
         if (p.kind == PED_ALLY) continue;
@@ -20537,7 +20568,7 @@ static float held_weapon_pitch(int weapon) {
         return 1.02f;
     }
 }
-// v1.2.16: modelo Tripo do Arthur (char_tripo.h, geometria
+// v1.2.17: modelo Tripo do Arthur (char_tripo.h, geometria
 // intacta, so textura por regiao) em todos os personagens,
 // animado com os clipes reais da Universal Animation Library
 // (animations_quaternius.h, Quaternius CC0). Skinning por
@@ -21219,7 +21250,7 @@ static void draw_person_procedural(float x, float y, float z, float yaw, uint32_
         }
     }
 }
-// v1.2.16: modelo Tripo perto, procedural longe (LOD)
+// v1.2.17: modelo Tripo perto, procedural longe (LOD)
 static void draw_person(float x, float y, float z, float yaw, uint32_t shirt,
                         float phase, bool aiming, bool crouch, bool gun,
                         int seed = 0, int kind = -1, int pose = POSE_NORMAL,
@@ -23715,9 +23746,20 @@ static void sync_reset_guest_vehicles() {
 }
 
 // ---- guest replica apply + interpolation
-static void sync_interp_push(SyncInterp &si, const LanSnapEnt &e) {
+static void sync_interp_push(SyncInterp &si, const LanSnapEnt &e,
+                             float max_speed = 0) {
     float yaw = wrap_angle(e.yaw);
-    if (!si.have_cur || si.gen != e.gen) {
+    // v1.2.17 NPC flash (convidado): salto maior que velocidade
+    // humana entre snapshots nao interpola atravessando o mapa;
+    // a replica aparece direto no lugar novo.
+    bool jump = false;
+    if (max_speed > 0 && si.have_cur && si.gen == e.gen) {
+        float iv = g_lan_clock - si.ct;
+        if (iv < 0.05f) iv = 0.05f;
+        jump = len2_xz(e.x - si.cx, e.z - si.cz) >
+               max_speed * iv + 1.5f;
+    }
+    if (!si.have_cur || si.gen != e.gen || jump) {
         si.px = si.cx = e.x; si.pz = si.cz = e.z;
         si.py = si.cy = e.y; si.pyaw = si.cyaw = yaw;
         si.pt = si.ct = g_lan_clock;
@@ -23811,7 +23853,7 @@ static void sync_apply_snapshot(const LanSnapEnt *ents, int count) {
             }
             g_sync_ped_replica[e.slot] = true;
             g_sync_gen_ped[e.slot] = e.gen;
-            sync_interp_push(g_si_ped[e.slot], e);
+            sync_interp_push(g_si_ped[e.slot], e, 12.0f); // v1.2.17 teto humano
         } else if (e.cls == LAN_ENT_VEHICLE && e.slot < SYNC_VEH_SLOTS) {
             if (g_sync_veh_taken[e.slot]) {
                 // v0.6.1: carro que eu dirigi e desci. Snapshot
@@ -24526,7 +24568,7 @@ static void sync_on_disconnected() {
         spawn_corrupt_cops();
         ensure_special_vehicles();
         for (int i = 0; i < 7; i++) spawn_ped_near(PED_CIV, 25, 60);
-        for (int i = 0; i < 13; i++) spawn_traffic_far(); // v3.23 rua viva
+        for (int i = 0; i < 18; i++) spawn_traffic_far(); // v1.2.17 rua cheia ao abrir // v3.23 rua viva
     }
 }
 
@@ -25976,7 +26018,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.16", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.17", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -26834,6 +26876,17 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.17",
+    "  Corrigido o bug do",
+    "  NPC flash: nenhum NPC",
+    "  atravessa o mapa de",
+    "  uma vez; preso sai",
+    "  andando em velocidade",
+    "  humana.",
+    "  Mais carros andando",
+    "  nas ruas (transito",
+    "  maior, mesmos modelos).",
+    "",
     "V1.2.16",
     "  Modelo novo em todos",
     "  os NPCs e no jogador,",
@@ -28080,7 +28133,7 @@ static void spawn_initial_world() {
     // starter vehicles near spawn + parked ones around town + traffic
     spawn_vehicle(P.x + 2.5f, P.z + 6.0f, 0.0f, 0, false);
     spawn_vehicle(P.x - 3.5f, P.z + 14.0f, 0.0f, 1, false);
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 5; i++) { // v1.2.17: slot p/ transito andando
         float x = road_line(1 + rnd_int(GRID - 1)) +
                   (rnd_f() < 0.5f ? 5.2f : -5.2f);
         float z = rnd_range(-CITY_HALF + 30, CITY_HALF - 30);
@@ -28089,7 +28142,7 @@ static void spawn_initial_world() {
                           random_vehicle_type(false), false);
     }
     ensure_special_vehicles(); // onibus/viatura/barcos (etapa 2)
-    for (int i = 0; i < 13; i++) spawn_traffic_far();
+    for (int i = 0; i < 18; i++) spawn_traffic_far(); // v1.2.17 rua cheia ao abrir
     for (int i = 0; i < 7; i++) spawn_ped_near(PED_CIV, 25, 60);
     spawn_corrupt_cops();
 }
@@ -33459,13 +33512,13 @@ int main(int, char **) {
                 int fx_save = g_fx_level; g_fx_level = 0;
                 DirectorCaps gc = director_caps(5);
                 bool caps_ground_ok = gc.rival == 4 && gc.civ == 9 &&
-                                      gc.police == 7 && gc.traffic == 16; // v0.9.1
+                                      gc.police == 7 && gc.traffic == 22; // v1.2.17 mais transito
                 P.heli = 0; P.y = 60.0f;
                 g_helis[0].x = P.x; g_helis[0].z = P.z; g_helis[0].y = 60.0f;
                 DirectorCaps hc = director_caps(5);
                 g_fx_level = fx_save;
                 bool caps_high_ok = hc.rival == 2 && hc.civ == 3 &&
-                                    hc.police == 3 && hc.traffic == 7;
+                                    hc.police == 3 && hc.traffic == 9; // v1.2.17
                 for (int i = 0; i < MAX_PEDS; i++) g_peds[i].active = false;
                 for (int i = 0; i < MAX_VEHICLES; i++) g_vehicles[i].active = false;
                 g_heat = 4.5f; // 5 stars: police cap is the binding one
@@ -39791,7 +39844,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.16") == 0;
+                                    strcmp(VERSION, "V1.2.17") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -40412,7 +40465,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -40518,7 +40571,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -40616,7 +40669,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -40935,7 +40988,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -41303,7 +41356,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -41578,7 +41631,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -41735,7 +41788,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -41933,7 +41986,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -42147,8 +42200,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.16") &&
-                                    strcmp(VERSION, "V1.2.16") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.17") &&
+                                    strcmp(VERSION, "V1.2.17") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -42248,6 +42301,105 @@ int main(int, char **) {
                                            pre_ok, cmp_ok, sha_ok,
                                            v110_ok ? "OK" : "FAIL");
                                     if (!v110_ok) return 110;
+                                }
+                                // ---- v1.2.17 NPC flash + transito ----
+                                {
+                                    clear17(); spawn_initial_world();
+                                    g_overlay = OV_NONE; g_bigmap = false;
+                                    g_interior = 0; g_heat = 0;
+                                    g_camp.active = false;
+                                    g_job.type = -1;
+                                    weather_force(WX_CLEAR);
+                                    g_fx_level = 0;
+                                    P.vehicle = -1; P.heli = -1;
+                                    P.x = 0; P.z = 0; P.y = 0; P.yaw = 0;
+                                    // teto de transito no chao
+                                    bool traffic_ok =
+                                        director_caps(0).traffic >= 22;
+                                    int traffic_n = 0;
+                                    for (int i = 0; i < MAX_VEHICLES; i++)
+                                        if (g_vehicles[i].active &&
+                                            g_vehicles[i].traffic)
+                                            traffic_n++;
+                                    traffic_ok = traffic_ok &&
+                                                 traffic_n >= 15;
+                                    // NPC preso dentro de predio: o
+                                    // watchdog nao teleporta; em 60
+                                    // atualizacoes nenhum salto passa
+                                    // da velocidade humana
+                                    for (int i = 0; i < MAX_PEDS; i++)
+                                        g_peds[i].active = false;
+                                    Ped &fp = g_peds[0];
+                                    memset(&fp, 0, sizeof(fp));
+                                    fp.active = true; fp.kind = PED_CIV;
+                                    fp.hp = 50; fp.camp_weapon = -1;
+                                    fp.camp_target = -1;
+                                    fp.x = 24.0f; fp.z = 24.0f;
+                                    fp.tx = fp.x + 40.0f; fp.tz = fp.z;
+                                    fp.last_x = fp.x; fp.last_z = fp.z;
+                                    fp.stuck_t = 2.6f; fp.fleeing = true;
+                                    float max_jump = 0;
+                                    for (int f = 0; f < 240; f++) {
+                                        float ox = fp.x, oz = fp.z;
+                                        update_peds(1.0f / 60);
+                                        if (!fp.active) break;
+                                        float j = len2_xz(fp.x - ox,
+                                                          fp.z - oz);
+                                        if (j > max_jump) max_jump = j;
+                                    }
+                                    bool flash_ok = max_jump < 0.6f;
+                                    // aliado muito atras: corre, nao
+                                    // aparece do lado do jogador
+                                    for (int i = 0; i < MAX_PEDS; i++)
+                                        g_peds[i].active = false;
+                                    Ped &al = g_peds[SYNC_PED_SLOTS];
+                                    memset(&al, 0, sizeof(al));
+                                    al.active = true; al.kind = PED_ALLY;
+                                    al.hp = 100; al.camp_weapon = -1;
+                                    al.camp_target = -1;
+                                    al.x = P.x + 120.0f; al.z = P.z;
+                                    al.tx = al.x; al.tz = al.z;
+                                    al.last_x = al.x; al.last_z = al.z;
+                                    float ally_jump = 0;
+                                    for (int f = 0; f < 60; f++) {
+                                        float ox = al.x, oz = al.z;
+                                        update_peds(1.0f / 60);
+                                        float j = len2_xz(al.x - ox,
+                                                          al.z - oz);
+                                        if (j > ally_jump)
+                                            ally_jump = j;
+                                    }
+                                    flash_ok = flash_ok &&
+                                               ally_jump < 0.55f &&
+                                               al.x > P.x + 60.0f;
+                                    // replica do convidado: salto nao
+                                    // interpola pelo mapa
+                                    SyncInterp si;
+                                    memset(&si, 0, sizeof(si));
+                                    LanSnapEnt e;
+                                    memset(&e, 0, sizeof(e));
+                                    e.gen = 3; e.x = 0; e.z = 0;
+                                    g_lan_clock = 10.0f;
+                                    sync_interp_push(si, e, 12.0f);
+                                    e.x = 200.0f;
+                                    g_lan_clock = 10.1f;
+                                    sync_interp_push(si, e, 12.0f);
+                                    bool interp_ok = !si.have_prev &&
+                                                     si.cx == 200.0f;
+                                    bool v1217_ok = traffic_ok &&
+                                                    flash_ok &&
+                                                    interp_ok &&
+                                                    strcmp(VERSION,
+                                                           "V1.2.17") == 0;
+                                    printf("HOSTCHECK v1217 transito=%d "
+                                           "rua=%d teto=%d salto=%.3f aliado=%.3f "
+                                           "interp=%d %s\n",
+                                           traffic_ok, traffic_n,
+                                           director_caps(0).traffic,
+                                           max_jump, ally_jump,
+                                           interp_ok,
+                                           v1217_ok ? "OK" : "FAIL");
+                                    if (!v1217_ok) return 117;
                                 }
                             }
                         clear17(); spawn_initial_world();

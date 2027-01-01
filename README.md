@@ -58,6 +58,11 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.17
+
+- Corrigido o bug do NPC flash: NPC preso não é mais teleportado pelo watchdog (snap para a linha da rua / passo lateral instantâneo); ele sai andando em direção à rua. Trava de velocidade humana no deslocamento por atualização cobre também empurrão de colisão, aliado atrasado e atropelamento, e a interpolação online/LAN não arrasta mais o NPC pelo mapa quando a posição salta.
+- Mais carros andando nas ruas: teto de tráfego no chão de 14 para 22 (centro/mercado até o mesmo teto), reposição mais rápida e rua já cheia ao abrir. Mesmos modelos de sempre, nenhum modelo novo. Chuva/efeitos e altura/velocidade continuam reduzindo o tráfego para segurar o desempenho.
+
 ## Novidades v1.2.16
 
 - Modelo 3D novo (o personagem do arquivo enviado pelo Arthur) em todos os NPCs e no jogador, com textura por região (pele, camisa, calça, tênis, boné) nas cores de cada personagem/uniforme.

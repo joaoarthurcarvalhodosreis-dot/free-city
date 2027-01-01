@@ -1211,7 +1211,7 @@ bool http_get_once(Ctx &ctx, const Url &url, UpdSink &sink,
             t.add_c(':');
             t.add_uint(url.port);
         }
-        t.add("\r\nUser-Agent: FreeCity/1.2.16\r\nAccept: ");
+        t.add("\r\nUser-Agent: FreeCity/1.2.17\r\nAccept: ");
         t.add(seq_ci(url.host, "api.github.com")
                   ? "application/vnd.github+json"
                   : "*/*");
