@@ -3225,9 +3225,9 @@ static const float CITY_HALF = GRID * PITCH * 0.5f; // 432
 // a pe na agua nada devagar (sem afogar).
 static const float PIER_EAST_Z = -96.0f, PIER_SOUTH_X = 96.0f;
 static bool on_pier(float x, float z) {
-    return (x > CITY_HALF - 8.0f && x < CITY_HALF + 33.0f &&
+    return (x > CITY_HALF + 14.0f && x < CITY_HALF + 33.0f &&
             fabsf(z - PIER_EAST_Z) < 3.0f) ||
-           (z > CITY_HALF - 8.0f && z < CITY_HALF + 33.0f &&
+           (z > CITY_HALF + 14.0f && z < CITY_HALF + 33.0f &&
             fabsf(x - PIER_SOUTH_X) < 3.0f);
 }
 // ---- v3.19 archipelago: 3 small islands south of the city ----
@@ -3824,8 +3824,8 @@ static void gen_city() {
                 // parked car on the street edge + sidewalk trees
                 if ((h >> 16) % 3 != 0) {
                     bool vert = (h >> 19) & 1;
-                    float px = vert ? cx - 19.6f : cx + ((h >> 5) % 17 - 8);
-                    float pz = vert ? cz + ((h >> 5) % 17 - 8) : cz + 19.6f;
+                    float px = vert ? cx - 18.1f : cx + ((h >> 5) % 17 - 8); // v1.2.18 encostado na calcada
+                    float pz = vert ? cz + ((h >> 5) % 17 - 8) : cz + 18.1f;
                     {   static const int PARK_MIX[16] =
                             {0,0,2,12,13,7,4,14,3,0,2,6,5,15,1,12};
                         int vt = PARK_MIX[(h >> 4) % 12];
@@ -3905,6 +3905,8 @@ static int block_index(float v) {
     int i = (int)floorf(v / PITCH + GRID * 0.5f);
     return clampi(i, 0, GRID - 1);
 }
+static bool collide_vehicles_circle(float &x, float &z, float r,
+                                    float feet_y);
 static bool prop_collides(const Prop &p) {
     if (p.kind == 6 && p.taken) return false; // v3.5: bay is empty
     return p.kind == 2 || p.kind == 3 || p.kind == 6 || p.kind == 7 ||
@@ -4210,6 +4212,9 @@ static bool collide_buildings(float &x, float &z, float r, float feet_y) {
         if (collide_circle_obstacle(x, z, r, px, pz, 0.24f, 2))
             hit = true;
     }
+    // v1.2.18 NPC/jogador a pe nao entra nos carros
+    if (r < 0.8f && collide_vehicles_circle(x, z, r, feet_y))
+        hit = true;
     return hit;
 }
 static bool point_in_building(float x, float y, float z) {
@@ -4376,12 +4381,23 @@ enum VehicleType { VT_HATCH = 0, VT_MOTO, VT_SEDAN, VT_SPORTS,
                    VT_SUV, VT_PICKUP, VT_TAXI, VT_CONVERTIBLE,
                    // v0.5.0 anexados: jeep armado raro + blindado
                    VT_JEEP, VT_ARMORED,
+                   // v1.2.18 anexados (save/protocolo antigos ok)
+                   VT_CHOPPER, VT_MOTO_SPORT, VT_MOBILETE,
+                   VT_JETSKI,
                    VT_COUNT };
+static bool is_moto_type(int t) {
+    return t == VT_MOTO || t == VT_CHOPPER ||
+           t == VT_MOTO_SPORT || t == VT_MOBILETE;
+}
+static bool is_water_type(int t) {
+    return t == VT_BOAT || t == VT_JETSKI;
+}
 static const char *VEHICLE_NAMES[VT_COUNT] = {
     "HATCH POPULAR", "MOTO", "SEDA", "ESPORTIVO", "CLASSICO",
     "HOT ROD", "CAMINHAO", "VAN", "VIATURA", "VAN DA POLICIA",
     "ONIBUS", "BARCO", "SUV", "PICAPE", "TAXI", "CONVERSIVEL",
-    "JEEP ARMADO", "BLINDADO"};
+    "JEEP ARMADO", "BLINDADO", "MOTO CHOPPER",
+    "MOTO ESPORTIVA", "MOBILETE", "JETSKI"};
 struct VehicleDef {
     float top, accel, grip, hp, radius, half_w, half_l, wheelbase;
     float cruise, pitch, mass; // mass: push strength in collisions
@@ -4406,6 +4422,10 @@ static const VehicleDef VEHICLES[VT_COUNT] = {
     {48, 22.0f, 9.0f, 110, 1.55f, 0.98f, 2.25f, 2.8f, 13.5f, 70, 0.9f}, // conversivel
     {36, 15.5f, 7.8f, 260, 1.85f, 1.08f, 2.55f, 3.1f, 11.0f, 46, 1.8f}, // jeep armado
     {29, 10.0f, 7.0f, 850, 2.10f, 1.18f, 2.85f, 3.5f, 9.0f, 36, 3.4f}, // blindado
+    {36, 16.0f, 5.8f, 180, 1.05f, 0.34f, 1.35f, 1.85f, 11.0f, 55, 0.75f}, // chopper
+    {52, 26.0f, 8.6f, 95, 0.95f, 0.30f, 1.10f, 1.45f, 13.5f, 95, 0.5f},  // esportiva
+    {24, 11.0f, 6.4f, 55, 0.80f, 0.26f, 0.92f, 1.25f, 9.0f, 70, 0.35f}, // mobilete
+    {26, 14.0f, 1.6f, 90, 1.10f, 0.45f, 1.15f, 1.5f, 0.0f, 65, 0.5f},     // jetski
 };
 static const VehicleDef &veh_def(int type) {
     return VEHICLES[type < 0 || type >= VT_COUNT ? 0 : type];
@@ -4476,6 +4496,7 @@ struct Vehicle {
     // v0.5.0 jeep armado / veiculos da campanha e da guerra.
     // Local (slots locais), protocolo LAN v7 sem bump: peer na
     // mesma versao ve o tipo; campos nao sincronizam.
+    float wheel_spin;    // v1.2.18 giro visual das rodas
     float gun_yaw, gun_cd; // arma montada (mira/cooldown)
     int gun_mag; float gun_reload_t; // v0.9.1 pente do jeep
     int camp_role;         // 0 nenhum, ver campanha/guerra
@@ -4498,7 +4519,7 @@ static void veh_clear_dents(Vehicle &v) {
 // hard hits saturate toward 1 without ever breaking collision.
 static void veh_apply_dent(Vehicle &v, float cx, float cz,
                            float severity) {
-    if (v.type == VT_BOAT || severity < 3.5f) return;
+    if (is_water_type(v.type) || severity < 3.5f) return;
     float amt = clampf((severity - 3.0f) / 22.0f, 0.04f, 0.85f);
     amt /= 1.0f + v.mods.armor * 0.30f;
     float dx = cx - v.x, dz = cz - v.z;
@@ -4533,7 +4554,9 @@ static void veh_apply_dent(Vehicle &v, float cx, float cz,
 // v0.4.15 altura do teto por modelo (cover atras de carro).
 static float veh_height(int type) {
     switch (type) {
-    case VT_MOTO: return 1.10f;
+    case VT_MOTO: case VT_CHOPPER: case VT_MOTO_SPORT:
+    case VT_MOBILETE: return 1.10f;
+    case VT_JETSKI: return 0.85f;
     case VT_BUS: return 2.90f;
     case VT_TRUCK: return 2.70f;
     case VT_VAN: case VT_POLICE_VAN: return 1.95f;
@@ -4562,6 +4585,32 @@ static float ray_vehicle_one(const V3 &o, const V3 &d, float max_t,
 static int g_traffic_collisions = 0; // host flow metric (v3.1)
 static const int MAX_VEHICLES = 44; // v3.23: 32 sync + 12 locais
 static Vehicle g_vehicles[MAX_VEHICLES];
+// v1.2.18 push-out do circulo (NPC/jogador) da OBB de cada veiculo
+static bool collide_vehicles_circle(float &x, float &z, float r,
+                                    float feet_y) {
+    bool hit = false;
+    for (int i = 0; i < MAX_VEHICLES; i++) {
+        const Vehicle &v = g_vehicles[i];
+        if (!v.active) continue;
+        if (feet_y > v.y + veh_height(v.type)) continue;
+        const VehicleDef &def = veh_def(v.type);
+        float dx = x - v.x, dz = z - v.z;
+        float rr = def.half_l + r + 0.5f;
+        if (dx * dx + dz * dz > rr * rr) continue;
+        float fx = sinf(v.yaw), fz = cosf(v.yaw);
+        float lon = dx * fx + dz * fz;   // frente +
+        float lat = dx * fz - dz * fx;   // lateral
+        float hw = def.half_w + r, hl = def.half_l + r;
+        if (fabsf(lat) >= hw || fabsf(lon) >= hl) continue;
+        float px = hw - fabsf(lat), pz = hl - fabsf(lon);
+        if (px < pz) lat = (lat >= 0 ? hw : -hw);
+        else lon = (lon >= 0 ? hl : -hl);
+        x = v.x + fx * lon + fz * lat;
+        z = v.z + fz * lon - fx * lat;
+        hit = true;
+    }
+    return hit;
+}
 
 enum PedKind { PED_CIV = 0, PED_RIVAL, PED_POLICE, PED_ALLY, PED_CORRUPT };
 struct Ped {
@@ -5142,7 +5191,7 @@ static bool find_cover_near(float sx, float sz, float threat_x,
     // veiculos parados/devagar (carro e a cobertura classica)
     for (int i = 0; i < MAX_VEHICLES; i++) {
         const Vehicle &v = g_vehicles[i];
-        if (!v.active || v.type == VT_MOTO || v.type == VT_BOAT)
+        if (!v.active || is_moto_type(v.type) || is_water_type(v.type))
             continue;
         // jogador: so area baixa (sem van/caminhao/onibus)
         if (!allow_wall && veh_height(v.type) > 1.75f) continue;
@@ -5427,9 +5476,9 @@ static DirectorCaps director_caps(int stars) {
     int want_police = stars == 0 ? 0 : 2 + stars; // 2*->4 .. 5*->7
     DirectorCaps c;
     switch (director_tier()) {
-    case 2: c = {2, 3, want_police < 3 ? want_police : 3, 9, 120.0f}; break; // v1.2.17 mais transito
-    case 1: c = {3, 6, want_police < 6 ? want_police : 6, 16, 180.0f}; break; // v1.2.17
-    default: c = {4, 9, want_police, 22, 340.0f}; break; // v1.2.17 transito 16->22 (teto efetivo era 14)
+    case 2: c = {2, 6, want_police < 3 ? want_police : 3, 9, 120.0f}; break; // TESTE +NPCs civ 3->6
+    case 1: c = {3, 12, want_police < 6 ? want_police : 6, 16, 180.0f}; break; // TESTE +NPCs civ 6->12
+    default: c = {4, 20, want_police, 22, 340.0f}; break; // TESTE +NPCs civ 9->20
     }
     // chuva/efeitos cedem transito antes da resolucao cair
     if (g_weather_intensity > 0.25f) c.traffic -= 4;
@@ -5477,7 +5526,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.17";
+static const char *VERSION = "V1.2.18";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -6535,9 +6584,9 @@ static void init_helis() {
 // weighted traffic mix: everyday cars common, exotics/trucks rarer
 static int random_vehicle_type(bool allow_police) {
     // onibus raro no transito (1/24); barco nunca (so nos piers)
-    static const int MIX[32] = {0,0,0,2,2,2,12,12,13,13,7,1,1,4,14,
-                                3,15,5,6,0,2,12,13,14,3,7,4,6,8,9,
-                                10,0};
+    static const int MIX[32] = {0,0,0,2,2,2,12,12,13,13,7,1,18,4,14,
+                                3,15,5,6,0,2,12,13,14,3,7,4,6,8,19,
+                                10,20}; // v1.2.18 motos novas no transito
     int t = MIX[rnd_int(32)];
     if (!allow_police && (t == VT_POLICE || t == VT_POLICE_VAN))
         t = VT_SEDAN;
@@ -6548,8 +6597,8 @@ static int random_vehicle_type(bool allow_police) {
 // 1 barco em cada pier. Se sumirem/forem levados, outro nasce
 // no lugar quando o jogador esta longe (>70 m, sem pop-in).
 struct SpecialSpot { float x, z, yaw; int type; uint32_t color; };
-static const SpecialSpot SPECIAL_SPOTS[7] = {
-    {30.0f, 189.5f, 1.5707963f, VT_BUS, 0xF9A825},
+static const SpecialSpot SPECIAL_SPOTS[9] = {
+    {30.0f, 186.1f, 1.5707963f, VT_BUS, 0xF9A825}, // ponto encostado na calcada
     {-60.0f, 84.5f, 1.5707963f, VT_POLICE, 0xECEFF1},
     {CITY_HALF + 26.0f, PIER_EAST_Z + 5.5f, 1.5707963f,
      VT_BOAT, 0xECEFF1},
@@ -6562,14 +6611,19 @@ static const SpecialSpot SPECIAL_SPOTS[7] = {
      VT_BOAT, 0xEF5350},
     {ISLANDS[2].x + 5.5f, ISLANDS[2].z - ISLANDS[2].r - 7.0f, 0.0f,
      VT_BOAT, 0xFFCA28},
+    // v1.2.18 jetskis do outro lado de cada pier
+    {CITY_HALF + 26.0f, PIER_EAST_Z - 5.5f, 1.5707963f,
+     VT_JETSKI, 0xFF7043},
+    {PIER_SOUTH_X - 5.5f, CITY_HALF + 26.0f, 0.0f,
+     VT_JETSKI, 0x26C6DA},
 };
 static void ensure_special_vehicles() {
     if (sync_is_guest()) return; // host owns bus/police/boats
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 9; i++) {
         const SpecialSpot &sp = SPECIAL_SPOTS[i];
         if (dist_nearest_player(sp.x, sp.z) < 70.0f) continue;
         bool present = false;
-        float near_r = sp.type == VT_BOAT ? 34.0f : 28.0f;
+        float near_r = is_water_type(sp.type) ? 34.0f : 28.0f;
         for (int j = 0; j < MAX_VEHICLES; j++) {
             const Vehicle &v = g_vehicles[j];
             if (v.active && v.type == sp.type && !v.traffic &&
@@ -6592,10 +6646,19 @@ static void spawn_traffic_far() {
         ax = g_guest_x; az = g_guest_z;
     }
     // put a traffic vehicle on a road line, away from the anchor
-    for (int tries = 0; tries < 28; tries++) { // v1.2.17: enche o teto novo
+    for (int tries = 0; tries < 28; tries++) { // TESTE: rua vizinha
         bool vertical = rnd_f() < 0.5f;
-        int line = 1 + rnd_int(GRID - 1);
-        float along = rnd_range(-CITY_HALF + 20, CITY_HALF - 20);
+        // linha a no maximo 2 quarteiroes do jogador (era: qualquer
+        // linha da cidade) e posicao no anel 38-100 m dele
+        float anchor_along = vertical ? az : ax;
+        float anchor_line = vertical ? ax : az;
+        int line = clampi((int)roundf(anchor_line / PITCH) + GRID / 2 +
+                              rnd_int(5) - 2,
+                          1, GRID - 1);
+        float along = anchor_along +
+                      (rnd_f() < 0.5f ? -1.0f : 1.0f) *
+                          rnd_range(32.0f, 80.0f); // TESTE anel perto
+        along = clampf(along, -CITY_HALF + 20, CITY_HALF - 20);
         int dir = rnd_f() < 0.5f ? 1 : -1;
         float x, z, yaw;
         if (vertical) {
@@ -6608,8 +6671,8 @@ static void spawn_traffic_far() {
             yaw = dir > 0 ? (float)M_PI * 0.5f : -(float)M_PI * 0.5f;
         }
         // v2.6 director: spawn farther out when high/fast (no pop-in)
-        float min_d = director_tier() == 2 ? 95.0f :
-                      director_tier() == 1 ? 75.0f : 55.0f;
+        float min_d = director_tier() == 2 ? 80.0f :
+                      director_tier() == 1 ? 50.0f : 30.0f; // TESTE
         if (len2_xz(x - ax, z - az) < min_d) continue;
         bool gap = true; // do not spawn inside another vehicle
         for (int k = 0; k < MAX_VEHICLES; k++)
@@ -6685,8 +6748,9 @@ static void spawn_ped_near(int kind, float min_d, float max_d) {
         float z = clampf(az + sinf(a) * d, -CITY_HALF + 6, CITY_HALF - 6);
         // v0.9.1 reforco chega pela rua (policia sempre, rival
         // metade das vezes), nao brota no meio do quarteirao
-        if (kind == PED_POLICE || (kind == PED_RIVAL && (tries & 1)))
-            snap_to_road(x, z);
+        if (kind == PED_POLICE || kind == PED_CIV ||
+            (kind == PED_RIVAL && (tries & 1)))
+            snap_to_road(x, z); // TESTE: civil nasce na calcada
         if (point_in_building(x, 1.0f, z)) continue;
         if (!spawn_fair(x, z, kind != PED_CIV)) continue;
         // v2.2: hostiles never spawn near the casa safe zone (40 m) or
@@ -9182,7 +9246,7 @@ static int nearest_heli(float max_d) {
 }
 static void garage_store() {
     Vehicle &v = g_vehicles[P.vehicle];
-    if (v.type == VT_BOAT) { // barco nao cabe na garagem
+    if (is_water_type(v.type)) { // barco nao cabe na garagem
         set_msg("BARCO NAO CABE NA GARAGEM. DEIXE NO PIER.");
         sfx(300, 200, 0.15f, 0.2f, 2);
         return;
@@ -9214,7 +9278,7 @@ static void garage_retrieve() {
         return;
     }
     StoredVehicle sv = g_garage[0];
-    if (sv.type == VT_BOAT) { // save editado: nao nasce na terra
+    if (is_water_type(sv.type)) { // save editado: nao nasce na terra
         set_msg("BARCO NAO SAI PELA GARAGEM. USE O PIER.");
         sfx(300, 200, 0.15f, 0.2f, 2);
         return;
@@ -9266,7 +9330,7 @@ static int oficina_at(float x, float z) { // drive-in bay zone index
 static void tuning_open() {
     if (P.vehicle < 0) return;
     Vehicle &v = g_vehicles[P.vehicle];
-    if (v.type == VT_BOAT) { // oficina e de carro (onibus pode)
+    if (is_water_type(v.type)) { // oficina e de carro (onibus pode)
         set_msg("OFICINA NAO MEXE EM BARCO.");
         sfx(300, 200, 0.15f, 0.2f, 2);
         return;
@@ -10265,7 +10329,7 @@ static void update_player(const Input &in, float dt) {
     cl_touch_holstered = P.holstered ? 1 : 0;
     cl_touch_mode = P.heli >= 0 ? 2
                     : P.vehicle >= 0
-                          ? (g_vehicles[P.vehicle].type == VT_MOTO ? 3 : 1)
+                          ? (is_moto_type(g_vehicles[P.vehicle].type) ? 3 : 1)
                           : 0;
 #endif
     // casa ammo box: free basic ammo when low, 60 s cooldown, so being
@@ -10484,7 +10548,7 @@ static void update_player(const Input &in, float dt) {
     if (P.vehicle >= 0) {
         Vehicle &v = g_vehicles[P.vehicle];
         P.x = v.x; P.z = v.z; P.yaw = v.yaw;
-        P.y = v.type == VT_BOAT
+        P.y = is_water_type(v.type)
                   ? sinf(g_time * 1.7f + v.bob_t) * 0.12f : v.y;
         P.aiming = false; P.crouch = false;
         // v3.11/v3.13: tap Y leaves a slow/stopped vehicle (X never);
@@ -10513,9 +10577,9 @@ static void update_player(const Input &in, float dt) {
                 v.nitro_on = false;
                 bail_hold_t = 0;
                 float dmg = clampf((spd - 6.0f) * 1.35f, 4.0f, 52.0f);
-                if (v.type == VT_BOAT) dmg *= 0.4f; // agua amortece
+                if (is_water_type(v.type)) dmg *= 0.4f; // agua amortece
                 damage_player(dmg);
-                set_msg(v.type == VT_BOAT
+                set_msg(is_water_type(v.type)
                             ? "PULOU DO BARCO! NADE ATE O PIER/MARGEM"
                             : "PULOU DO CARRO EM MOVIMENTO!");
                 sfx(300, 120, 0.25f, 0.3f, 1);
@@ -10526,7 +10590,7 @@ static void update_player(const Input &in, float dt) {
             float side = veh_def(v.type).half_w + 1.25f;
             P.x = v.x + cosf(v.yaw) * side;
             P.z = v.z - sinf(v.yaw) * side;
-            bool boat = v.type == VT_BOAT;
+            bool boat = is_water_type(v.type);
             if (boat) { // prefere descer no pier/margem, senao nada
                 const float cand[4][2] = {
                     {cosf(v.yaw), -sinf(v.yaw)},
@@ -11077,7 +11141,7 @@ static void update_player(const Input &in, float dt) {
                 set_msg(VEHICLE_NAMES[g_vehicles[vi].type]);
             }
             enforce_one_hand_in_car(); // v3.11 (minigun fica fora)
-            if (g_vehicles[vi].type == VT_BOAT)
+            if (is_water_type(g_vehicles[vi].type))
                 set_msg("BARCO: RT ACELERA LT FREIO/RE Y SAI NO PIER");
             else if (g_vehicles[vi].type == VT_BUS)
                 set_msg("ONIBUS: PESADO E LENTO, FREIE CEDO");
@@ -11310,7 +11374,7 @@ static float traffic_lane_offset(int dx, int dz) {
 static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
     const VehicleDef &def = veh_def(v.type);
     float recycle_r = director_tier() == 2 ? 150.0f :
-                      director_tier() == 1 ? 200.0f : 330.0f;
+                      director_tier() == 1 ? 150.0f : 140.0f; // TESTE
     if (dist_nearest_player(v.x, v.z) > recycle_r) {
         v.active = false;
         return false;
@@ -11338,7 +11402,8 @@ static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
                    (1.0f - 0.18f * g_weather_intensity); // v3.14 rain
     // v0.4.12 teto plausivel do transito (moto NPC a 52 km/h
     // parecia foguete): cidade ~40 km/h, moto um pouco menos
-    float cruise_cap = v.type == VT_MOTO ? 10.0f : 11.5f;
+    float cruise_cap = v.type == VT_MOBILETE ? 7.5f :
+                       is_moto_type(v.type) ? 10.0f : 11.5f;
     if (cruise > cruise_cap) cruise = cruise_cap;
     float target = cruise;
     bool blocker = false, lead_slow = false;
@@ -11393,7 +11458,7 @@ static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
         }
     }
     if (lead_gap < 30.0f) {
-        float want_gap = 4.0f + fabsf(v.speed) * 0.7f +
+        float want_gap = 5.0f + fabsf(v.speed) * 0.85f + // v1.2.18 distancia maior
                          ((v.type == VT_TRUCK || v.type == VT_BUS) ? 2.5f : 0.0f);
         float follow = lead_speed + fmaxf(0.0f, (lead_gap - want_gap) * 0.55f);
         if (lead_gap < want_gap * 0.8f) follow = fminf(follow, lead_speed * 0.5f);
@@ -11408,8 +11473,8 @@ static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
         float rx = px - v.x, rz = pz - v.z;
         float lon = rx * fx + rz * fz;
         float lat = rx * fz - rz * fx;
-        if (lon > 1.5f && lon < 17.0f && fabsf(lat) < 2.9f) {
-            float stop = fmaxf(0.0f, (lon - 4.5f) * 0.85f);
+        if (lon > 1.5f && lon < 22.0f && fabsf(lat) < 2.9f) { // freia antes p/ pedestre
+            float stop = fmaxf(0.0f, (lon - 5.5f) * 0.8f);
             if (stop < target) target = stop;
             blocker = true;
             if (is_player && lon < 11.0f && v.honk_cd <= 0 &&
@@ -11554,7 +11619,8 @@ static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
                 v.overtake_t = 0;
                 v.indicator = 0;
             }
-        } else if (v.wait_t > 2.6f && v.type != VT_TRUCK &&
+        } else if (v.wait_t > 3.2f && !is_moto_type(v.type) &&
+                   v.type != VT_TRUCK &&
                    v.type != VT_BUS && v.type != VT_VAN &&
                    v.type != VT_POLICE_VAN &&
                    dist_centre > 30.0f) {
@@ -11659,16 +11725,17 @@ static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
     // steering with a type/speed-limited turn rate (trucks swing wide)
     float want_yaw = atan2f(steer_tx - v.x, steer_tz - v.z);
     float turn_rate = ((v.type == VT_TRUCK || v.type == VT_BUS) ? 0.55f :
-                       v.type == VT_MOTO ? 1.25f :
+                       is_moto_type(v.type) ? 1.25f :
                        v.turning ? 1.25f : 0.95f) *
                       clampf(fabsf(v.speed) / 6.0f, 0.35f, 1.0f);
     float dyaw = wrap_angle(want_yaw - v.yaw);
-    v.steer = clampf(dyaw * 2.2f, -1.0f, 1.0f);
+    v.steer = clampf(dyaw * 2.6f, -1.0f, 1.0f);
     v.yaw = wrap_angle(v.yaw + clampf(dyaw, -turn_rate * dt,
                                       turn_rate * dt));
     // longitudinal control: gentle accel, firm braking, brake lights
     float accel = def.accel * 0.5f;
     float brake = (v.type == VT_TRUCK || v.type == VT_BUS) ? 6.5f : 9.5f;
+    if (fabsf(dyaw) > 0.45f && target > 4.5f) target = 4.5f; // v1.2.18 curva fechada devagar
     v.brake_light = target < v.speed - 0.7f;
     if (v.speed < target)
         v.speed = fminf(target, v.speed + accel * dt);
@@ -11710,7 +11777,7 @@ static void update_vehicles(const Input &in, float dt) {
         if (sync_is_guest() && g_sync_veh_replica[i]) {
             // host-owned: position comes from snapshots; only
             // local fx (burning smoke, siren tone, boat bob)
-            if (v.type == VT_BOAT) v.bob_t += dt;
+            if (is_water_type(v.type)) v.bob_t += dt;
             if (v.burning && rnd_f() < dt * 22.0f)
                 spawn_particle(v.x + rnd_range(-1, 1), 1.0f,
                                v.z + rnd_range(-1, 1), 0,
@@ -11795,20 +11862,20 @@ static void update_vehicles(const Input &in, float dt) {
             }
             // v3.16: on a motorcycle A is the wheelie button
             // (hold A moving); in cars/boat A stays handbrake/anchor
-            bool hand = in.held(XEX_PAD_A) && v.type != VT_MOTO;
+            bool hand = in.held(XEX_PAD_A) && !is_moto_type(v.type);
             const VehicleDef &def = veh_def(v.type);
             float max_speed = def.top * (1.0f + v.mods.engine * 0.09f);
             float accel = def.accel * (1.0f + v.mods.engine * 0.22f);
             // v3.14 empty tank: weak and slow, never fully stuck
             // (barco nao consome combustivel: sem posto no mar)
-            bool fuel_empty = v.type != VT_BOAT && v.fuel <= 0.0f;
+            bool fuel_empty = !is_water_type(v.type) && v.fuel <= 0.0f;
             if (fuel_empty) {
                 accel *= 0.25f;
                 if (max_speed > 7.0f) max_speed = 7.0f;
             }
             // nitro (oficina): hold B while installed + charged
             // (v3.12; LB is the weapon wheel, horn is LTHUMB)
-            v.nitro_on = !fuel_empty && v.type != VT_BOAT &&
+            v.nitro_on = !fuel_empty && !is_water_type(v.type) &&
                          v.mods.nitro && v.nitro > 0 &&
                          in.held(XEX_PAD_B) && throttle > 0.05f &&
                          v.speed > 2.0f;
@@ -11827,7 +11894,7 @@ static void update_vehicles(const Input &in, float dt) {
             // v3.14 slow fuel consumption while driving (traffic
             // and parked vehicles keep their tank: no stranded AI)
             if (throttle > 0.03f && v.fuel > 0 &&
-                v.type != VT_BOAT) {
+                !is_water_type(v.type)) {
                 float before = v.fuel;
                 v.fuel = fmaxf(0.0f, v.fuel -
                     (0.06f + 0.14f * throttle +
@@ -11843,14 +11910,14 @@ static void update_vehicles(const Input &in, float dt) {
                 if (v.speed > 0.6f) v.speed -= (24.0f + v.mods.brakes * 7.0f) *
                     weather_brake_factor() * brake * vdt; // v3.14 wet
                 else v.speed = fmaxf(v.speed - 10.0f * brake * vdt,
-                                     v.type == VT_BOAT ? -5.0f : -11.0f);
+                                     is_water_type(v.type) ? -5.0f : -11.0f);
             }
             if (hand) v.speed -= v.speed * 1.7f * vdt; // barco: ancora
             // v3.16 wheelie: hold A on the moto above ~7 m/s.
             // Balance point ~0.6 rad; full throttle held too long
             // keeps lifting past it and loops out. LT brings the
             // front down, releasing A settles it, low speed drops it.
-            if (v.type == VT_MOTO) {
+            if (is_moto_type(v.type)) {
                 // v3.23: empina no analogico esquerdo -- puxar
                 // p/ baixo levanta proporcional, empurrar p/
                 // cima abaixa. A continua como alternativa.
@@ -11901,14 +11968,15 @@ static void update_vehicles(const Input &in, float dt) {
                 v.wheelie = 0; v.wheelie_t = 0;
             }
             v.speed -= v.speed *
-                (v.type == VT_BOAT ? 0.55f : 0.22f) * vdt; // drag
+                (is_water_type(v.type) ? 0.55f : 0.22f) * vdt; // drag
             if (fabsf(v.speed) < 0.08f && throttle < 0.03f && brake < 0.03f) v.speed = 0;
             // v0.4.9 fisica: cada modelo curva diferente e a
             // velocidade endurece a direcao (subesterco)
             static const float MODEL_STEER[VT_COUNT] = {
                 1.00f, 1.20f, 0.92f, 1.15f, 0.78f, 0.85f,
                 0.58f, 0.72f, 1.02f, 0.72f, 0.45f, 0.70f,
-                0.80f, 0.80f, 0.92f, 1.12f, 0.88f, 0.62f};
+                0.80f, 0.80f, 0.92f, 1.12f, 0.88f, 0.62f,
+                0.82f, 1.25f, 1.30f, 0.90f};
             float model_steer = MODEL_STEER[
                 v.type < 0 || v.type >= VT_COUNT ? 0 : v.type];
             float spd = fabsf(v.speed);
@@ -11946,7 +12014,7 @@ static void update_vehicles(const Input &in, float dt) {
             float v_fwd = v.vx * fx2 + v.vz * fz2;
             float v_lat = v.vx * rx2 + v.vz * rz2;
             float grip_lat;
-            if (v.type == VT_BOAT) grip_lat = hand ? 3.5f : def.grip;
+            if (is_water_type(v.type)) grip_lat = hand ? 3.5f : def.grip;
             else if (hand) grip_lat = 1.05f; // freio de mao solta a traseira
             else {
                 grip_lat = (def.grip * 0.42f + v.mods.wheels * 0.35f) *
@@ -11960,12 +12028,12 @@ static void update_vehicles(const Input &in, float dt) {
             v_lat *= expf(-grip_lat * vdt);
             // derrapando gasta velocidade (atrito do pneu de lado)
             float slip = fabsf(v_lat);
-            if (slip > 2.5f && v.type != VT_BOAT)
+            if (slip > 2.5f && !is_water_type(v.type))
                 v.speed -= v.speed * clampf((slip - 2.5f) * 0.05f, 0, 0.55f) * vdt;
             v_fwd = lerpf(v_fwd, v.speed, clampf(6.0f * vdt, 0, 1));
             v.vx = fx2 * v_fwd + rx2 * v_lat;
             v.vz = fz2 * v_fwd + rz2 * v_lat;
-            if (slip > 3.2f && spd > 8.0f && v.type != VT_BOAT &&
+            if (slip > 3.2f && spd > 8.0f && !is_water_type(v.type) &&
                 !v.airborne && rnd_f() < vdt * 36.0f)
                 spawn_particle(v.x - fx2 * def.half_l * 0.7f, 0.25f,
                                v.z - fz2 * def.half_l * 0.7f,
@@ -11977,7 +12045,7 @@ static void update_vehicles(const Input &in, float dt) {
                             throttle * 26.0f + v.mods.engine * 7.0f +
                             (v.nitro_on ? 35.0f : 0.0f);
             v.brake_light = brake > 0.08f && v.speed > 0.6f;
-            if (v.type == VT_BOAT && fabsf(v.speed) > 4.0f &&
+            if (is_water_type(v.type) && fabsf(v.speed) > 4.0f &&
                 rnd_f() < vdt * 40.0f)
                 spawn_particle(v.x - fwd_x(v.yaw) * def.half_l,
                                0.05f,
@@ -12006,7 +12074,15 @@ static void update_vehicles(const Input &in, float dt) {
 
         if (v.col_cd > 0) v.col_cd -= vdt;
         if (v.alarm_t > 0) v.alarm_t -= vdt; // v3.5 alarm blink
-        if (v.type == VT_BOAT) v.bob_t += vdt;
+        if (is_water_type(v.type)) v.bob_t += vdt;
+        // v1.2.18 giro das rodas pela velocidade
+        {
+            float wr2 = is_moto_type(v.type) ? 0.36f :
+                        (v.type == VT_TRUCK || v.type == VT_BUS)
+                            ? 0.52f : 0.38f;
+            v.wheel_spin = fmodf(v.wheel_spin +
+                                 v.speed / wr2 * vdt, 6.2831853f);
+        }
         if (v.siren_on) { // sirene dois tons, discreta
             v.siren_t -= vdt;
             float sd = len2_xz(v.x - P.x, v.z - P.z);
@@ -12035,7 +12111,7 @@ static void update_vehicles(const Input &in, float dt) {
         v.x += v.vx * vdt;
         v.z += v.vz * vdt;
         bool boat_hit = false;
-        if (v.type != VT_BOAT) {
+        if (!is_water_type(v.type)) {
             // v3.16 ramp sides/back are solid; the slope itself
             // is drivable. Entering low or already on the slope
             // is fine, hitting the high back/side crumples.
@@ -12170,7 +12246,7 @@ static void update_vehicles(const Input &in, float dt) {
             }
             float want_roll = clampf(-v.steer *
                 clampf(fabsf(v.speed) / 34.0f, 0.0f, 1.0f) *
-                (v.type == VT_MOTO ? 0.30f : 0.07f), -0.32f, 0.32f);
+                (is_moto_type(v.type) ? 0.30f : 0.07f), -0.32f, 0.32f);
             v.roll = lerpf(v.roll, v.airborne ? v.roll * 0.92f : want_roll,
                            clampf(vdt * 7.0f, 0, 1));
         } else {
@@ -12185,7 +12261,7 @@ static void update_vehicles(const Input &in, float dt) {
                 v.z += cur * 0.45f * vdt; // e p/ sul (mar aberto)
             }
         }
-        if (v.type == VT_BOAT) {
+        if (is_water_type(v.type)) {
             // barco fica no anel de agua: margem/areia e os
             // piers empurram de volta, nunca entra na cidade
             float m = fmaxf(fabsf(v.x), fabsf(v.z));
@@ -12199,9 +12275,9 @@ static void update_vehicles(const Input &in, float dt) {
                 boat_hit = true;
             }
             const float piers[2][4] = { // x0,z0,x1,z1
-                {CITY_HALF - 8.0f, PIER_EAST_Z - 3.0f,
+                {CITY_HALF + 14.0f, PIER_EAST_Z - 3.0f,
                  CITY_HALF + 33.0f, PIER_EAST_Z + 3.0f},
-                {PIER_SOUTH_X - 3.0f, CITY_HALF - 8.0f,
+                {PIER_SOUTH_X - 3.0f, CITY_HALF + 14.0f,
                  PIER_SOUTH_X + 3.0f, CITY_HALF + 33.0f}};
             for (int k = 0; k < 2; k++) {
                 float cx2 = clampf(v.x, piers[k][0], piers[k][2]);
@@ -12253,7 +12329,7 @@ static void update_vehicles(const Input &in, float dt) {
             v.x = clampf(v.x, -CITY_HALF - 12, CITY_HALF + 12);
             v.z = clampf(v.z, -CITY_HALF - 12, CITY_HALF + 12);
         }
-        if (v.type != VT_BOAT &&
+        if (!is_water_type(v.type) &&
             collide_buildings(v.x, v.z, radius, v.y)) {
             float impact = len2_xz(v.vx, v.vz);
             // v3.16: contact point = obstacle if tree/post, else
@@ -12901,7 +12977,7 @@ static void ped_shoot(Ped &p, float dmg, float spread, int ally_idx = -1,
     int hit_veh = -1;
     for (int i = 0; i < MAX_VEHICLES; i++) {
         const Vehicle &v = g_vehicles[i];
-        if (!v.active || v.type == VT_MOTO) continue;
+        if (!v.active || is_moto_type(v.type)) continue;
         float tv = ray_vehicle_one(o, d, dist, v);
         if (tv > 0.3f && (tb <= 0 || tv < tb)) {
             tb = tv; hit_veh = i;
@@ -12974,7 +13050,7 @@ static void ally_shoot(Ped &a, Ped &tgt) {
     float tb = ray_buildings(o, d, dist);
     for (int i = 0; i < MAX_VEHICLES; i++) { // v0.4.15 carro barra
         const Vehicle &v = g_vehicles[i];
-        if (!v.active || v.type == VT_MOTO) continue;
+        if (!v.active || is_moto_type(v.type)) continue;
         float tv = ray_vehicle_one(o, d, dist, v);
         if (tv > 0.3f && (tb <= 0 || tv < tb)) tb = tv;
     }
@@ -13132,7 +13208,7 @@ static void update_peds(float dt) {
             }
         }
         if (caps.rival > 8) caps.rival = 8; // v0.9.1
-        if (caps.civ > 14) caps.civ = 14;
+        if (caps.civ > 24) caps.civ = 24; // TESTE +NPCs (era 14)
         if (caps.traffic > 22) caps.traffic = 22; // v1.2.17
         // alto/rapido o diretor manda: bairro nao fura o teto
         if (dtier > 0) {
@@ -13153,15 +13229,15 @@ static void update_peds(float dt) {
         if (count_peds(PED_RIVAL) < caps.rival) {
             spawn_ped_near(PED_RIVAL, dtier == 2 ? 70 : 46,
                            dtier == 2 ? 110 : 68);
-            g_spawn_budget_t = 0.6f;
+            g_spawn_budget_t = 0.35f; // TESTE +NPCs (era 0.6)
         }
     }
     if (!sync_is_guest() && civ_timer <= 0 && g_spawn_budget_t <= 0) {
-        civ_timer = 2.5f * rate;
+        civ_timer = 1.1f * rate; // TESTE +NPCs (era 2.5)
         if (count_peds(PED_CIV) < caps.civ) {
-            spawn_ped_near(PED_CIV, dtier == 2 ? 60 : 35,
-                           dtier == 2 ? 100 : 70);
-            g_spawn_budget_t = 0.6f;
+            spawn_ped_near(PED_CIV, dtier == 2 ? 60 : 18,
+                           dtier == 2 ? 100 : 45); // TESTE era 35-70
+            g_spawn_budget_t = 0.35f; // TESTE +NPCs (era 0.6)
         }
     }
     if (!sync_is_guest() && police_timer <= 0 && g_spawn_budget_t <= 0) {
@@ -13171,16 +13247,16 @@ static void update_peds(float dt) {
         if (count_peds(PED_POLICE) < caps.police) {
             spawn_ped_near(PED_POLICE, dtier == 2 ? 70 : 44,
                            dtier == 2 ? 110 : 64);
-            g_spawn_budget_t = 0.6f;
+            g_spawn_budget_t = 0.35f; // TESTE +NPCs (era 0.6)
         }
     }
     if (!sync_is_guest() && traffic_timer <= 0 && g_spawn_budget_t <= 0) {
-        traffic_timer = 1.1f * rate; // v1.2.17 repoe mais rapido
+        traffic_timer = 0.7f * rate; // TESTE (era 1.1)
         int traffic = 0;
         for (int i = 0; i < MAX_VEHICLES; i++) if (g_vehicles[i].active && g_vehicles[i].traffic) traffic++;
         if (traffic < caps.traffic) {
             spawn_traffic_far();
-            g_spawn_budget_t = 0.6f;
+            g_spawn_budget_t = 0.35f; // TESTE +NPCs (era 0.6)
         }
     }
     // Disperse the excess gradually (~1 per kind every 0.8 s, farthest
@@ -13476,12 +13552,18 @@ static void update_peds(float dt) {
                 if (p.think_t <= 0 || len2_xz(p.tx - p.x, p.tz - p.z) < 2.0f) {
                     p.think_t = rnd_range(4, 9);
                     // stroll along the nearest road/sidewalk line
-                    if (rnd_f() < 0.5f) {
-                        p.tx = road_line(1 + rnd_int(GRID - 1)) + rnd_range(-5, 5);
-                        p.tz = clampf(p.z + rnd_range(-70, 70), -CITY_HALF + 8, CITY_HALF - 8);
+                    if (rnd_f() < 0.5f) { // TESTE: rua vizinha
+                        int li = clampi((int)roundf(p.x / PITCH) +
+                                            GRID / 2 + rnd_int(3) - 1,
+                                        1, GRID - 1);
+                        p.tx = road_line(li) + rnd_range(-5, 5);
+                        p.tz = clampf(p.z + rnd_range(-45, 45), -CITY_HALF + 8, CITY_HALF - 8); // TESTE
                     } else {
-                        p.tz = road_line(1 + rnd_int(GRID - 1)) + rnd_range(-5, 5);
-                        p.tx = clampf(p.x + rnd_range(-70, 70), -CITY_HALF + 8, CITY_HALF - 8);
+                        int li = clampi((int)roundf(p.z / PITCH) +
+                                            GRID / 2 + rnd_int(3) - 1,
+                                        1, GRID - 1);
+                        p.tz = road_line(li) + rnd_range(-5, 5);
+                        p.tx = clampf(p.x + rnd_range(-45, 45), -CITY_HALF + 8, CITY_HALF - 8); // TESTE
                     }
                 }
                 move_speed = 1.7f;
@@ -20577,6 +20659,7 @@ static float held_weapon_pitch(int weapon) {
 // personagem procedural simples p/ segurar o desempenho no
 // rasterizador em software; perto e sempre o modelo exato.
 #include "char_tripo.h"
+#include "char_lowpoly.h" // TESTE: 10 personagens low-poly (GLB)
 #include "animations_quaternius.h"
 
 static void qanim_sample(int clip, float t, V3 out[18]) {
@@ -20638,6 +20721,11 @@ static bool draw_person_tripo(float x, float y, float z, float yaw,
     if (!sphere_visible(x, y + 1.0f, z, 2.6f)) return true;
 
     unsigned h = (unsigned)(seed * 2654435761u + 97u);
+    // TESTE low-poly: personagem pelo seed (jogador = camiseta azul)
+    const lowpoly::Char &ch =
+        *lowpoly::kChars[seed == 1001 ? 9
+                                      : (int)((h >> 4) %
+                                              lowpoly::kCharCount)];
     static const uint32_t SKIN[6] = {0xF1C27D, 0xE8B88A, 0xC68642,
                                      0xA0663A, 0x7C4A2D, 0x5C3836};
     static const uint32_t HAIRC[6] = {0x1B1410, 0x2B2118, 0x4A2F1D,
@@ -20714,20 +20802,15 @@ static bool draw_person_tripo(float x, float y, float z, float yaw,
     struct Bone { V3 bind_o, anim_o, bd, ad, axis; float ratio, ca, sa; };
     Bone bones[18];
     for (int j = 0; j < 18; j++) {
-        int ch = CHILD[j];
-        V3 bo(tripo_char::kBindPose[j][0], tripo_char::kBindPose[j][1],
-              tripo_char::kBindPose[j][2]);
+        int chj = CHILD[j];
+        V3 bo(ch.bind[j][0], ch.bind[j][1], ch.bind[j][2]);
         V3 bc, ac;
-        if (ch != j) {
-            bc = V3(tripo_char::kBindPose[ch][0],
-                    tripo_char::kBindPose[ch][1],
-                    tripo_char::kBindPose[ch][2]);
-            ac = aj[ch];
+        if (chj != j) {
+            bc = V3(ch.bind[chj][0], ch.bind[chj][1], ch.bind[chj][2]);
+            ac = aj[chj];
         } else { // ponta: prolonga a direcao do osso anterior
             int par = j == 3 ? 2 : (j == 6 || j == 9) ? j - 1 : j - 1;
-            V3 bp(tripo_char::kBindPose[par][0],
-                  tripo_char::kBindPose[par][1],
-                  tripo_char::kBindPose[par][2]);
+            V3 bp(ch.bind[par][0], ch.bind[par][1], ch.bind[par][2]);
             bc = bo + (bo - bp) * 0.6f;
             ac = aj[j] + (aj[j] - aj[par]) * 0.6f;
         }
@@ -20778,25 +20861,23 @@ static bool draw_person_tripo(float x, float y, float z, float yaw,
     };
 
     // vertices deformados (local) + mundo
-    static V3 wpos[tripo_char::kVertexCount];
-    for (int i = 0; i < tripo_char::kVertexCount; i++) {
-        V3 v(tripo_char::kPositions[i][0], tripo_char::kPositions[i][1],
-             tripo_char::kPositions[i][2]);
-        int j0 = tripo_char::kSkinJoints[i][0];
-        int j1 = tripo_char::kSkinJoints[i][1];
-        float w0 = tripo_char::kSkinWeights[i][0];
-        float w1 = tripo_char::kSkinWeights[i][1];
+    static V3 wpos[2048]; // maior personagem low-poly: 1499 verts
+    for (int i = 0; i < ch.nv; i++) {
+        V3 v(ch.pos[i * 3] * 0.001f, ch.pos[i * 3 + 1] * 0.001f,
+             ch.pos[i * 3 + 2] * 0.001f);
+        int j0 = ch.joints[i * 2];
+        int j1 = ch.joints[i * 2 + 1];
+        float w0 = ch.w0[i] * (1.0f / 255.0f);
+        float w1 = 1.0f - w0;
         V3 p = bone_xform(bones[j0], v) * w0;
         if (w1 > 0.001f) p = p + bone_xform(bones[j1], v) * w1;
         wpos[i] = to_world(p);
     }
 
-    const uint32_t region_col[6] = {skin, shirt, pants, shoes, cap,
-                                    0xFFD54F};
-    for (int t = 0; t < tripo_char::kTriangleCount; t++) {
-        int i0 = tripo_char::kIndices[t][0];
-        int i1 = tripo_char::kIndices[t][1];
-        int i2 = tripo_char::kIndices[t][2];
+    for (int t = 0; t < ch.nt; t++) {
+        int i0 = ch.idx[t * 3];
+        int i1 = ch.idx[t * 3 + 1];
+        int i2 = ch.idx[t * 3 + 2];
         const V3 &a = wpos[i0], &b = wpos[i1], &c = wpos[i2];
         V3 e1 = b - a, e2 = c - a;
         V3 n(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z,
@@ -20806,58 +20887,13 @@ static bool draw_person_tripo(float x, float y, float z, float yaw,
         float nl = sqrtf(dot3(n, n)) + 0.0001f;
         float lit = 0.72f + 0.38f * fabsf((n.x * -0.45f + n.y * 0.78f +
                                            n.z * 0.35f) / nl);
-        // textura: regiao majoritaria + padrao pela posicao
-        // original (bind) do centroide
-        int r0 = tripo_char::kRegion[i0], r1 = tripo_char::kRegion[i1],
-            r2 = tripo_char::kRegion[i2];
-        int region = (r0 == r1 || r0 == r2) ? r0 : r1;
-        V3 bc((tripo_char::kPositions[i0][0] +
-               tripo_char::kPositions[i1][0] +
-               tripo_char::kPositions[i2][0]) / 3.0f,
-              (tripo_char::kPositions[i0][1] +
-               tripo_char::kPositions[i1][1] +
-               tripo_char::kPositions[i2][1]) / 3.0f,
-              (tripo_char::kPositions[i0][2] +
-               tripo_char::kPositions[i1][2] +
-               tripo_char::kPositions[i2][2]) / 3.0f);
-        uint32_t col = region_col[region];
-        switch (region) {
-        case 0: // pele: olhos + cabelo atras/side sob o bone
-            if (bc.z > 0.085f && bc.y > 1.595f && bc.y < 1.665f &&
-                fabsf(bc.x) > 0.028f && fabsf(bc.x) < 0.085f)
-                col = 0x1B1410;
-            else if (bc.y > 1.52f && bc.z < -0.045f)
-                col = hair;
-            break;
-        case 1: // camisa: faixa + estampa na frente
-            if (bc.y > 1.17f && bc.y < 1.25f) col = accent;
-            else if (bc.z > 0.10f && fabsf(bc.x) < 0.095f &&
-                     bc.y > 1.27f && bc.y < 1.44f)
-                col = shade(accent, 0.9f);
-            if (kind == PED_POLICE && bc.z > 0.10f && bc.x > 0.07f &&
-                bc.x < 0.15f && bc.y > 1.31f && bc.y < 1.40f)
-                col = 0xFFD54F; // distintivo
-            break;
-        case 2: // calca: costura, bolso, barra
-            if (fabsf(fabsf(bc.x) - 0.115f) < 0.014f && bc.y < 0.92f)
-                col = shade(pants, 0.72f);
-            else if (bc.z > 0.075f && bc.y > 0.90f && bc.y < 1.03f &&
-                     fabsf(bc.x) > 0.07f)
-                col = shade(pants, 0.8f);
-            else if (bc.y < 0.20f)
-                col = shade(pants, 1.18f);
-            break;
-        case 3: // tenis: sola + faixa
-            if (bc.y < 0.04f) col = shade(shoes, 0.55f);
-            else if (bc.y < 0.075f) col = accent;
-            break;
-        case 4: // bone: aba mais escura, faixa central
-            if (bc.z > 0.14f) col = shade(cap, 0.78f);
-            else if (fabsf(bc.x) < 0.032f) col = shade(cap, 1.22f);
-            break;
-        default:
-            break;
-        }
+        uint32_t c0 = ch.col[i0], c1 = ch.col[i1], c2 = ch.col[i2];
+        uint32_t col =
+            ((((c0 >> 16) & 255) + ((c1 >> 16) & 255) +
+              ((c2 >> 16) & 255)) / 3) << 16 |
+            ((((c0 >> 8) & 255) + ((c1 >> 8) & 255) +
+              ((c2 >> 8) & 255)) / 3) << 8 |
+            (((c0 & 255) + (c1 & 255) + (c2 & 255)) / 3);
         g_person_tris++;
         tri_world(a, b, c, shade(col, lit));
     }
@@ -21309,6 +21345,100 @@ static void draw_ramps() {
                        W(-hl, sd * (hw + 0.10f), 0.10f), 0xECEFF1);
     }
 }
+
+// v1.2.18 modelos de moto: popular, chopper, esportiva, mobilete.
+// Rodas redondas (3 caixas giradas) girando com wheel_spin e a
+// dianteira esterçando com v.steer; piloto acompanha o pitch
+// (empinar levanta o personagem junto com a moto).
+template <typename Part, typename Center>
+static void draw_round_wheel(const Vehicle &v, float lx, float r,
+                             float lz, bool front, Part &part,
+                             Center &part_center) {
+    float wyaw = v.yaw + (front ? v.steer * 0.6f : 0.0f);
+    for (int k = 0; k < 3; k++)
+        draw_box_rot(part_center(lx, r, lz), 0.09f, r * 0.94f,
+                     r * 0.94f, wyaw,
+                     v.pitch + v.wheel_spin + k * 1.0472f,
+                     v.roll, 0x151515);
+    draw_box_rot(part_center(lx, r, lz), 0.10f, r * 0.42f,
+                 r * 0.42f, wyaw, v.pitch + v.wheel_spin,
+                 v.roll, 0x90A4AE); // cubo
+    (void)part;
+}
+template <typename Part, typename Center>
+static void draw_moto_parts(const Vehicle &v, uint32_t body,
+                            bool far, bool is_player,
+                            Part &part, Center &part_center) {
+    float s = sinf(v.yaw), c = cosf(v.yaw);
+    float seat_y = 0.95f, seat_z = -0.10f;
+    if (v.type == VT_CHOPPER) {
+        part(0, 0.55f, 0, 0.28f, 0.26f, 1.30f, body);
+        part(0, 0.88f, 0.35f, 0.24f, 0.20f, 0.45f, body); // tanque
+        part(0, 0.82f, -0.55f, 0.26f, 0.12f, 0.45f, 0x222222);
+        part(0, 1.05f, 1.05f, 0.42f, 0.06f, 0.08f, 0xCFD8DC); // guidao alto
+        if (!far) {
+            draw_round_wheel(v, 0, 0.42f, 1.25f, true, part, part_center);
+            draw_round_wheel(v, 0, 0.40f, -1.05f, false, part, part_center);
+            part(0.30f, 0.38f, -0.2f, 0.07f, 0.07f, 0.85f, 0xCFD8DC); // escape
+        }
+        seat_y = 0.92f; seat_z = -0.42f;
+    } else if (v.type == VT_MOTO_SPORT) {
+        part(0, 0.58f, 0.1f, 0.30f, 0.34f, 1.05f, body); // carenagem
+        part(0, 0.92f, 0.62f, 0.24f, 0.20f, 0.38f, 0x22384A); // bolha
+        part(0, 0.98f, -0.55f, 0.20f, 0.10f, 0.42f, 0x222222);
+        if (!far) {
+            draw_round_wheel(v, 0, 0.38f, 1.02f, true, part, part_center);
+            draw_round_wheel(v, 0, 0.40f, -0.95f, false, part, part_center);
+            part(0, 0.95f, -1.05f, 0.30f, 0.05f, 0.22f, body); // rabeta
+        }
+        seat_y = 1.02f; seat_z = -0.28f;
+    } else if (v.type == VT_MOBILETE) {
+        part(0, 0.52f, -0.25f, 0.24f, 0.28f, 0.75f, body);
+        part(0, 0.42f, 0.45f, 0.26f, 0.10f, 0.45f, 0x37474F); // assoalho
+        part(0, 0.95f, 0.72f, 0.30f, 0.35f, 0.10f, body); // escudo
+        part(0, 0.88f, -0.45f, 0.24f, 0.10f, 0.40f, 0x222222);
+        if (!far) {
+            draw_round_wheel(v, 0, 0.30f, 0.85f, true, part, part_center);
+            draw_round_wheel(v, 0, 0.30f, -0.80f, false, part, part_center);
+        }
+        seat_y = 0.92f; seat_z = -0.40f;
+    } else { // popular
+        part(0, 0.62f, 0, 0.26f, 0.30f, 1.05f, body);
+        part(0, 0.95f, 0.55f, 0.20f, 0.22f, 0.35f, 0x222222);
+        part(0, 0.90f, -0.35f, 0.24f, 0.11f, 0.50f, 0x222222);
+        if (!far) {
+            draw_round_wheel(v, 0, 0.36f, 0.95f, true, part, part_center);
+            draw_round_wheel(v, 0, 0.36f, -0.95f, false, part, part_center);
+        }
+    }
+    if (is_player || v.traffic) {
+        // assento no referencial da moto (pitch/wheelie inclusos):
+        // empinar levanta o piloto junto, sem ficar flutuando
+        V3 seat = part_center(0, seat_y, seat_z);
+        draw_person(seat.x, seat.y - 0.42f, seat.z, v.yaw,
+                    is_player ? 0x00838F : 0x546E7A, 0, false,
+                    true, false, is_player ? 1001 : 777, -1,
+                    POSE_SEATED, v.pitch);
+        (void)s; (void)c;
+    }
+}
+template <typename Part>
+static void draw_jetski_parts(const Vehicle &v, uint32_t body,
+                              bool far, bool is_player,
+                              Part &part) {
+    float by = sinf(g_time * 2.2f + v.bob_t) * 0.08f;
+    part(0, 0.30f + by, 0, 0.45f, 0.28f, 1.15f, body); // casco
+    part(0, 0.42f + by, 0.85f, 0.34f, 0.22f, 0.45f, body); // proa
+    part(0, 0.62f + by, -0.35f, 0.34f, 0.14f, 0.65f, 0x222222); // banco
+    part(0, 0.85f + by, 0.45f, 0.30f, 0.08f, 0.12f, 0x263238); // guidao
+    if (!far && fabsf(v.speed) > 3.0f)
+        part(0, 0.18f, -1.45f, 0.30f, 0.12f, 0.45f, 0xE1F5FE); // esteira
+    if (is_player || v.traffic)
+        draw_person(v.x, v.y + 0.35f + by, v.z, v.yaw,
+                    is_player ? 0x00838F : 0x546E7A, 0, false,
+                    true, false, is_player ? 1001 : 777, -1,
+                    POSE_SEATED, v.pitch);
+}
 static void draw_vehicle(const Vehicle &v, bool is_player) {
     float d2 = dist2_xz(v.x - cam_pos.x, v.z - cam_pos.z);
     if (d2 > 215.0f * 215.0f) return;
@@ -21318,9 +21448,9 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     if (!sphere_visible(v.x, 1.2f, v.z, def.radius + 3.0f)) return;
     if (!far)
         draw_shadow_blob(v.x, v.z,
-                         v.type == VT_BOAT ? 2.0f
+                         is_water_type(v.type) ? 2.0f
                                            : def.radius + 0.75f,
-                         v.type == VT_BOAT ? 35 : 110);
+                         is_water_type(v.type) ? 35 : 110);
     uint32_t body = v.burning ? 0x2B2B2B : v.color;
     float s = sinf(v.yaw), c = cosf(v.yaw);
     // v3.16: every part goes through dent deformation + pitch/roll
@@ -21333,7 +21463,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
         ctr.x += s * piv; ctr.z += c * piv;
         return ctr;
     };
-    const float dent_max = v.type == VT_BOAT ? 0.0f : veh_dent_max(v);
+    const float dent_max = is_water_type(v.type) ? 0.0f : veh_dent_max(v);
     auto part = [&](float lx, float ly, float lz, float hx, float hy,
                     float hz, uint32_t col) {
         if (dent_max > 0.01f) {
@@ -21374,8 +21504,8 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     const uint32_t GLASS = v.burning ? 0x1E1E1E :
         dent_max > 0.52f ? 0x7E97A8 : 0x22384A;
     const uint32_t CHROME = 0xCFD8DC;
-    if (v.type == VT_MOTO) {
-        part(0, 0.62f, 0, 0.26f, 0.30f, 1.05f, body);
+    if (is_moto_type(v.type)) { // v1.2.18 modelos de moto
+        draw_moto_parts(v, body, far, is_player, part, part_center); if (false) {
         part(0, 0.95f, 0.55f, 0.20f, 0.22f, 0.35f, 0x222222);
         if (!far)
             for (int w = -1; w <= 1; w += 2)
@@ -21389,7 +21519,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                         true, false, is_player ? 1001 : 777, -1,
                         POSE_SEATED, v.pitch * 0.92f);
         }
-    } else if (v.type == VT_BUS) {
+    } } else if (v.type == VT_BUS) {
         // onibus: caixa alta comprida, faixa de janelas, porta
         // na frente direita, letreiro e faixa lateral
         part_top(0, 1.62f, 0, 1.35f, 1.28f, 5.60f, body,
@@ -21409,6 +21539,8 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                  0x263238); // porta dianteira
             part(0, 2.05f, -5.66f, 1.05f, 0.42f, 0.05f, GLASS);
         }
+    } else if (v.type == VT_JETSKI) {
+        draw_jetski_parts(v, body, far, is_player, part);
     } else if (v.type == VT_BOAT) {
         // barco: casco com proa afunilada (caixas), conves,
         // cabine de vidro, mastro e motor de popa; balanca
@@ -21641,7 +21773,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     // para-brisa inclinados) em LOD medio (<95 m, 2-3 quads) e
     // detalhes completos so de perto (<48 m ou carro do jogador).
     // Longe (>95 m) nada muda: mesmo custo da v0.4.10.
-    if (!far && v.type != VT_BOAT) {
+    if (!far && !is_water_type(v.type)) {
         float hl = def.half_l, hw = def.half_w;
         uint32_t paint = v.burning ? 0x2B2B2B :
             v.type == VT_POLICE || v.type == VT_POLICE_VAN
@@ -22037,7 +22169,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                 part(sx * (hw + 0.045f), 0.38f, sz * wz2, 0.05f,
                      0.20f, 0.20f, CHROME); // calota
     }
-    if (!far && v.type != VT_BOAT && dent_max > 0.16f) {
+    if (!far && !is_water_type(v.type) && dent_max > 0.16f) {
         // v3.17 paineis retorcidos 4-10 cm FORA da superficie ja
         // deformada (antes embutidos: z-fighting/mistura de cores)
         uint32_t crumple = shade(body, 0.48f);
@@ -22067,8 +22199,8 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     }
     if (far) return;
     // wheels (style from oficina mods: 0 stock, 1 sport, 2 chrome)
-    if (v.type != VT_MOTO && v.type != VT_HOTROD &&
-        v.type != VT_BOAT) {
+    if (!is_moto_type(v.type) && v.type != VT_HOTROD &&
+        !is_water_type(v.type)) {
         float wr = (v.type == VT_TRUCK || v.type == VT_BUS)
                        ? 0.52f :
                    v.type == VT_SPORTS ? 0.40f : 0.38f;
@@ -22083,23 +22215,22 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                 float lz = sz * wz;
                 if (v.type == VT_TRUCK && sz < 0) lz = -2.35f;
                 if (v.type == VT_BUS && sz < 0) lz = -3.90f;
-                float wyaw = v.yaw + (sz > 0 ? v.steer * 0.55f
-                                              : 0.0f);
+                float wyaw = v.yaw + (sz > 0 ? v.steer * 0.6f
+                                              : 0.0f); // esterça junto
                 if (dent_max > 0.01f) {
                     g_dent_ctx = v.dent; g_dent_hw = def.half_w;
                     g_dent_hl = def.half_l;
                     g_dent_cx = lx; g_dent_cy = wr; g_dent_cz = lz;
                 }
-                draw_box_rot(part_center(lx, wr, lz),
-                             0.17f, wr, wr, wyaw,
-                             v.pitch, v.roll, 0x151515);
-                if (near) {
-                    // v0.4.11 pneu octogonal (caixa a 45 graus
-                    // sobre a quadrada) + calota e raios
+                // v1.2.18 roda redonda: 3 caixas giradas 60 graus
+                // girando com wheel_spin (antes quadrada parada)
+                for (int kk = 0; kk < 3; kk++)
                     draw_box_rot(part_center(lx, wr, lz),
-                                 0.175f, wr * 0.76f, wr * 0.76f,
-                                 wyaw, v.pitch + 0.785f, v.roll,
-                                 0x212121);
+                                 0.17f, wr * 0.94f, wr * 0.94f, wyaw,
+                                 v.pitch + v.wheel_spin +
+                                     kk * 1.0472f,
+                                 v.roll, kk ? 0x1B1B1B : 0x151515);
+                if (near) {
                     float ox = lx + sx * 0.16f;
                     if (v.type == VT_CLASSIC)
                         draw_box_rot(part_center(ox, wr, lz),
@@ -22108,17 +22239,18 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                                      0xECEFF1); // faixa branca
                     draw_box_rot(part_center(ox, wr, lz),
                                  0.05f, wr * 0.46f, wr * 0.46f,
-                                 wyaw, v.pitch, v.roll, hub);
+                                 wyaw, v.pitch + v.wheel_spin,
+                                 v.roll, hub);
                     if (v.mods.wheels != 2) {
                         float sx2 = lx + sx * 0.20f;
                         draw_box_rot(part_center(sx2, wr, lz),
                                      0.03f, wr * 0.52f, 0.055f,
-                                     wyaw, v.pitch, v.roll,
-                                     0x263238); // raio vertical
+                                     wyaw, v.pitch + v.wheel_spin,
+                                     v.roll, 0x263238); // raio girando
                         draw_box_rot(part_center(sx2, wr, lz),
                                      0.03f, 0.055f, wr * 0.52f,
-                                     wyaw, v.pitch, v.roll,
-                                     0x263238); // raio horizontal
+                                     wyaw, v.pitch + v.wheel_spin,
+                                     v.roll, 0x263238);
                     }
                 } else if (v.mods.wheels > 0) {
                     part(lx + sx * 0.1f, wr, lz, 0.08f,
@@ -22135,7 +22267,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     float lx = def.half_w * 0.66f;
     float ly = (v.type == VT_TRUCK || v.type == VT_BUS) ? 0.85f
                                                          : 0.66f;
-    for (int sd = -1; sd <= 1 && v.type != VT_BOAT; sd += 2) {
+    for (int sd = -1; sd <= 1 && !is_water_type(v.type); sd += 2) {
         bool head_broken = (sd < 0 ? v.dent[0] : v.dent[1]) > 0.52f;
         bool tail_broken = (sd < 0 ? v.dent[2] : v.dent[3]) > 0.52f;
         if (engine && !head_broken) g_no_tint++;
@@ -22169,7 +22301,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
         g_no_tint--;
     }
     // headlight cones at night (v3.5: engine on only)
-    if (engine && v.type != VT_BOAT && g_darkness > 0.25f &&
+    if (engine && !is_water_type(v.type) && g_darkness > 0.25f &&
         d2 < 95.0f * 95.0f) {
         g_no_tint++;
         int alpha = (int)(26.0f + g_darkness * 44.0f);
@@ -24567,8 +24699,8 @@ static void sync_on_disconnected() {
         // solo again: local director resumes; refill right away
         spawn_corrupt_cops();
         ensure_special_vehicles();
-        for (int i = 0; i < 7; i++) spawn_ped_near(PED_CIV, 25, 60);
-        for (int i = 0; i < 18; i++) spawn_traffic_far(); // v1.2.17 rua cheia ao abrir // v3.23 rua viva
+        for (int i = 0; i < 16; i++) spawn_ped_near(PED_CIV, 14, 45); // TESTE +NPCs (era 7)
+        for (int i = 0; i < 22; i++) spawn_traffic_far(); // TESTE (era 18) // v1.2.17 rua cheia ao abrir // v3.23 rua viva
     }
 }
 
@@ -26018,7 +26150,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.17", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.18", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -26876,6 +27008,22 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.18",
+    "  Motos novas: chopper,",
+    "  esportiva, mobilete e",
+    "  popular. Jetskis nos",
+    "  piers. Rodas redondas",
+    "  girando e estercando.",
+    "  Empinar levanta o",
+    "  piloto junto. NPC nao",
+    "  entra nos carros.",
+    "  Pier fora da rua,",
+    "  estacionados na",
+    "  calcada, IA de",
+    "  transito melhor.",
+    "  Metro e esgoto como",
+    "  estavam.",
+    "",
     "V1.2.17",
     "  Corrigido o bug do",
     "  NPC flash: nenhum NPC",
@@ -28131,19 +28279,19 @@ static void spawn_initial_world() {
     g_cam_yaw = P.yaw;
     g_cam_pitch = 0.32f;
     // starter vehicles near spawn + parked ones around town + traffic
-    spawn_vehicle(P.x + 2.5f, P.z + 6.0f, 0.0f, 0, false);
-    spawn_vehicle(P.x - 3.5f, P.z + 14.0f, 0.0f, 1, false);
-    for (int i = 0; i < 5; i++) { // v1.2.17: slot p/ transito andando
+    spawn_vehicle(P.x + 2.4f, P.z + 6.0f, 0.0f, 0, false); // encostado na calcada
+    spawn_vehicle(P.x + 2.4f, P.z + 14.0f, 0.0f, 1, false);
+    for (int i = 0; i < 2; i++) { // TESTE: slot p/ transito (era 5)
         float x = road_line(1 + rnd_int(GRID - 1)) +
-                  (rnd_f() < 0.5f ? 5.2f : -5.2f);
+                  (rnd_f() < 0.5f ? 5.9f : -5.9f) /* v1.2.18 calcada */;
         float z = rnd_range(-CITY_HALF + 30, CITY_HALF - 30);
         if (len2_xz(x - P.x, z - P.z) > 40.0f)
             spawn_vehicle(x, z, rnd_f() < 0.5f ? 0.0f : (float)M_PI,
                           random_vehicle_type(false), false);
     }
     ensure_special_vehicles(); // onibus/viatura/barcos (etapa 2)
-    for (int i = 0; i < 18; i++) spawn_traffic_far(); // v1.2.17 rua cheia ao abrir
-    for (int i = 0; i < 7; i++) spawn_ped_near(PED_CIV, 25, 60);
+    for (int i = 0; i < 22; i++) spawn_traffic_far(); // TESTE (era 18) // v1.2.17 rua cheia ao abrir
+    for (int i = 0; i < 16; i++) spawn_ped_near(PED_CIV, 14, 45); // TESTE +NPCs (era 7)
     spawn_corrupt_cops();
 }
 static void return_to_title() {
@@ -29983,14 +30131,16 @@ static void draw_scene_inner() {
     draw_ground();
     { // v3.14 etapa 2: piers de madeira + ponto de onibus
         auto pier = [&](bool east) {
-            float cx = east ? CITY_HALF + 12.5f : PIER_SOUTH_X;
-            float cz = east ? PIER_EAST_Z : CITY_HALF + 12.5f;
+            // v1.2.18: pier nao invade a rua: deck comeca na
+            // areia (CITY_HALF+16), raiz fora do asfalto
+            float cx = east ? CITY_HALF + 24.0f : PIER_SOUTH_X;
+            float cz = east ? PIER_EAST_Z : CITY_HALF + 24.0f;
             if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) >
                 240.0f * 240.0f) return;
             // conves de tabuas (topo ~0.25) + postes na agua
             draw_box(V3(cx, 0.12f, cz),
-                     east ? 20.5f : 3.0f, 0.13f,
-                     east ? 3.0f : 20.5f, 0, 0x8D6E63, 0xA1887F);
+                     east ? 9.5f : 3.0f, 0.13f,
+                     east ? 3.0f : 9.5f, 0, 0x8D6E63, 0xA1887F);
             // v0.7.1 juntas das tabuas + vigas de borda
             for (int k = -4; k <= 4; k++) {
                 float off71 = k * 4.4f;
@@ -30018,8 +30168,8 @@ static void draw_scene_inner() {
             for (int sd = -1; sd <= 1; sd += 2)
                 draw_box(V3(east ? cx : cx + sd * 2.95f, 0.30f,
                             east ? cz + sd * 2.95f : cz),
-                         east ? 20.5f : 0.16f, 0.16f,
-                         east ? 0.16f : 20.5f, 0, 0x5D4037);
+                         east ? 9.5f : 0.16f, 0.16f,
+                         east ? 0.16f : 9.5f, 0, 0x5D4037);
             for (int k = -3; k <= 3; k++)
                 for (int sd = -1; sd <= 1; sd += 2) {
                     float px = east ? cx + k * 6.0f : cx + sd * 2.6f;
@@ -31812,7 +31962,7 @@ static void draw_hud(bool paused, float show_controls_t) {
         else if (in_garage_zone(v.x, v.z))
             snprintf(prompt_buf, sizeof(prompt_buf), "RB: GUARDAR VEICULO (%d/6)",
                      g_garage_n);
-        else if (v.type == VT_BOAT)
+        else if (is_water_type(v.type))
             snprintf(prompt_buf, sizeof(prompt_buf),
                      fabsf(v.speed) >= 6.0f
                          ? "BARCO: A ANCORA - SEGURE Y PULA NA AGUA"
@@ -31822,7 +31972,7 @@ static void draw_hud(bool paused, float show_controls_t) {
                  fabsf(v.speed) < 6.0f)
             snprintf(prompt_buf, sizeof(prompt_buf),
                      "VIATURA: SEGURE CLIQUE ESQ SIRENE (TOQUE BUZINA)");
-        else if (v.type == VT_MOTO && v.speed >= 7.0f &&
+        else if (is_moto_type(v.type) && v.speed >= 7.0f &&
                  v.wheelie < 0.12f)
             snprintf(prompt_buf, sizeof(prompt_buf),
 #ifdef ANDROID
@@ -31830,7 +31980,7 @@ static void draw_hud(bool paused, float show_controls_t) {
 #else
                      "PUXE O ANALOGICO P/ BAIXO: EMPINAR");
 #endif
-        else if (v.type == VT_MOTO && v.wheelie >= 0.12f)
+        else if (is_moto_type(v.type) && v.wheelie >= 0.12f)
             snprintf(prompt_buf, sizeof(prompt_buf),
 #ifdef ANDROID
                      "EMPINANDO! EMPURRE O ANALOGICO P/ CIMA");
@@ -39844,7 +39994,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.17") == 0;
+                                    strcmp(VERSION, "V1.2.18") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -40465,7 +40615,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -40571,7 +40721,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -40669,7 +40819,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -40988,7 +41138,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -41356,7 +41506,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -41631,7 +41781,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -41788,7 +41938,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -41986,7 +42136,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -42201,7 +42351,7 @@ int main(int, char **) {
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
                                     strstr(CHANGELOG[0], "V1.2.17") &&
-                                    strcmp(VERSION, "V1.2.17") == 0 &&
+                                    strcmp(VERSION, "V1.2.18") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
