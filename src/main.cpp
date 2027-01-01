@@ -5657,7 +5657,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.21";
+static const char *VERSION = "V1.2.22";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -22082,89 +22082,22 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                 uint32_t plate = v.mods.armor >= 3 ? 0x263238
                                  : v.mods.armor == 2 ? 0x37474F
                                                      : 0x546E7A;
-                float th = 0.05f + 0.035f * v.mods.armor;
+                float th = 0.025f + 0.018f * v.mods.armor;
                 for (int sd = -1; sd <= 1; sd += 2)
-                    part(sd * (def.half_w + th * 0.5f), 0.62f * msy,
-                         0, th, 0.30f * msy, def.half_l * 0.72f, plate);
+                    part(sd * (def.half_w * 0.985f), 0.58f * msy,
+                         0, th, 0.20f * msy, def.half_l * 0.58f, plate);
                 if (v.mods.armor >= 2)
-                    part(0, 0.62f * msy, def.half_l + th * 0.5f,
-                         def.half_w * 0.92f, 0.30f * msy, th, plate);
+                    part(0, 0.58f * msy, def.half_l * 0.985f,
+                         def.half_w * 0.72f, 0.20f * msy, th, plate);
             }
-            // v1.2.21 acabamento/modelagem (so !far, caixas
-            // baratas): espelhos, grade, para-choques, macanetas,
-            // placa, farois de dia, aerofolio/rack/antena por tipo.
-            if (!v.burning) {
-                uint32_t trim = 0x1B1B1B;
-                for (int sd = -1; sd <= 1; sd += 2) {
-                    // espelho retrovisor com haste
-                    part(sd * (def.half_w + 0.10f), roof_y * 0.72f,
-                         def.half_l * 0.34f, 0.10f, 0.05f, 0.05f, trim);
-                    part(sd * (def.half_w + 0.20f), roof_y * 0.74f,
-                         def.half_l * 0.34f, 0.06f, 0.11f, 0.16f, paint);
-                    // macanetas das portas
-                    part(sd * (def.half_w + 0.015f), roof_y * 0.58f,
-                         def.half_l * 0.10f, 0.02f, 0.03f, 0.14f, CHROME);
-                    part(sd * (def.half_w + 0.015f), roof_y * 0.58f,
-                         -def.half_l * 0.38f, 0.02f, 0.03f, 0.14f, CHROME);
-                    // farol de dia (lente clara) + pisca ambar
-                    part(sd * def.half_w * 0.64f, 0.68f * msy,
-                         def.half_l + 0.015f, 0.22f, 0.10f, 0.03f,
-                         0xE3F2FD);
-                    part(sd * def.half_w * 0.88f, 0.68f * msy,
-                         def.half_l + 0.015f, 0.07f, 0.10f, 0.03f,
-                         0xFFA000);
-                    // lanterna traseira
-                    part(sd * def.half_w * 0.64f, 0.66f * msy,
-                         -def.half_l - 0.015f, 0.24f, 0.09f, 0.03f,
-                         0xB71C1C);
-                }
-                // grade frontal + para-choques + placa
-                part(0, 0.52f * msy, def.half_l + 0.02f,
-                     def.half_w * 0.42f, 0.14f * msy, 0.03f, trim);
-                part(0, 0.30f * msy, def.half_l + 0.06f,
-                     def.half_w * 0.98f, 0.13f * msy, 0.07f,
-                     shade(paint, 0.82f));
-                part(0, 0.30f * msy, -def.half_l - 0.06f,
-                     def.half_w * 0.98f, 0.13f * msy, 0.07f,
-                     shade(paint, 0.82f));
-                part(0, 0.48f * msy, -def.half_l - 0.03f,
-                     0.26f, 0.09f, 0.02f, 0xECEFF1); // placa
-                // saias laterais escuras (assenta o carro no chao)
-                for (int sd = -1; sd <= 1; sd += 2)
-                    part(sd * (def.half_w - 0.02f), 0.20f * msy, 0,
-                         0.05f, 0.12f * msy, def.half_l * 0.78f, trim);
-                bool sporty = v.type == VT_SPORTS ||
-                              v.type == VT_CONVERTIBLE ||
-                              v.type == VT_HOTROD || v.mods.engine >= 3;
-                if (sporty) { // aerofolio traseiro com suportes
-                    for (int sd = -1; sd <= 1; sd += 2)
-                        part(sd * def.half_w * 0.62f, roof_y * 0.82f,
-                             -def.half_l * 0.92f, 0.05f,
-                             roof_y * 0.16f, 0.08f, trim);
-                    part(0, roof_y * 0.98f, -def.half_l * 0.94f,
-                         def.half_w * 0.92f, 0.04f, 0.22f,
-                         shade(paint, 0.9f));
-                }
-                if (v.type == VT_SUV || v.type == VT_VAN ||
-                    v.type == VT_PICKUP || v.type == VT_JEEP) {
-                    // rack de teto (2 trilhos + 2 travessas)
-                    for (int sd = -1; sd <= 1; sd += 2)
-                        part(sd * def.half_w * 0.62f, roof_y + 0.07f,
-                             0, 0.04f, 0.04f, def.half_l * 0.55f, trim);
-                    for (int zz = -1; zz <= 1; zz += 2)
-                        part(0, roof_y + 0.07f, zz * def.half_l * 0.45f,
-                             def.half_w * 0.62f, 0.035f, 0.05f, trim);
-                }
-                // antena fina no teto traseiro
-                part(def.half_w * 0.45f, roof_y + 0.22f,
-                     -def.half_l * 0.55f, 0.015f, 0.22f, 0.015f, trim);
-            }
-            // escape cromado maior com motor/nitro (visual tuning)
-            if (!v.burning && (v.mods.engine >= 2 || v.mods.nitro))
-                part(def.half_w * 0.55f, 0.28f * msy,
-                     -def.half_l - 0.10f,
-                     v.mods.nitro ? 0.11f : 0.08f, 0.08f, 0.14f,
-                     CHROME);
+            // v1.2.22: sem acabamento procedural por cima do
+            // mesh low-poly. Os 12 modelos ja trazem espelhos,
+            // grade, para-choques, macanetas, placa, farois,
+            // lanternas e saias; desenhar outra camada de caixas
+            // fazia parecer dois carros sobrepostos (foto do
+            // Arthur na v1.2.21). Ficam so acessorios funcionais:
+            // blindagem da oficina, nitro, sirene, taxi, jeep e
+            // cone de farol.
             // v1.2.21 chama do nitro nos carros low-poly (antes o
             // retorno antecipado escondia): cone azul atras.
             if (v.nitro_on && !v.burning) {
@@ -22221,12 +22154,10 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                              v.pitch, v.roll, 0x111111);
             }
             if (v.engine_on && !v.burning && g_daylight < 0.55f) {
-                // farois acesos a noite: lampada + cone no chao
+                // farois acesos a noite: so o cone no chao; a
+                // lampada ja existe no mesh low-poly.
                 g_no_tint++;
                 for (int sd = -1; sd <= 1; sd += 2) {
-                    part(sd * def.half_w * 0.62f, 0.66f * msy,
-                         def.half_l + 0.02f, 0.20f, 0.11f, 0.04f,
-                         0xFFF9C4);
                     quad_world(
                         part_center(sd * def.half_w * 0.62f - 0.18f,
                                     0.62f * msy, def.half_l),
@@ -22238,14 +22169,6 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                                     0.03f, def.half_l + 7.5f),
                         0xFFD54F, 95);
                 }
-                g_no_tint--;
-            }
-            if (v.brake_light && !v.burning) {
-                g_no_tint++;
-                for (int sd = -1; sd <= 1; sd += 2)
-                    part(sd * def.half_w * 0.62f, 0.62f * msy,
-                         -def.half_l - 0.02f, 0.20f, 0.10f, 0.04f,
-                         0xFF1744);
                 g_no_tint--;
             }
         }
@@ -27514,7 +27437,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.21", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.22", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -28372,6 +28295,20 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.22",
+    "  Correcao visual dos",
+    "  carros: removida a",
+    "  camada procedural de",
+    "  espelhos, farois,",
+    "  lanternas, grade,",
+    "  para-choques e saias",
+    "  desenhada por cima",
+    "  dos modelos low-poly.",
+    "  Agora aparece um",
+    "  modelo so. Blindagem",
+    "  da oficina mais fina",
+    "  e rente a lataria.",
+    "",
     "V1.2.21",
     "  Oficina de tuning:",
     "  cor (24 pinturas),",
@@ -41608,7 +41545,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.21") == 0;
+                                    strcmp(VERSION, "V1.2.22") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -42229,7 +42166,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -42335,7 +42272,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -42433,7 +42370,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -42752,7 +42689,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -43120,7 +43057,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -43395,7 +43332,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -43552,7 +43489,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -43750,7 +43687,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -43964,8 +43901,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.21") &&
-                                    strcmp(VERSION, "V1.2.21") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.22") &&
+                                    strcmp(VERSION, "V1.2.22") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -44154,7 +44091,7 @@ int main(int, char **) {
                                                     flash_ok &&
                                                     interp_ok &&
                                                     strcmp(VERSION,
-                                                           "V1.2.21") == 0;
+                                                           "V1.2.22") == 0;
                                     printf("HOSTCHECK v1217 transito=%d "
                                            "rua=%d teto=%d salto=%.3f aliado=%.3f "
                                            "interp=%d %s\n",
@@ -44372,7 +44309,7 @@ int main(int, char **) {
                                         door_ok && buy_ok &&
                                         back_ok && opt_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.21") == 0;
+                                               "V1.2.22") == 0;
                                     printf("HOSTCHECK v1220 casa=%d "
                                            "salao=%d vidro=%d porta=%d "
                                            "compra=%d volta=%d "
@@ -44630,7 +44567,7 @@ int main(int, char **) {
                                         pack_ok && nitro_ok &&
                                         save_ok && old_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.21") == 0 &&
+                                               "V1.2.22") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1221 "
                                            "abre=%d cor=%d max=%d "
@@ -44643,6 +44580,50 @@ int main(int, char **) {
                                            v1221_ok ? "OK" : "FAIL");
                                     if (!v1221_ok) return 121;
                                     set_tier(TIER_854);
+                                }
+                                // ---- v1.2.22 carro sem duplicar ----
+                                {
+                                    clear17();
+                                    spawn_initial_world();
+                                    g_overlay = OV_NONE;
+                                    g_interior = 0; g_heat = 0;
+                                    g_camp.active = false;
+                                    g_job.type = -1;
+                                    weather_force(WX_CLEAR);
+                                    g_clock_h = 18.42f;
+                                    daynight_apply();
+                                    for (int i = 0; i < MAX_VEHICLES; i++)
+                                        g_vehicles[i].active = false;
+                                    // hatch branco de tras/lado,
+                                    // como na foto do Arthur
+                                    Vehicle pv;
+                                    memset(&pv, 0, sizeof(pv));
+                                    pv.active = true;
+                                    pv.type = VT_HATCH;
+                                    pv.color = 0xECEFF1;
+                                    pv.hp = veh_def(VT_HATCH).hp;
+                                    pv.x = 3.5f; pv.z = -60.0f;
+                                    pv.yaw = 0.65f;
+                                    pv.engine_on = true;
+                                    pv.brake_light = true;
+                                    pv.parked_prop = -1;
+                                    g_vehicles[0] = pv;
+                                    P.vehicle = 0; P.heli = -1;
+                                    P.x = pv.x; P.z = pv.z; P.y = 0;
+                                    g_msg_t = 0; g_save_show_t = 0;
+                                    set_tier(TIER_854);
+                                    g_cam_yaw = pv.yaw + 2.65f;
+                                    g_cam_pitch = 0.42f;
+                                    update_camera(0);
+                                    draw_scene();
+                                    dump_bmp("host-v1222-carro.bmp");
+                                    bool v1222_ok =
+                                        strcmp(VERSION, "V1.2.22") == 0 &&
+                                        strstr(CHANGELOG[0], "V1.2.22") &&
+                                        LAN_PROTO_VERSION == 7;
+                                    printf("HOSTCHECK v1222 carro=%d %s\n",
+                                           v1222_ok, v1222_ok ? "OK" : "FAIL");
+                                    if (!v1222_ok) return 122;
                                 }
                             }
                         clear17(); spawn_initial_world();

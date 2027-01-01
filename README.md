@@ -58,6 +58,12 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.22
+
+- Correção visual dos carros: removida a camada procedural de espelhos, faróis, lanternas, grade, para-choques, maçanetas, placa, saias, aerofólio, rack e antena que a v1.2.21 desenhava por cima dos 12 modelos low-poly. Os modelos já trazem esse acabamento; agora aparece um modelo só, sem parecer dois carros sobrepostos.
+- Blindagem da oficina continua visível, mas mais fina e rente à lataria. Cone de farol à noite, chama do nitro, sirene, placa de táxi e arma do jeep continuam.
+- Sem mudança de save/config, Title ID `434C5631` ou protocolo multiplayer v7. Rollback: v1.2.21.
+
 ## Novidades v1.2.21
 
 - **Oficina de tuning** (ícone de chave no mapa/minimapa; entre de veículo no vão da oficina e aperte RB — no Android, botão RB touch): **cor** com 24 pinturas (18 normais $150 + 6 especiais $350, prévia ao vivo com esq/dir), **rodas** em 4 estilos que mudam o aro no carro (originais $100, esportivas douradas $250, cromadas $400, pretas foscas $550), **motor** nível 1/2/3 ($400/$800/$1400, +velocidade e aceleração), **freios** nível 1/2/3 ($250/$500/$900), **blindagem** nível 1/2/3 ($350/$650/$1100, +45 de vida por nível, menos dano/amassado e placas visíveis na lataria) e **nitro** (instalar $600, recarregar $150; segure **B** no veículo — no Android, botão B touch — com chama azul no escape e barra + % no HUD). Preços podem variar um pouco por bairro, como antes. Reparo continua na oficina.
