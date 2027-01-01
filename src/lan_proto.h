@@ -100,6 +100,7 @@ static const uint8_t LAN_SF_DEAD = 0x04;
 static const uint8_t LAN_SF_NITRO = 0x08; // v3.1 nitro flame on peer car
 static const uint8_t LAN_SF_HOLSTERED = 0x10; // v3.4 weapon put away
 static const uint8_t LAN_SF_SIREN = 0x20;     // v3.14 police siren on
+static const uint8_t LAN_SF_PASSENGER = 0x40; // v1.2.19 carona no carro do outro
 
 // EVENT kinds. Weapon ids match WeaponId in main.cpp (0..14);
 // 22 soco, 23 faca arremessada, 24 C4, 25 RPG, 26 heli, 27 foguete.
@@ -305,7 +306,8 @@ static inline bool lanp_unpack_state(const uint8_t *p, int len, LanState &s) {
     s.mode = p[0] <= (uint8_t)LAN_MODE_HELI ? p[0] : (uint8_t)LAN_MODE_FOOT;
     s.weapon = p[1] <= 14 ? p[1] : 0; // v7: exclusivas 12..14
     s.flags = p[2] & (LAN_SF_AIMING | LAN_SF_CROUCH | LAN_SF_DEAD |
-                      LAN_SF_NITRO | LAN_SF_HOLSTERED | LAN_SF_SIREN);
+                      LAN_SF_NITRO | LAN_SF_HOLSTERED | LAN_SF_SIREN |
+                      LAN_SF_PASSENGER);
     s.hp = p[3] > 100 ? 100 : p[3];
     s.armor = p[4] > 100 ? 100 : p[4];
     s.veh_type = p[5] < 16 ? p[5] : 0; // v7: SUV/picape/taxi/conversivel

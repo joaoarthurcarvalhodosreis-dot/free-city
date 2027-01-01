@@ -5526,7 +5526,7 @@ static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.18";
+static const char *VERSION = "V1.2.19";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -7078,6 +7078,12 @@ static void lan_on_local_horn();
 static void lan_note_peer_damage();
 static void lan_on_local_death(bool arrested);
 static bool lan_remote_capsule(V3 &a, V3 &b, float &r);
+static int g_passenger_slot = -1; // v1.2.19 carona online
+static int g_passenger_veh_type = 0;
+static float g_passenger_gun_cd = 0;
+static bool lan_peer_vehicle(int slot, float &x, float &z,
+                             float &yaw, int &type, float &speed);
+static int lan_nearest_peer_vehicle(float x, float z, float max_d);
 static bool lan_remote_aim_centre(V3 &out);
 
 // v3.21 causa do dano p/ tela de derrota
@@ -10500,6 +10506,7 @@ static void update_player(const Input &in, float dt) {
     bool near_enterable = P.vehicle < 0 && P.heli < 0 && !g_interior &&
         !g_dev_fly && !g_dev_landing &&
         (nearest_heli(7.0f) >= 0 || nearest_vehicle(5.0f) >= 0 ||
+         lan_nearest_peer_vehicle(P.x, P.z, 6.5f) >= 0 ||
          nearest_parked_prop(5.0f) >= 0);
     if (P.heli < 0 && P.vehicle < 0) {
         float &y_hold_t = g_y_hold_t;
@@ -10545,6 +10552,44 @@ static void update_player(const Input &in, float dt) {
         return;
     }
 
+    if (g_passenger_slot >= 0) { // v1.2.19 carona: segue o motorista
+        float px, pz, pyaw, pspd; int ptype;
+        if (!lan_peer_vehicle(g_passenger_slot, px, pz, pyaw,
+                              ptype, pspd)) {
+            g_passenger_slot = -1;
+            set_msg("MOTORISTA SAIU: VOCE DESCEU");
+        } else {
+            g_passenger_veh_type = ptype;
+            float side = ptype == VT_JEEP ? 0.55f : 0.48f;
+            P.x = px + cosf(pyaw) * side;
+            P.z = pz - sinf(pyaw) * side;
+            P.y = 0.55f; P.yaw = pyaw;
+            P.aiming = false; P.crouch = false;
+            if (g_passenger_gun_cd > 0) g_passenger_gun_cd -= dt;
+            if (in.pressed(XEX_PAD_Y) && fabsf(pspd) < 6.0f) {
+                P.x = px + cosf(pyaw) * 2.2f;
+                P.z = pz - sinf(pyaw) * 2.2f;
+                P.y = floor_height(P.x, P.z, 1.0f); P.vy = 0;
+                g_passenger_slot = -1;
+                set_msg("DESCEU DO CARRO");
+                return;
+            }
+            if (in.held(XEX_PAD_RB) && !g_wheel_open) {
+                if (ptype == VT_JEEP) { // arma montada do jeep
+                    if (g_passenger_gun_cd <= 0) {
+                        g_passenger_gun_cd = 0.11f;
+                        Vehicle gv; memset(&gv, 0, sizeof(gv));
+                        gv.x = px; gv.z = pz; gv.yaw = pyaw;
+                        gv.type = VT_JEEP; gv.active = true;
+                        jeep_gun_fire(gv);
+                    }
+                } else if (!P.holstered && P.shoot_cd <= 0 &&
+                           weapon_one_hand(P.weapon))
+                    player_shoot(); // drive-by do carona
+            }
+            return;
+        }
+    }
     if (P.vehicle >= 0) {
         Vehicle &v = g_vehicles[P.vehicle];
         P.x = v.x; P.z = v.z; P.yaw = v.yaw;
@@ -11088,6 +11133,21 @@ static void update_player(const Input &in, float dt) {
             sfx(220, 440, 0.2f, 0.18f, 2);
             return;
         }
+        int peer_slot = lan_nearest_peer_vehicle(P.x, P.z, 6.5f);
+        if (peer_slot >= 0) { // v1.2.19 entra de carona
+            float px, pz, pyaw, pspd; int ptype;
+            if (lan_peer_vehicle(peer_slot, px, pz, pyaw, ptype,
+                                 pspd) && fabsf(pspd) < 8.0f) {
+                g_passenger_slot = peer_slot;
+                g_passenger_veh_type = ptype;
+                g_bail_armed = false;
+                set_msg(ptype == VT_JEEP
+                    ? "CARONA NO JEEP: RB ARMA MONTADA, Y DESCE"
+                    : "CARONA: RB ATIRA, Y DESCE");
+                sfx(220, 440, 0.2f, 0.18f, 2);
+                return;
+            }
+        }
         int vi = nearest_vehicle(5.0f);
         int pi = nearest_parked_prop(5.0f); // v3.5 parked cars
         if (pi >= 0 && (vi < 0 ||
@@ -11180,6 +11240,26 @@ static void update_player(const Input &in, float dt) {
         !campaign_active()) {
         int port = port_at(P.x, P.z, 14.0f);
         if (port >= 0) trade_rb(port, true); // v3.19 vende carga
+    }
+    if (in.pressed(XEX_PAD_RB) && !g_interior &&
+        g_clock_h >= 7.0f && g_clock_h < 19.0f &&
+        fabsf(P.z - 41.0f) < 6.0f && P.x > 148.0f && P.x < 188.0f) {
+        // v1.2.19 compra na loja de veiculos (estandes)
+        static const int shop_types[4] = {0, 3, 12, 15};
+        int bi = (int)((P.x - 154.5f) / 9.0f + 0.5f);
+        if (bi < 0) bi = 0; if (bi > 3) bi = 3;
+        int price = 800 + shop_types[bi] * 350;
+        if (!spend_money(price)) {
+            set_msg("SEM DINHEIRO PRA ESSE CARRO");
+        } else {
+            int vi2 = spawn_vehicle(168.0f, 48.0f, 0.0f,
+                shop_types[bi], false, 0xE53935, true);
+            set_msg(vi2 >= 0 ? "CARRO COMPRADO! ESTA NA FRENTE DA LOJA"
+                             : "LOJA LOTADA, VOLTE DEPOIS");
+            if (vi2 < 0) add_money(price);
+            sfx(660, 990, 0.2f, 0.2f, 2);
+        }
+        return;
     }
     if (in.pressed(XEX_PAD_RB)) {
         if (g_interior) interior_buy();
@@ -11862,7 +11942,7 @@ static void update_vehicles(const Input &in, float dt) {
             }
             // v3.16: on a motorcycle A is the wheelie button
             // (hold A moving); in cars/boat A stays handbrake/anchor
-            bool hand = in.held(XEX_PAD_A) && !is_moto_type(v.type);
+            bool hand = in.held(XEX_PAD_A); // v1.2.19: A derrapa tambem na moto
             const VehicleDef &def = veh_def(v.type);
             float max_speed = def.top * (1.0f + v.mods.engine * 0.09f);
             float accel = def.accel * (1.0f + v.mods.engine * 0.22f);
@@ -11923,8 +12003,7 @@ static void update_vehicles(const Input &in, float dt) {
                 // cima abaixa. A continua como alternativa.
                 float pull = clampf((-sy - 0.18f) / 0.82f, 0, 1);
                 float push = clampf((sy - 0.25f) / 0.75f, 0, 1);
-                bool want_wheelie = (pull > 0.02f ||
-                                     in.held(XEX_PAD_A)) &&
+                bool want_wheelie = (pull > 0.02f) && // A nao empina
                                     v.speed > 7.0f && !v.airborne;
                 if (want_wheelie && pull > 0.85f &&
                     throttle > 0.72f)
@@ -21504,22 +21583,601 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
     const uint32_t GLASS = v.burning ? 0x1E1E1E :
         dent_max > 0.52f ? 0x7E97A8 : 0x22384A;
     const uint32_t CHROME = 0xCFD8DC;
-    if (is_moto_type(v.type)) { // v1.2.18 modelos de moto
-        draw_moto_parts(v, body, far, is_player, part, part_center); if (false) {
-        part(0, 0.95f, 0.55f, 0.20f, 0.22f, 0.35f, 0x222222);
-        if (!far)
-            for (int w = -1; w <= 1; w += 2)
-                part(0, 0.36f, w * 0.95f, 0.10f, 0.36f, 0.36f, 0x151515);
-        if (is_player || v.traffic) {
-            float back = 0.95f * (1.0f - cosf(v.wheelie));
-            float up = 0.95f * sinf(v.wheelie);
-            draw_person(v.x - s * back, v.y + 0.55f + up,
-                        v.z - c * back, v.yaw,
-                        is_player ? 0x00838F : 0x546E7A, 0, false,
-                        true, false, is_player ? 1001 : 777, -1,
-                        POSE_SEATED, v.pitch * 0.92f);
+    if (is_moto_type(v.type) && v.type != VT_MOBILETE) { // v1.2.19 modelos v1.1.8
+        // v1.1.8 tres motos modeladas proceduralmente em cor
+        // solida (sem pacote CC0 de motos compativel: os achados
+        // eram pesados/texturizados). Popular/chopper/esportiva
+        // com rodas girando (spin pela distancia), dianteira
+        // estercando com v.steer, LOD longe leve e piloto na
+        // posicao de cada uma. Perto = detalhe completo.
+        const bool detail = near;
+        const uint32_t DARK = 0x1B1B1B, TIRE = 0x141414,
+                       ENG = 0x37474F, ENGD = 0x263238,
+                       SEAT = 0x212121;
+        const float steer_a = v.steer * 0.50f;
+        const float head_z = v.type == VT_CHOPPER ? 0.55f :
+                             v.type == VT_MOTO_SPORT ? 0.62f : 0.60f;
+        auto L = [&](float lx, float ly, float lz) {
+            return part_center(lx, ly, lz);
+        };
+        auto steer_pt = [&](float lx, float ly, float lz) {
+            float dx = lx, dz = lz - head_z;
+            float ca = cosf(steer_a), sa = sinf(steer_a);
+            return V3(dx * ca + dz * sa, ly,
+                      head_z - dx * sa + dz * ca);
+        };
+        auto B = [&](float lx, float ly, float lz, float hx,
+                     float hy, float hz, uint32_t col,
+                     float pitch_off = 0.0f) {
+            draw_box_rot(L(lx, ly, lz), hx, hy, hz, v.yaw,
+                         v.pitch + pitch_off, v.roll, col);
+        };
+        auto tube = [&](V3 a, V3 b, float r, uint32_t col,
+                        int sides = 6) {
+            V3 d = b - a;
+            float len = sqrtf(dot3(d, d));
+            if (len < 0.001f) return;
+            d = d * (1.0f / len);
+            V3 ref = fabsf(d.x) < 0.9f ? V3(1, 0, 0) : V3(0, 1, 0);
+            V3 u(ref.y * d.z - ref.z * d.y,
+                 ref.z * d.x - ref.x * d.z,
+                 ref.x * d.y - ref.y * d.x);
+            float ul = sqrtf(dot3(u, u)) + 0.0001f;
+            u = u * (1.0f / ul);
+            V3 w(d.y * u.z - d.z * u.y, d.z * u.x - d.x * u.z,
+                 d.x * u.y - d.y * u.x);
+            for (int i = 0; i < sides; i++) {
+                float a0 = i * 6.2831853f / sides;
+                float a1 = (i + 1) * 6.2831853f / sides;
+                V3 o0 = u * (cosf(a0) * r) + w * (sinf(a0) * r);
+                V3 o1 = u * (cosf(a1) * r) + w * (sinf(a1) * r);
+                quad_world(L(a.x + o0.x, a.y + o0.y, a.z + o0.z),
+                           L(b.x + o0.x, b.y + o0.y, b.z + o0.z),
+                           L(b.x + o1.x, b.y + o1.y, b.z + o1.z),
+                           L(a.x + o1.x, a.y + o1.y, a.z + o1.z),
+                           shade(col, (i & 1) ? 0.82f : 1.0f));
+            }
+        };
+        // perfil lateral (z,y) extrudado na largura: tanque,
+        // banco, carenagem, rabeta facetados de cor solida
+        auto prism = [&](const float (*prof)[2], int n, float hw,
+                         uint32_t col, float x_off = 0.0f) {
+            for (int sd = -1; sd <= 1; sd += 2) {
+                float x = x_off + sd * hw;
+                for (int i = 1; i + 1 < n; i++)
+                    tri_world(L(x, prof[0][1], prof[0][0]),
+                              L(x, prof[i][1], prof[i][0]),
+                              L(x, prof[i + 1][1], prof[i + 1][0]),
+                              shade(col, sd < 0 ? 0.78f : 0.95f));
+            }
+            for (int i = 0; i < n; i++) {
+                int j = (i + 1) % n;
+                quad_world(
+                    L(x_off - hw, prof[i][1], prof[i][0]),
+                    L(x_off + hw, prof[i][1], prof[i][0]),
+                    L(x_off + hw, prof[j][1], prof[j][0]),
+                    L(x_off - hw, prof[j][1], prof[j][0]),
+                    shade(col, prof[j][1] > prof[i][1] ? 0.88f
+                                                       : 1.06f));
+            }
+        };
+        auto disc_x = [&](float x, float cy, float cz, float r,
+                          uint32_t col) {
+            int seg = detail ? 12 : 8;
+            for (int i = 0; i < seg; i++) {
+                float a0 = i * 6.2831853f / seg;
+                float a1 = (i + 1) * 6.2831853f / seg;
+                tri_world(L(x, cy, cz),
+                          L(x, cy + cosf(a0) * r, cz + sinf(a0) * r),
+                          L(x, cy + cosf(a1) * r, cz + sinf(a1) * r),
+                          col);
+            }
+        };
+        auto disc_z = [&](V3 c, float r, uint32_t col, bool steer) {
+            int seg = detail ? 12 : 8;
+            for (int i = 0; i < seg; i++) {
+                float a0 = i * 6.2831853f / seg;
+                float a1 = (i + 1) * 6.2831853f / seg;
+                V3 p0(c.x + cosf(a0) * r, c.y + sinf(a0) * r, c.z);
+                V3 p1(c.x + cosf(a1) * r, c.y + sinf(a1) * r, c.z);
+                V3 cc = c;
+                if (steer) {
+                    p0 = steer_pt(p0.x, p0.y, p0.z);
+                    p1 = steer_pt(p1.x, p1.y, p1.z);
+                    cc = steer_pt(cc.x, cc.y, cc.z);
+                }
+                tri_world(L(cc.x, cc.y, cc.z), L(p0.x, p0.y, p0.z),
+                          L(p1.x, p1.y, p1.z), col);
+            }
+        };
+        auto wheel = [&](float cz, float R, float wdt, bool front,
+                         uint32_t rim_col, int spokes) {
+            float cy = R;
+            float rim = R * 0.60f;
+            float spin = (v.x * s + v.z * c) / R;
+            int seg = detail ? 16 : 10;
+            auto pt = [&](float x, float y, float z) {
+                V3 q(x, y, z);
+                if (front) q = steer_pt(q.x, q.y, q.z);
+                return L(q.x, q.y, q.z);
+            };
+            for (int i = 0; i < seg; i++) {
+                float a0 = i * 6.2831853f / seg;
+                float a1 = (i + 1) * 6.2831853f / seg;
+                float y0 = cy + cosf(a0) * R, z0 = cz + sinf(a0) * R;
+                float y1 = cy + cosf(a1) * R, z1 = cz + sinf(a1) * R;
+                // banda de rodagem
+                quad_world(pt(-wdt / 2, y0, z0), pt(wdt / 2, y0, z0),
+                           pt(wdt / 2, y1, z1), pt(-wdt / 2, y1, z1),
+                           shade(TIRE, (i & 1) ? 0.85f : 1.05f));
+                // laterais do pneu ate o aro
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    float x = sd * wdt / 2;
+                    quad_world(
+                        pt(x, y0, z0), pt(x, y1, z1),
+                        pt(x * 0.72f, cy + cosf(a1) * rim,
+                           cz + sinf(a1) * rim),
+                        pt(x * 0.72f, cy + cosf(a0) * rim,
+                           cz + sinf(a0) * rim),
+                        shade(TIRE, sd < 0 ? 0.8f : 1.0f));
+                    // aro
+                    quad_world(
+                        pt(x * 0.72f, cy + cosf(a0) * rim,
+                           cz + sinf(a0) * rim),
+                        pt(x * 0.72f, cy + cosf(a1) * rim,
+                           cz + sinf(a1) * rim),
+                        pt(x * 0.72f, cy + cosf(a1) * rim * 0.92f,
+                           cz + sinf(a1) * rim * 0.92f),
+                        pt(x * 0.72f, cy + cosf(a0) * rim * 0.92f,
+                           cz + sinf(a0) * rim * 0.92f),
+                        rim_col);
+                }
+            }
+            if (!far) {
+                // raios girando com o spin + cubo + disco de freio
+                for (int k = 0; k < spokes; k++) {
+                    float a = spin + k * 6.2831853f / spokes;
+                    float dy = cosf(a), dz = sinf(a);
+                    float py = -dz * 0.022f, pz = dy * 0.022f;
+                    for (int sd = -1; sd <= 1; sd += 2) {
+                        float x = sd * wdt * 0.30f;
+                        quad_world(
+                            pt(x, cy + py, cz + pz),
+                            pt(x, cy - py, cz - pz),
+                            pt(x, cy + dy * rim - py,
+                               cz + dz * rim - pz),
+                            pt(x, cy + dy * rim + py,
+                               cz + dz * rim + pz),
+                            rim_col);
+                    }
+                }
+                V3 hub_c = front ? steer_pt(0, cy, cz)
+                                 : V3(0, cy, cz);
+                B(hub_c.x, hub_c.y, hub_c.z, wdt * 0.42f, 0.055f,
+                  0.055f, ENG);
+                if (detail) { // disco de freio (lado esquerdo)
+                    float x = -wdt * 0.62f;
+                    for (int i = 0; i < 12; i++) {
+                        float a0 = spin + i * 6.2831853f / 12;
+                        float a1 = spin + (i + 1) * 6.2831853f / 12;
+                        quad_world(
+                            pt(x, cy + cosf(a0) * rim * 0.55f,
+                               cz + sinf(a0) * rim * 0.55f),
+                            pt(x, cy + cosf(a1) * rim * 0.55f,
+                               cz + sinf(a1) * rim * 0.55f),
+                            pt(x, cy + cosf(a1) * rim * 0.88f,
+                               cz + sinf(a1) * rim * 0.88f),
+                            pt(x, cy + cosf(a0) * rim * 0.88f,
+                               cz + sinf(a0) * rim * 0.88f),
+                            CHROME);
+                    }
+                }
+            }
+        };
+        auto fender = [&](float cz, float R, float wdt, float t0,
+                          float t1, uint32_t col, bool front) {
+            int seg = detail ? 7 : 4;
+            for (int i = 0; i < seg; i++) {
+                float t = t0 + (t1 - t0) * (i + 0.5f) / seg;
+                float y = R + cosf(t) * (R + 0.045f);
+                float z = cz + sinf(t) * (R + 0.045f);
+                V3 q(0, y, z);
+                if (front) q = steer_pt(q.x, q.y, q.z);
+                float seglen = (R + 0.045f) * (t1 - t0) / seg;
+                draw_box_rot(L(q.x, q.y, q.z), wdt / 2, 0.018f,
+                             seglen * 0.55f,
+                             v.yaw + (front ? steer_a : 0),
+                             v.pitch + t, v.roll, col);
+            }
+        };
+        const bool engine = v.engine_on && !v.burning;
+        uint32_t paint = body;
+        if (far) {
+            // LOD longe: silhueta leve (2 rodas + corpo + piloto)
+            float fz = v.type == VT_CHOPPER ? 1.38f :
+                       v.type == VT_MOTO_SPORT ? 0.92f : 0.95f;
+            float rz = v.type == VT_CHOPPER ? -0.82f :
+                       v.type == VT_MOTO_SPORT ? -0.72f : -0.78f;
+            B(0, 0.34f, fz, 0.06f, 0.34f, 0.34f, TIRE);
+            B(0, 0.34f, rz, 0.07f, 0.34f, 0.34f, TIRE);
+            B(0, 0.72f, (fz + rz) * 0.32f, 0.17f, 0.30f,
+              (fz - rz) * 0.36f, paint);
+            B(0, 0.88f, rz + 0.35f, 0.14f, 0.09f, 0.42f, SEAT);
+        } else if (v.type == VT_MOTO) {
+            // ---------- POPULAR (estilo CG): tanque, banco reto,
+            // bagageiro, farol redondo, escape baixo
+            wheel(0.95f, 0.34f, 0.11f, true, CHROME, 8);
+            wheel(-0.78f, 0.33f, 0.13f, false, CHROME, 8);
+            fender(0.95f, 0.34f, 0.20f, -0.80f, 0.80f, paint, true);
+            fender(-0.78f, 0.33f, 0.22f, -1.05f, 0.15f, paint, false);
+            // quadro + motor monocilindrico aletado
+            tube(V3(0, 0.98f, 0.60f), V3(0, 0.48f, 0.30f), 0.035f, ENGD);
+            tube(V3(0, 0.98f, 0.58f), V3(0, 0.82f, -0.30f), 0.035f, ENGD);
+            B(0, 0.40f, 0.02f, 0.17f, 0.19f, 0.25f, ENG);
+            if (detail) {
+                for (int i = 0; i < 4; i++)
+                    B(0, 0.52f + i * 0.055f, 0.16f, 0.15f, 0.016f,
+                      0.13f, ENGD); // aletas do cilindro
+                disc_x(0.185f, 0.40f, 0.02f, 0.13f, CHROME);
+                disc_x(-0.185f, 0.40f, 0.02f, 0.13f, ENGD);
+            }
+            // tanque + tampas laterais + banco reto comprido
+            static const float TANK[6][2] = {
+                {0.42f, 0.84f}, {0.34f, 0.99f}, {0.05f, 1.02f},
+                {-0.20f, 0.94f}, {-0.22f, 0.80f}, {0.18f, 0.76f}};
+            prism(TANK, 6, 0.165f, paint);
+            if (detail)
+                B(0, 1.03f, 0.16f, 0.05f, 0.02f, 0.05f, CHROME);
+            static const float SIDE[5][2] = {
+                {0.02f, 0.74f}, {-0.42f, 0.78f}, {-0.56f, 0.62f},
+                {-0.40f, 0.50f}, {0.0f, 0.52f}};
+            prism(SIDE, 5, 0.155f, paint);
+            static const float SEATP[5][2] = {
+                {-0.14f, 0.84f}, {-0.70f, 0.86f}, {-0.76f, 0.80f},
+                {-0.72f, 0.74f}, {-0.18f, 0.74f}};
+            prism(SEATP, 5, 0.145f, SEAT);
+            // bagageiro traseiro (grade de tubos)
+            if (detail) {
+                for (int sd = -1; sd <= 1; sd += 2)
+                    tube(V3(sd * 0.15f, 0.86f, -0.74f),
+                         V3(sd * 0.15f, 0.88f, -1.04f), 0.018f, ENGD);
+                for (int i = 0; i < 3; i++)
+                    tube(V3(-0.15f, 0.87f, -0.80f - i * 0.11f),
+                         V3(0.15f, 0.87f, -0.80f - i * 0.11f),
+                         0.015f, ENGD);
+            } else
+                B(0, 0.87f, -0.90f, 0.16f, 0.02f, 0.16f, ENGD);
+            // garfo telescopico + mesa + guidao + retrovisores
+            for (int sd = -1; sd <= 1; sd += 2) {
+                V3 top(sd * 0.09f, 1.00f, 0.58f);
+                V3 bot = steer_pt(sd * 0.09f, 0.34f, 0.95f);
+                tube(top, V3((top.x + bot.x) / 2, 0.66f,
+                             (top.z + bot.z) / 2), 0.032f, ENGD);
+                tube(V3((top.x + bot.x) / 2, 0.66f,
+                        (top.z + bot.z) / 2), bot, 0.038f, CHROME);
+                V3 grip = steer_pt(sd * 0.31f, 1.04f, 0.42f);
+                tube(steer_pt(0, 1.05f, 0.50f), grip, 0.022f, ENGD);
+                B(grip.x, grip.y, grip.z, 0.07f, 0.03f, 0.03f, DARK);
+                if (detail) {
+                    V3 mir = steer_pt(sd * 0.34f, 1.22f, 0.44f);
+                    tube(grip, mir, 0.012f, ENGD);
+                    B(mir.x, mir.y, mir.z, 0.07f, 0.055f, 0.02f,
+                      DARK);
+                }
+            }
+            // farol redondo cromado + painel
+            tube(steer_pt(0, 0.92f, 0.66f), steer_pt(0, 0.92f, 0.80f),
+                 0.105f, CHROME, 10);
+            if (engine) g_no_tint++;
+            disc_z(V3(0, 0.92f, 0.815f), 0.09f,
+                   engine ? 0xFFF9C4 : 0x7E8A93, true);
+            if (engine) g_no_tint--;
+            if (detail) B(0, 1.08f, 0.52f, 0.07f, 0.035f, 0.05f, DARK);
+            // escape baixo cromado (direita) + pedaleiras
+            tube(V3(0.13f, 0.48f, 0.28f), V3(0.19f, 0.30f, 0.05f),
+                 0.035f, CHROME);
+            tube(V3(0.20f, 0.31f, 0.02f), V3(0.20f, 0.34f, -0.88f),
+                 0.068f, CHROME, 8);
+            disc_z(V3(0.20f, 0.34f, -0.89f), 0.045f, DARK, false);
+            for (int sd = -1; sd <= 1; sd += 2) {
+                B(sd * 0.22f, 0.34f, 0.16f, 0.07f, 0.02f, 0.05f, DARK);
+                // balanca + amortecedor traseiro + corrente
+                tube(V3(sd * 0.11f, 0.38f, -0.12f),
+                     V3(sd * 0.11f, 0.33f, -0.78f), 0.028f, ENGD);
+                tube(V3(sd * 0.16f, 0.80f, -0.58f),
+                     V3(sd * 0.15f, 0.36f, -0.78f), 0.032f, CHROME);
+                if (detail)
+                    tube(V3(sd * 0.16f, 0.72f, -0.62f),
+                         V3(sd * 0.155f, 0.46f, -0.74f), 0.045f,
+                         0xC62828, 5); // mola
+            }
+            if (detail)
+                B(-0.14f, 0.36f, -0.45f, 0.02f, 0.05f, 0.34f, DARK);
+        } else if (v.type == VT_CHOPPER) {
+            // ---------- CHOPPER: garfo longo, ape-hanger, tanque
+            // gota, banco solo baixo, escape cromado longo, pneu
+            // traseiro largo, motor em V
+            wheel(1.38f, 0.36f, 0.12f, true, CHROME, 8);
+            wheel(-0.82f, 0.34f, 0.24f, false, CHROME, 8);
+            fender(1.38f, 0.36f, 0.18f, -0.55f, 0.65f, paint, true);
+            fender(-0.82f, 0.34f, 0.30f, -1.20f, 0.30f, paint,
+                   false); // paralama abracando o pneu largo
+            // quadro hardtail
+            tube(V3(0, 1.02f, 0.55f), V3(0, 0.42f, 0.34f), 0.04f, ENGD);
+            tube(V3(0, 1.02f, 0.53f), V3(0, 0.70f, -0.42f), 0.04f, ENGD);
+            for (int sd = -1; sd <= 1; sd += 2) {
+                tube(V3(sd * 0.10f, 0.66f, -0.40f),
+                     V3(sd * 0.13f, 0.34f, -0.82f), 0.03f, ENGD);
+                tube(V3(sd * 0.12f, 0.40f, -0.05f),
+                     V3(sd * 0.13f, 0.34f, -0.82f), 0.03f, ENGD);
+            }
+            // motor em V aletado + primaria redonda
+            B(0, 0.36f, 0.02f, 0.19f, 0.18f, 0.24f, ENG);
+            tube(V3(0, 0.44f, 0.14f), V3(0, 0.80f, 0.32f), 0.105f,
+                 ENGD, 8);
+            tube(V3(0, 0.44f, -0.08f), V3(0, 0.82f, -0.20f), 0.105f,
+                 ENGD, 8);
+            if (detail) {
+                for (int i = 0; i < 3; i++) {
+                    B(0, 0.58f + i * 0.11f, 0.22f + i * 0.05f,
+                      0.13f, 0.015f, 0.13f, ENG);
+                    B(0, 0.60f + i * 0.11f, -0.13f - i * 0.035f,
+                      0.13f, 0.015f, 0.13f, ENG);
+                }
+                disc_x(-0.20f, 0.38f, -0.02f, 0.16f, CHROME);
+                disc_x(0.20f, 0.38f, 0.06f, 0.12f, ENGD);
+                B(0, 0.84f, 0.34f, 0.10f, 0.05f, 0.10f, CHROME);
+                B(0, 0.86f, -0.22f, 0.10f, 0.05f, 0.10f, CHROME);
+            }
+            // tanque gota (teardrop)
+            static const float TANK[7][2] = {
+                {0.52f, 0.88f}, {0.38f, 1.01f}, {0.02f, 1.03f},
+                {-0.28f, 0.92f}, {-0.34f, 0.80f}, {-0.05f, 0.74f},
+                {0.34f, 0.76f}};
+            prism(TANK, 7, 0.185f, paint);
+            if (detail) {
+                B(0, 1.04f, 0.18f, 0.045f, 0.02f, 0.045f, CHROME);
+                for (int sd = -1; sd <= 1; sd += 2)
+                    B(sd * 0.19f, 0.90f, 0.05f, 0.012f, 0.05f,
+                      0.22f, CHROME); // filete lateral
+            }
+            // banco solo baixo com molas + sissy bar
+            static const float SEATP[5][2] = {
+                {-0.26f, 0.66f}, {-0.68f, 0.68f}, {-0.76f, 0.60f},
+                {-0.68f, 0.54f}, {-0.30f, 0.54f}};
+            prism(SEATP, 5, 0.17f, SEAT);
+            if (detail)
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    tube(V3(sd * 0.11f, 0.54f, -0.60f),
+                         V3(sd * 0.11f, 0.42f, -0.62f), 0.035f,
+                         CHROME, 5);
+                    tube(V3(sd * 0.13f, 0.55f, -0.88f),
+                         V3(sd * 0.13f, 1.04f, -1.02f), 0.02f, CHROME);
+                }
+            if (detail)
+                tube(V3(-0.13f, 1.04f, -1.02f),
+                     V3(0.13f, 1.04f, -1.02f), 0.02f, CHROME);
+            // garfo longo inclinado (springer: 2 tubos por lado)
+            for (int sd = -1; sd <= 1; sd += 2) {
+                V3 bot = steer_pt(sd * 0.10f, 0.36f, 1.38f);
+                tube(steer_pt(sd * 0.09f, 1.04f, 0.55f), bot,
+                     0.030f, CHROME);
+                tube(steer_pt(sd * 0.09f, 0.92f, 0.62f),
+                     steer_pt(sd * 0.10f, 0.42f, 1.30f), 0.022f,
+                     ENGD);
+                // ape-hanger: sobe alto e volta p/ o piloto
+                V3 riser = steer_pt(sd * 0.10f, 1.10f, 0.50f);
+                V3 elbow = steer_pt(sd * 0.20f, 1.40f, 0.24f);
+                V3 grip = steer_pt(sd * 0.34f, 1.34f, 0.08f);
+                tube(riser, elbow, 0.024f, CHROME);
+                tube(elbow, grip, 0.024f, CHROME);
+                B(grip.x, grip.y, grip.z, 0.08f, 0.032f, 0.032f,
+                  DARK);
+                if (detail) {
+                    V3 mir = steer_pt(sd * 0.36f, 1.50f, 0.16f);
+                    tube(grip, mir, 0.011f, CHROME);
+                    B(mir.x, mir.y, mir.z, 0.06f, 0.05f, 0.02f,
+                      CHROME);
+                }
+                // pedaleira avancada (pes a frente)
+                B(sd * 0.25f, 0.30f, 0.50f, 0.09f, 0.02f, 0.06f,
+                  DARK);
+                tube(V3(sd * 0.12f, 0.36f, 0.38f),
+                     V3(sd * 0.25f, 0.30f, 0.50f), 0.02f, ENGD);
+            }
+            // farol pequeno
+            tube(steer_pt(0, 0.98f, 0.64f), steer_pt(0, 0.98f, 0.76f),
+                 0.082f, CHROME, 10);
+            if (engine) g_no_tint++;
+            disc_z(V3(0, 0.98f, 0.775f), 0.068f,
+                   engine ? 0xFFF9C4 : 0x7E8A93, true);
+            if (engine) g_no_tint--;
+            // escapamento cromado longo duplo + rabo de peixe
+            tube(V3(0.16f, 0.50f, 0.30f), V3(0.23f, 0.26f, 0.10f),
+                 0.038f, CHROME);
+            tube(V3(0.16f, 0.52f, -0.16f), V3(0.24f, 0.38f, -0.10f),
+                 0.038f, CHROME);
+            tube(V3(0.23f, 0.25f, 0.08f), V3(0.23f, 0.27f, -1.02f),
+                 0.052f, CHROME, 8);
+            tube(V3(0.24f, 0.38f, -0.08f), V3(0.24f, 0.40f, -1.06f),
+                 0.052f, CHROME, 8);
+            if (detail) {
+                B(0.23f, 0.27f, -1.10f, 0.025f, 0.075f, 0.09f, CHROME);
+                B(0.24f, 0.40f, -1.14f, 0.025f, 0.075f, 0.09f, CHROME);
+                B(-0.16f, 0.36f, -0.45f, 0.02f, 0.06f, 0.38f, DARK);
+            }
+        } else {
+            // ---------- ESPORTIVA: carenagem, bolha, rabeta alta
+            // pontuda, escape lateral alto, pneu traseiro largo,
+            // farol duplo, pedaleiras recuadas
+            wheel(0.92f, 0.33f, 0.13f, true, 0x263238, 5);
+            wheel(-0.72f, 0.34f, 0.22f, false, 0x263238, 5);
+            fender(0.92f, 0.33f, 0.20f, -0.70f, 0.75f, paint, true);
+            fender(-0.72f, 0.34f, 0.24f, -0.35f, 0.55f, DARK,
+                   false); // hugger
+            // motor + radiador + quadro
+            B(0, 0.42f, 0.04f, 0.20f, 0.21f, 0.27f, ENGD);
+            B(0, 0.58f, 0.60f, 0.17f, 0.24f, 0.05f, DARK);
+            if (detail) {
+                disc_x(0.215f, 0.42f, 0.04f, 0.13f, ENG);
+                disc_x(-0.215f, 0.42f, 0.04f, 0.13f, ENG);
+                tube(V3(0, 0.96f, 0.62f), V3(0, 0.62f, 0.10f),
+                     0.045f, ENG);
+            }
+            // carenagem dianteira/lateral (perfil afiado)
+            static const float FAIR[7][2] = {
+                {1.04f, 0.72f}, {0.92f, 0.98f}, {0.62f, 1.04f},
+                {0.30f, 0.88f}, {0.05f, 0.52f}, {0.42f, 0.34f},
+                {0.86f, 0.42f}};
+            prism(FAIR, 7, 0.20f, paint);
+            static const float BELLY[5][2] = {
+                {0.62f, 0.34f}, {0.10f, 0.20f}, {-0.38f, 0.24f},
+                {-0.42f, 0.40f}, {0.30f, 0.42f}};
+            prism(BELLY, 5, 0.17f, shade(paint, 0.72f));
+            if (detail)
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    B(sd * 0.21f, 0.62f, 0.42f, 0.012f, 0.10f,
+                      0.30f, DARK, 0.35f); // entrada de ar lateral
+                    B(sd * 0.20f, 0.86f, 0.78f, 0.10f, 0.02f,
+                      0.16f, DARK, -0.30f); // winglet
+                }
+            // tanque esculpido + joelheiras
+            static const float TANK[6][2] = {
+                {0.48f, 0.88f}, {0.36f, 1.02f}, {0.02f, 1.04f},
+                {-0.30f, 0.94f}, {-0.32f, 0.80f}, {0.20f, 0.76f}};
+            prism(TANK, 6, 0.19f, paint);
+            if (detail) {
+                B(0, 1.05f, 0.14f, 0.05f, 0.02f, 0.06f, ENGD);
+                for (int sd = -1; sd <= 1; sd += 2)
+                    B(sd * 0.195f, 0.86f, -0.08f, 0.012f, 0.09f,
+                      0.20f, DARK);
+            }
+            // rabeta alta pontuda + banco
+            static const float TAIL[6][2] = {
+                {-0.24f, 0.90f}, {-0.62f, 0.98f}, {-1.04f, 1.10f},
+                {-1.06f, 1.00f}, {-0.70f, 0.80f}, {-0.30f, 0.76f}};
+            prism(TAIL, 6, 0.145f, paint);
+            static const float SEATP[4][2] = {
+                {-0.20f, 0.92f}, {-0.58f, 0.98f}, {-0.62f, 0.90f},
+                {-0.24f, 0.84f}};
+            prism(SEATP, 4, 0.135f, SEAT);
+            // bolha (windscreen) inclinada translucida
+            {
+                V3 a = steer_pt(-0.16f, 1.00f, 0.78f);
+                V3 b = steer_pt(0.16f, 1.00f, 0.78f);
+                V3 cq = steer_pt(0.13f, 1.30f, 0.46f);
+                V3 d = steer_pt(-0.13f, 1.30f, 0.46f);
+                quad_world(L(a.x, a.y, a.z), L(b.x, b.y, b.z),
+                           L(cq.x, cq.y, cq.z), L(d.x, d.y, d.z),
+                           0x22384A, 165);
+            }
+            // farol duplo angular
+            for (int sd = -1; sd <= 1; sd += 2) {
+                V3 hl = steer_pt(sd * 0.115f, 0.88f, 1.00f);
+                if (engine) g_no_tint++;
+                draw_box_rot(L(hl.x, hl.y, hl.z), 0.085f, 0.055f,
+                             0.035f, v.yaw + steer_a,
+                             v.pitch + 0.25f, v.roll,
+                             engine ? 0xFFF9C4 : 0x9FB3C8);
+                if (engine) g_no_tint--;
+            }
+            // garfo invertido dourado + clip-ons baixos + espelhos
+            for (int sd = -1; sd <= 1; sd += 2) {
+                V3 bot = steer_pt(sd * 0.09f, 0.33f, 0.92f);
+                V3 mid = steer_pt(sd * 0.09f, 0.72f, 0.76f);
+                tube(steer_pt(sd * 0.09f, 1.00f, 0.62f), mid,
+                     0.040f, 0xC9A227); // bengala dourada
+                tube(mid, bot, 0.032f, CHROME);
+                V3 grip = steer_pt(sd * 0.30f, 1.02f, 0.60f);
+                tube(steer_pt(sd * 0.09f, 0.99f, 0.62f), grip,
+                     0.020f, ENGD);
+                B(grip.x, grip.y, grip.z, 0.07f, 0.028f, 0.028f,
+                  DARK);
+                if (detail) {
+                    V3 mir = steer_pt(sd * 0.30f, 1.20f, 0.66f);
+                    tube(steer_pt(sd * 0.17f, 1.02f, 0.74f), mir,
+                         0.012f, DARK);
+                    B(mir.x, mir.y, mir.z, 0.07f, 0.045f, 0.02f,
+                      DARK);
+                }
+                // pedaleira recuada + balanca
+                B(sd * 0.24f, 0.44f, -0.20f, 0.07f, 0.02f, 0.05f,
+                  ENG);
+                tube(V3(sd * 0.13f, 0.40f, -0.10f),
+                     V3(sd * 0.13f, 0.34f, -0.72f), 0.045f, ENG);
+            }
+            // escape lateral alto (direita) + ponteira carbono
+            tube(V3(0.14f, 0.38f, 0.30f), V3(0.20f, 0.26f, -0.05f),
+                 0.040f, CHROME);
+            tube(V3(0.21f, 0.30f, -0.08f), V3(0.23f, 0.58f, -0.62f),
+                 0.045f, CHROME);
+            tube(V3(0.23f, 0.58f, -0.60f), V3(0.24f, 0.72f, -0.98f),
+                 0.075f, 0x9E9E9E, 8);
+            disc_z(V3(0.24f, 0.73f, -1.00f), 0.05f, DARK, false);
+            if (detail)
+                B(-0.15f, 0.36f, -0.42f, 0.02f, 0.045f, 0.32f, DARK);
         }
-    } } else if (v.type == VT_BUS) {
+        if (!far) {
+            // lanterna + placa + setas (as tres)
+            float tail_z = v.type == VT_CHOPPER ? -1.16f :
+                           v.type == VT_MOTO_SPORT ? -1.07f : -1.10f;
+            float tail_y = v.type == VT_MOTO_SPORT ? 1.02f :
+                           v.type == VT_CHOPPER ? 0.62f : 0.78f;
+            if (engine) g_no_tint++;
+            B(0, tail_y, tail_z, 0.09f, 0.045f, 0.03f,
+              engine ? (v.brake_light ? 0xFF1744 : 0xC62828)
+                     : 0x5E2129);
+            if (engine) g_no_tint--;
+            if (detail) {
+                B(0, tail_y - 0.16f, tail_z - 0.02f, 0.11f, 0.08f,
+                  0.015f, 0xECEFF1); // placa
+                bool blink = ((engine && v.indicator != 0) ||
+                              v.alarm_t > 0) &&
+                             ((int)(g_time * 2.4f) & 1) == 0;
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    bool on = blink && (v.alarm_t > 0 ||
+                                        v.indicator == sd);
+                    if (on) g_no_tint++;
+                    B(sd * 0.20f, tail_y, tail_z + 0.04f, 0.04f,
+                      0.03f, 0.03f, on ? 0xFF9100 : 0x8D5A00);
+                    if (on) g_no_tint--;
+                }
+            }
+            // pezinho quando estacionada
+            if (!is_player && !v.traffic)
+                tube(V3(-0.14f, 0.36f, -0.08f),
+                     V3(-0.40f, 0.02f, -0.28f), 0.02f, ENGD);
+            // cone do farol a noite
+            if (engine && g_darkness > 0.25f &&
+                d2 < 95.0f * 95.0f) {
+                g_no_tint++;
+                int alpha = (int)(26.0f + g_darkness * 44.0f);
+                float front = def.half_l + 0.15f;
+                float hx = v.x + s * front, hz = v.z + c * front;
+                float ex = hx + s * 12.0f, ez = hz + c * 12.0f;
+                float px = c * 1.6f, pz = -s * 1.6f;
+                quad_world(V3(hx, v.y + 0.9f, hz),
+                           V3(hx, v.y + 0.9f, hz),
+                           V3(ex + px, 0.05f, ez + pz),
+                           V3(ex - px, 0.05f, ez - pz),
+                           0xFFE9A8, alpha);
+                g_no_tint--;
+            }
+        }
+        if (is_player || v.traffic) {
+            float oy = v.type == VT_CHOPPER ? 0.06f :
+                       v.type == VT_MOTO_SPORT ? 0.28f : 0.26f;
+            float oz = v.type == VT_CHOPPER ? -0.42f :
+                       v.type == VT_MOTO_SPORT ? -0.28f : -0.10f;
+            V3 seat = part_center(0, 0.55f + oy, oz);
+            draw_person(seat.x, seat.y - 0.42f, seat.z, v.yaw,
+                        is_player ? 0x00838F : 0x546E7A, 0, false,
+                        true, is_player ? 1001 : 777, -1,
+                        POSE_SEATED, v.pitch);
+        }
+    } else if (v.type == VT_MOBILETE) {
+        draw_moto_parts(v, body, far, is_player, part, part_center);
+    } else if (v.type == VT_BUS) {
         // onibus: caixa alta comprida, faixa de janelas, porta
         // na frente direita, letreiro e faixa lateral
         part_top(0, 1.62f, 0, 1.35f, 1.28f, 5.60f, body,
@@ -24741,7 +25399,8 @@ static void lan_send_state() {
               (P.vehicle >= 0 && g_vehicles[P.vehicle].nitro_on
                    ? LAN_SF_NITRO : 0) |
               (P.vehicle >= 0 && g_vehicles[P.vehicle].siren_on
-                   ? LAN_SF_SIREN : 0);
+                   ? LAN_SF_SIREN : 0) |
+              (g_passenger_slot >= 0 ? LAN_SF_PASSENGER : 0);
     s.weather = (uint8_t)(g_weather_state & 3) |
                 (g_weather_flash > 0.4f ? 0x80u : 0u);
     s.weather_intensity =
@@ -24783,6 +25442,10 @@ static void lan_send_state() {
         s.vx = h.vx; s.vy = h.vy; s.vz = h.vz;
         s.heli_pitch = h.pitch; s.heli_roll = h.roll; s.rotor = h.rotor;
         s.veh_hp = (uint8_t)clampf(h.hp, 0, 100);
+    } else if (g_passenger_slot >= 0) {
+        s.mode = LAN_MODE_VEHICLE; // carona: sem desenhar outro carro
+        s.veh_type = (uint8_t)g_passenger_veh_type;
+        s.veh_yaw = P.yaw;
     } else if (P.vehicle >= 0) {
         const Vehicle &v = g_vehicles[P.vehicle];
         s.mode = LAN_MODE_VEHICLE;
@@ -25497,6 +26160,31 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
 static void draw_weapon_model(float x, float y, float z, float yaw,
                               int weapon, float sc, float pitch = 0);
 // ------------------------------------------------------------ LAN drawing
+static bool lan_peer_vehicle(int slot, float &x, float &z,
+                             float &yaw, int &type, float &speed) {
+    if (!lan_connected() || slot < 0 || slot >= LAN_MAX_PLAYERS ||
+        slot == g_my_slot || !g_peers[slot].active ||
+        !g_peers[slot].have_cur)
+        return false;
+    const LanState &s = g_peers[slot].render;
+    if (s.mode != LAN_MODE_VEHICLE ||
+        (s.flags & LAN_SF_PASSENGER) || (s.flags & LAN_SF_DEAD))
+        return false;
+    x = s.x; z = s.z; yaw = s.veh_yaw;
+    type = s.veh_type; speed = s.veh_speed;
+    return true;
+}
+static int lan_nearest_peer_vehicle(float x, float z, float max_d) {
+    int best = -1; float bd = max_d;
+    for (int i = 0; i < LAN_MAX_PLAYERS; i++) {
+        float px, pz, pyaw, pspd; int ptype;
+        if (!lan_peer_vehicle(i, px, pz, pyaw, ptype, pspd))
+            continue;
+        float d = len2_xz(px - x, pz - z);
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
 static void lan_draw_one_peer(int slot) {
     const LanState &s = g_peers[slot].render;
     if (s.flags & LAN_SF_DEAD) return;
@@ -25517,6 +26205,14 @@ static void lan_draw_one_peer(int slot) {
         v.hp = s.veh_hp; v.active = true; v.traffic = false;
         v.engine_on = true;
         v.burning = s.veh_hp == 0;
+        if (s.flags & LAN_SF_PASSENGER) { // carona sentado, sem carro extra
+            draw_person(s.x, 0.55f, s.z, s.veh_yaw, col, 0,
+                        false, true, false, 1002 + slot, -1,
+                        POSE_SEATED);
+            label_y = 2.7f;
+            draw_label_world(s.x, label_y, s.z, name, col, 1);
+            return;
+        }
         draw_vehicle(v, false);
         if (s.veh_type == VT_MOTO)
             draw_person(s.x, 0.55f, s.z, s.veh_yaw, col, 0,
@@ -26150,7 +26846,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.18", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.19", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -27008,6 +27704,12 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.19",
+    "  Motos da v1.1.8 de",
+    "  volta: popular,",
+    "  chopper e esportiva",
+    "  detalhadas.",
+    "",
     "V1.2.18",
     "  Motos novas: chopper,",
     "  esportiva, mobilete e",
@@ -30565,6 +31267,35 @@ static void draw_scene_inner() {
         draw_label_world(pl.x, ly,
                          pl.kind == PL_POSTO ? pl.z + 5.0f : pl.z,
                          pl.name, lc, 1);
+    }
+    { // v1.2.19 loja de veiculos: carros em estandes de dia
+        const float sx0 = 168.0f, sz0 = 24.0f;
+        if (dist2_xz(sx0 - cam_pos.x, sz0 - cam_pos.z) <
+            130.0f * 130.0f) {
+            draw_label_world(sx0, 9.0f, sz0, "LOJA DE VEICULOS",
+                             0x80DEEA, 1);
+            bool day = g_clock_h >= 7.0f && g_clock_h < 19.0f;
+            static const int shop_types[4] = {0, 3, 12, 15};
+            static const uint32_t shop_cols[4] = {
+                0xE53935, 0x1E88E5, 0xFDD835, 0x8E24AA};
+            for (int i = 0; i < 4; i++) {
+                float cx = sx0 - 13.5f + i * 9.0f, cz = sz0 + 17.0f;
+                draw_box(V3(cx, 0.25f, cz), 3.4f, 0.25f, 2.6f,
+                         0, 0x37474F, 0x546E7A); // estande
+                if (day) {
+                    Vehicle sv; memset(&sv, 0, sizeof(sv));
+                    sv.x = cx; sv.z = cz; sv.y = 0.5f; sv.yaw = 0;
+                    sv.type = shop_types[i];
+                    sv.color = shop_cols[i];
+                    sv.hp = 100; sv.active = true;
+                    draw_vehicle(sv, false);
+                    char pr[32];
+                    snprintf(pr, sizeof(pr), "$%d",
+                             800 + shop_types[i] * 350);
+                    draw_label_world(cx, 3.2f, cz, pr, 0xA5D6A7, 1);
+                }
+            }
+        }
     }
     // particles as camera-facing quads (capped by quality tier)
     int drawn_particles = 0;
@@ -39994,7 +40725,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.18") == 0;
+                                    strcmp(VERSION, "V1.2.19") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -40615,7 +41346,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -40721,7 +41452,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -40819,7 +41550,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -41138,7 +41869,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -41506,7 +42237,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 8 &&
                                     RACE_COURSE_N == 3;
@@ -41781,7 +42512,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -41938,7 +42669,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -42136,7 +42867,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -42351,7 +43082,7 @@ int main(int, char **) {
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
                                     strstr(CHANGELOG[0], "V1.2.17") &&
-                                    strcmp(VERSION, "V1.2.18") == 0 &&
+                                    strcmp(VERSION, "V1.2.19") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
