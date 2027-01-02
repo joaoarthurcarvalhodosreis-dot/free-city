@@ -58,6 +58,46 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.24
+
+### Screenshots v1.2.24
+
+> Capturas do **host (PC)**, não do Xbox 360 nem do Android.
+
+![Aeroporto local com pista e hangar — captura do host (PC)](screenshots/v1.2.24-aeroporto-host.svg)
+
+*Aeroporto local com pista e hangar (host/PC).*
+
+![Mapa grande legivel — captura do host (PC)](screenshots/v1.2.24-mapa-host.svg)
+
+*Mapa grande legivel (host/PC).*
+
+![Minimapa maior e contador de FPS — captura do host (PC)](screenshots/v1.2.24-minimapa-fps-host.svg)
+
+*Minimapa maior e contador de FPS (host/PC).*
+
+![Carro na zona rural — captura do host (PC)](screenshots/v1.2.24-rural-carro-host.svg)
+
+*Carro na zona rural (host/PC).*
+
+![Hangar com avioes guardados — captura do host (PC)](screenshots/v1.2.24-hangar-host.svg)
+
+*Hangar com avioes guardados (host/PC).*
+
+![Animacao de entrar no veiculo — captura do host (PC)](screenshots/v1.2.24-entrar-host.svg)
+
+*Animacao de entrar no veiculo (host/PC).*
+
+- **Rural e mar sem parede invisível:** carro entra na zona rural e no mar; nas colinas ele acompanha a altura/inclinação do terreno (não entra mais dentro da colina); asfalto não mistura mais com textura rural na borda norte. No mar o carro perde tração, afunda e ejeta o jogador nadando. Tubarão não entra mais na ponta do pier/praia.
+- **Aeroporto local (leste):** pista grande (224 m) para decolar, hangar com 2 aviões guardados + 1 no pátio, cerca visível com portão e brechas (entrada furtiva possível, agachado/à noite). Sem autorização: seguranças notam a invasão e põem o jogador para fora — polícia não procura nem prende por isso.
+- **Mapa grande e minimapa legíveis:** maiores, ícones/textos maiores e mais contraste sem cobrir o HUD; analógico do mapa corrigido (cima sobe, baixo desce; direito para cima aproxima).
+- **Contador de FPS** como opção no menu (OPÇÕES), salvo na config.
+- **Animações:** carregar armas (pente por arma, barra RECARREGANDO, HUD mostra pente/munição) e entrar/sair de veículos (porta abre, personagem senta/levanta; pular do carro em movimento continua imediato).
+- **Dono furioso:** ao roubar veículo ocupado, o dono persegue e tenta reaver o carro; se ficar muito longe, desiste e some.
+- **Spawn sem sobreposição:** veículos não nascem mais um dentro do outro (checagem de área contra ativos e estacionados).
+- **Novidades leves:** neblina (chuva forte/mar/amanhecer) afetando visibilidade e direção, eventos de rua novos (carteira perdida, corrida relâmpago) com recompensa, e **modo foto** (pausa > X: câmera livre, HUD oculto, B volta).
+- **Desempenho:** otimizações sem baixar resolução/qualidade (ícones do mapa com menos retângulos, sem água/areia sob rural/aeroporto, atalho de terreno plano na cidade). Medição no host (PC), não é FPS do Xbox/Android.
+
 ## Novidades v1.2.23
 
 ### Screenshots v1.2.23
