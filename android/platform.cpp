@@ -38,6 +38,7 @@
 #include <android/native_window.h>
 #include <android/input.h>
 #include <android/looper.h>
+#include <sys/stat.h> // v1.2.27 pasta musicas
 #include <android/log.h>
 #include <android/window.h>
 #include <aaudio/AAudio.h>
@@ -155,7 +156,7 @@ static void layout_locked(int w, int h) {
     add(CAR, "SAIR", -0.39f, -0.61f, 0.060f, XEX_PAD_Y, 0, YEL);
     add(CAR, "TIRO/USAR", -0.63f, -0.32f, 0.065f, XEX_PAD_RB);
     add(CAR, "BUZINA", -0.66f, -0.13f, 0.050f, XEX_PAD_LTHUMB);
-    add(CAR, "RADIO", -0.66f, -0.52f, 0.050f, XEX_PAD_RIGHT); // v1.2.23 troca estacao
+    add(CAR | HELI, "RADIO", -0.66f, -0.52f, 0.050f, XEX_PAD_RIGHT); // v1.2.27 troca musica
     // helicoptero
     add(HELI, "SOBE", -0.17f, -0.25f, 0.100f, 0, 2, GRN);
     add(HELI, "DESCE", -0.41f, -0.17f, 0.075f, 0, 1);
@@ -1485,6 +1486,14 @@ extern "C" void ANativeActivity_onCreate(ANativeActivity *activity,
                  activity->internalDataPath);
         setenv("CIDADE_LIVRE_SAVE", path, 1);
         LOGI("CIDADE_LIVRE_SAVE=%s", path);
+    }
+    if (activity->externalDataPath) { // v1.2.27 radio: .../files/musicas
+        char dir[512];
+        snprintf(dir, sizeof(dir), "%s/musicas",
+                 activity->externalDataPath);
+        mkdir(dir, 0770);
+        setenv("CIDADE_LIVRE_MUSIC", dir, 1);
+        LOGI("CIDADE_LIVRE_MUSIC=%s", dir);
     }
     apply_immersive(activity);
 

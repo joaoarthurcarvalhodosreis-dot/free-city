@@ -58,6 +58,24 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.27
+
+### Screenshots v1.2.27
+
+> Capturas do **host (PC)**, não do Xbox 360 nem do Android.
+
+![Rádio com músicas do jogador no HUD do carro — captura do host (PC)](screenshots/v1.2.27-radio-host.svg)
+
+*Rádio MINHAS MÚSICAS no carro (host/PC).*
+
+- **Rádio novo, só com músicas do jogador:** as estações sintetizadas (Funk/Rock/Sertanejo/Notícias) foram removidas. O rádio toca os WAVs da pasta `musicas/` — `01.wav` até `99.wav` (PCM 16 bits ou IMA ADPCM, mono/estéreo, 8–48 kHz), transplantado da fonte v1.2.17-radio.
+- **Onde colocar:** Xbox 360 = pasta `musicas/` ao lado do `default.xex` (`FreeCity/musicas/01.wav`...); Android = `Android/data/com.cidadelivre.game/files/musicas/` (a pasta é criada ao abrir o jogo).
+- **Controles:** D-pad esquerda/direita no carro/helicóptero (Android: botão touch RADIO) troca de faixa, com DESLIGADO no ciclo. Aceita lacunas na numeração (ex.: `01.wav` e `03.wav` sem `02.wav`), salva a última faixa, avança sozinho no fim da música e pausa ao sair do veículo ou abrir menu/mapa.
+- **Conversor:** `tools/preparar-musicas.bat` (com `ffmpeg.exe` na pasta das suas músicas) converte MP3/M4A/OGG/FLAC/WMA/WAV para `musicas/01.wav`..`99.wav` em IMA ADPCM estéreo 48 kHz (~2,9 MB/min), com limite de 99 e aviso de erro por arquivo. Também vai no pacote Xbox, em `FreeCity/tools/`.
+- Sem nenhuma música na pasta, o jogo segue normal e o rádio avisa "SEM MUSICAS". Save ganha só a linha tolerante `radiomusica` (faixa salva); Title ID e protocolo v7 inalterados.
+
+Logo, ícone e arte da capa: Balbino.
+
 ## Novidades v1.2.26
 
 ### Screenshots v1.2.26
