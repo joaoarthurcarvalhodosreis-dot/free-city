@@ -1,5 +1,8 @@
-// Radio do carro v1.2.27 (transplante da fonte v1.2.17-radio do
-// Arthur): SOMENTE musicas do jogador, musicas/01.wav .. 99.wav
+// Radio do carro v1.2.28 (transplante da fonte v1.2.17-radio do
+// Arthur): SOMENTE musicas do jogador, 01.wav .. 99.wav. Android le
+// pastas publicas acessiveis (Download/FreeCity/musicas e
+// Music/FreeCity), sem depender de Android/data; a copia interna
+// sincronizada pelo Java e so reserva. Xbox: FreeCity/musicas.
 // (PCM 16 bits ou IMA ADPCM, mono/estereo, 8-48 kHz). Sem estacoes
 // sintetizadas. Lacunas na numeracao sao aceitas (01 e 03 sem 02).
 // WAV e little-endian e o Xbox 360 e big-endian: ler byte a byte.
@@ -9,6 +12,7 @@ static struct Radio {
     FILE *f = nullptr;
     int count = -1;      // -1 = ainda nao escaneou a pasta
     int list[99] = {};   // numeros de arquivo encontrados (1..99)
+    int list_src[99] = {}; // pasta de cada faixa (prioridade)
     int idx = -1;        // posicao em list[]; -1 = desligado
     int track = 0;       // numero do arquivo tocando; 0 = desligado
     int fmt = 0, ch = 0, block = 0, n = 0, pos = 0;
@@ -23,38 +27,65 @@ static uint32_t radio_le(const uint8_t *p, int n) {
     while (n--) v = v << 8 | p[n];
     return v;
 }
-static void radio_path(char *out, size_t size, int i) {
+// Pastas em ordem de prioridade. No Android as duas primeiras sao
+// publicas e visiveis no gerenciador de arquivos; a terceira e a
+// copia interna (Android/data/.../files/musicas) sincronizada via
+// MediaStore pelo MainActivity, para quando o acesso direto ao
+// caminho publico e bloqueado pelo armazenamento com escopo.
+static const char *radio_dir(int src) {
 #ifdef ANDROID
+    if (src == 0) return "/storage/emulated/0/Download/FreeCity/musicas";
+    if (src == 1) return "/storage/emulated/0/Music/FreeCity";
     const char *dir = getenv("CIDADE_LIVRE_MUSIC");
-    snprintf(out, size, "%s/%02d.wav", dir ? dir : ".", i);
+    return dir ? dir : ".";
 #elif defined(HOST_TEST)
+    if (src == 0) return getenv("CIDADE_LIVRE_MUSIC_PUBLIC1");
+    if (src == 1) return getenv("CIDADE_LIVRE_MUSIC_PUBLIC2");
     const char *dir = getenv("CIDADE_LIVRE_MUSIC");
-    if (dir) snprintf(out, size, "%s/%02d.wav", dir, i);
-    else snprintf(out, size, "musicas/%02d.wav", i);
+    return dir ? dir : "musicas";
 #else
-    snprintf(out, size, "game:/musicas/%02d.wav", i);
+    (void)src;
+    return "game:/musicas";
 #endif
+}
+static int radio_src_count() {
+#if defined(ANDROID) || defined(HOST_TEST)
+    return 3;
+#else
+    return 1;
+#endif
+}
+static void radio_path(char *out, size_t size, int i, int src) {
+    const char *dir = radio_dir(src);
+    if (!dir || !dir[0]) { if (size) out[0] = 0; return; }
+    snprintf(out, size, "%s/%02d.wav", dir, i);
 }
 // Escaneia 01..99 aceitando lacunas. Devolve quantas existem.
 static int radio_scan() {
     Radio &r = g_radio;
     r.count = 0;
-    char path[256];
+    char path[512];
     for (int i = 1; i <= 99; i++) {
-        radio_path(path, sizeof(path), i);
-        FILE *f = fopen(path, "rb");
-        if (!f) continue;
-        fclose(f);
-        r.list[r.count++] = i;
+        for (int src = 0; src < radio_src_count(); src++) {
+            radio_path(path, sizeof(path), i, src);
+            if (!path[0]) continue;
+            FILE *f = fopen(path, "rb");
+            if (!f) continue;
+            fclose(f);
+            r.list[r.count] = i;
+            r.list_src[r.count] = src;
+            r.count++;
+            break; // primeira pasta com a faixa vence
+        }
     }
     return r.count;
 }
-static bool radio_open_file(int i) {
+static bool radio_open_file(int i, int src) {
     Radio &r = g_radio;
     if (r.f) fclose(r.f);
     r.f = nullptr;
-    char path[256];
-    radio_path(path, sizeof(path), i);
+    char path[512];
+    radio_path(path, sizeof(path), i, src);
     r.f = fopen(path, "rb");
     r.n = r.pos = r.fmt = 0; r.left = 0; r.frac = 0;
     uint8_t h[16];
@@ -92,7 +123,7 @@ static bool radio_select(int idx, int dir) {
     }
     for (int tries = 0; tries < r.count; tries++) {
         int j = ((idx + dir * tries) % r.count + r.count) % r.count;
-        if (radio_open_file(r.list[j])) {
+        if (radio_open_file(r.list[j], r.list_src[j])) {
             r.idx = j; r.track = r.list[j];
             return true;
         }
@@ -104,7 +135,7 @@ static bool radio_select(int idx, int dir) {
 // sumiu da pasta, vai p/ a proxima existente (ou a primeira).
 static void radio_start_saved(int saved) {
     Radio &r = g_radio;
-    if (r.count < 0) radio_scan();
+    if (r.count <= 0) radio_scan(); // reescaneia: pasta pode ter ganho musicas
     if (saved <= 0 || r.count <= 0) { radio_select(-1, 1); return; }
     int idx = 0;
     while (idx < r.count && r.list[idx] < saved) idx++;
@@ -114,7 +145,7 @@ static void radio_start_saved(int saved) {
 // D-pad/touch: cicla desligado -> faixas -> desligado.
 static void radio_cycle_user(int dir) {
     Radio &r = g_radio;
-    if (r.count < 0) radio_scan();
+    if (r.count <= 0 || r.idx < 0) radio_scan(); // pega musicas novas ao religar
     if (r.count <= 0) { radio_select(-1, 1); return; }
     int next = r.idx + dir;
     if (next >= r.count) next = -1;

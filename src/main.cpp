@@ -6030,7 +6030,7 @@ static int g_life_idx = 0, g_life_sel = 0;
 static char g_life_result[96] = "";
 static void draw_life_world(); // definida junto do desenho 3D
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.27";
+static const char *VERSION = "V1.2.28";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -10280,8 +10280,13 @@ static bool radio_in_car() {
 static void radio_announce() {
     char m[80];
     if (g_radio.count <= 0)
+#ifdef ANDROID
         snprintf(m, sizeof(m),
-                 "RADIO: SEM MUSICAS (PASTA MUSICAS/01.WAV)");
+                 "RADIO: SEM MUSICAS (DOWNLOAD/FREECITY/MUSICAS/01.WAV)");
+#else
+        snprintf(m, sizeof(m),
+                 "RADIO: SEM MUSICAS (MUSICAS/01.WAV)");
+#endif
     else if (g_radio.idx < 0)
         snprintf(m, sizeof(m), "RADIO DESLIGADO");
     else
@@ -10300,14 +10305,22 @@ static void radio_cycle(int dir) {
 // faixa salva; sai/menu -> pausa; fim da faixa -> salva a nova.
 static void radio_tick() {
     bool inside = radio_in_car() && !g_audio_muted;
-    if (inside && g_radio.count < 0) {
-        radio_start_saved(g_radio_track);
-        if (g_radio.track != g_radio_track) {
-            g_radio_track = g_radio.track;
-            save_game();
+    // Sem musicas ainda: reescaneia a cada 2 s (a sincronizacao das
+    // pastas publicas no Android pode terminar depois de entrar no
+    // carro), sem varrer 99 arquivos por quadro.
+    static float rescan_t = 0;
+    if (inside && g_radio.count <= 0) {
+        rescan_t -= g_frame_dt;
+        if (rescan_t <= 0) {
+            rescan_t = 2.0f;
+            radio_start_saved(g_radio_track);
+            if (g_radio.track != g_radio_track) {
+                g_radio_track = g_radio.track;
+                save_game();
+            }
+            if (g_radio.count > 0) radio_announce();
         }
-        if (g_radio.count > 0) radio_announce();
-    }
+    } else rescan_t = 0;
     g_radio.playing = inside;
     if (g_radio.dirty) {
         g_radio.dirty = false;
@@ -29762,7 +29775,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.27", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.28", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -30653,6 +30666,7 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.28 - RADIO ANDROID EM PASTA PUBLICA: COLOQUE 01.WAV ATE 99.WAV EM DOWNLOAD/FREECITY/MUSICAS OU MUSIC/FREECITY (SEM PRECISAR DE ANDROID/DATA). AO ABRIR, O JOGO CRIA AS PASTAS E PEDE PERMISSAO DE AUDIO PARA LER AS MUSICAS; ACEITE A PERMISSAO. XBOX IGUAL: FREECITY/MUSICAS AO LADO DO DEFAULT.XEX.",
     "V1.2.27 - RADIO NOVO: SO MUSICAS DO JOGADOR (PASTA MUSICAS/01.WAV ATE 99.WAV NO XBOX E NO ANDROID), SEM ESTACOES SINTETIZADAS. D-PAD ESQ/DIR OU BOTAO RADIO (TOUCH) TROCA DE FAIXA, COM DESLIGADO NO CICLO; ACEITA LACUNAS NA NUMERACAO, SALVA A ULTIMA FAIXA, AVANCA SOZINHO NO FIM E PAUSA AO SAIR DO VEICULO/MENU. CONVERSOR PREPARAR-MUSICAS.BAT NAS FERRAMENTAS. SEM MUSICA NA PASTA O JOGO SEGUE NORMAL.",
     "V1.2.26 - MENUS NOVOS NO ESTILO DAS REFERENCIAS: PAINEL PRETO COM BORDA VERDE, LOGO FREE CITY DA CAPA NO MENU INICIAL, SELECAO VERDE-ESCURA COM SETA, GRUPOS A DIREITA, RODAPE DE CONTROLES, FONTE OSWALD SUAVE E PAINEL EM TELA CHEIA EM TODOS OS MENUS (INICIAL, ONLINE, PAUSA, OPCOES, MAPA, LOJAS, CASSINO E AJUDA); CELULAR CONTINUA PAINEL MENOR. MENU INICIAL COM INICIAR JOGO, MULTIPLAYER (LAN/ONLINE DENTRO), NOVIDADES, PROCURAR ATUALIZACAO E CREDITOS, SEM AUTOTESTE TLS. PAUSA SEM PERSONAGEM/NOVIDADES/CREDITOS; LOJA DE ROUPAS NO MAPA (RB NA PORTA) COM CAMISA/CALCA/BONE. TEXTO VELHO DO APK CORRIGIDO. ARTE DA CAPA: BALBINO.",
     "V1.2.25 - AGUA DO MAR RESTAURADA (SEM FUNDO BRANCO), AVIAO SO DENTRO DO AEROPORTO (SEM AVIAO NO PIER) E AVIAO NO MAR AFUNDA/EJETA. ARTE DA CAPA: BALBINO.",
@@ -44666,7 +44680,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.27") == 0;
+                                    strcmp(VERSION, "V1.2.28") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -45287,7 +45301,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -45393,7 +45407,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -45491,7 +45505,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -45810,7 +45824,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -46180,7 +46194,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 10 &&
                                     RACE_COURSE_N == 3;
@@ -46455,7 +46469,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -46612,7 +46626,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -46810,7 +46824,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -47024,8 +47038,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.27") &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.28") &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -47214,7 +47228,7 @@ int main(int, char **) {
                                                     flash_ok &&
                                                     interp_ok &&
                                                     strcmp(VERSION,
-                                                           "V1.2.27") == 0;
+                                                           "V1.2.28") == 0;
                                     printf("HOSTCHECK v1217 transito=%d "
                                            "rua=%d teto=%d salto=%.3f aliado=%.3f "
                                            "interp=%d %s\n",
@@ -47432,7 +47446,7 @@ int main(int, char **) {
                                         door_ok && buy_ok &&
                                         back_ok && opt_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.27") == 0;
+                                               "V1.2.28") == 0;
                                     printf("HOSTCHECK v1220 casa=%d "
                                            "salao=%d vidro=%d porta=%d "
                                            "compra=%d volta=%d "
@@ -47690,7 +47704,7 @@ int main(int, char **) {
                                         pack_ok && nitro_ok &&
                                         save_ok && old_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.27") == 0 &&
+                                               "V1.2.28") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1221 "
                                            "abre=%d cor=%d max=%d "
@@ -47741,8 +47755,8 @@ int main(int, char **) {
                                     draw_scene();
                                     dump_bmp("host-v1222-carro.bmp");
                                     bool v1222_ok =
-                                        strcmp(VERSION, "V1.2.27") == 0 &&
-                                        strstr(CHANGELOG[0], "V1.2.27") &&
+                                        strcmp(VERSION, "V1.2.28") == 0 &&
+                                        strstr(CHANGELOG[0], "V1.2.28") &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1222 carro=%d %s\n",
                                            v1222_ok, v1222_ok ? "OK" : "FAIL");
@@ -48219,7 +48233,7 @@ int main(int, char **) {
                                         wr.y > 1.1f &&
                                         wr.y < 1.8f &&
                                         strcmp(VERSION,
-                                               "V1.2.27") == 0 &&
+                                               "V1.2.28") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1223 "
                                            "pulso=%d fwd=%.2f "
@@ -48694,8 +48708,8 @@ int main(int, char **) {
                                 menu_mp_ok && menu_lan_ok && menu_pause_ok &&
                                 menu_opt_ok && menu_phone_ok &&
                                 menu_map_ok &&
-                                strcmp(VERSION, "V1.2.27") == 0 &&
-                                strstr(CHANGELOG[0], "V1.2.27") &&
+                                strcmp(VERSION, "V1.2.28") == 0 &&
+                                strstr(CHANGELOG[0], "V1.2.28") &&
                                 strstr(CHANGELOG[0], "MUSICAS");
                             printf("HOSTCHECK v1226 inicial=%d mp=%d lan=%d "
                                    "pausa=%d opcoes=%d celular=%d "
@@ -48786,8 +48800,8 @@ int main(int, char **) {
                                 g_radio.playing = false;
                                 bool v1227_ok = gap_ok && mix_ok &&
                                     off_ok && cyc_ok &&
-                                    strcmp(VERSION, "V1.2.27") == 0 &&
-                                    strstr(CHANGELOG[0], "V1.2.27") &&
+                                    strcmp(VERSION, "V1.2.28") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.28") &&
                                     strstr(CHANGELOG[0], "MUSICAS");
                                 printf("HOSTCHECK v1227 faixas=%d "
                                        "lacuna=%d mix=%.2f off=%d "
@@ -48796,6 +48810,47 @@ int main(int, char **) {
                                        off_ok, cyc_ok,
                                        v1227_ok ? "OK" : "FAIL");
                                 if (!v1227_ok) return 127;
+                                // v1.2.28 pastas publicas Android:
+                                // Download vence Music, que vence a
+                                // copia interna; lacunas aceitas.
+                                {
+                                    system("mkdir -p /tmp/fc1228-download /tmp/fc1228-music");
+                                    mk_wav("/tmp/fc1228-download/02.wav", 520);
+                                    mk_wav("/tmp/fc1228-music/02.wav", 620);
+                                    mk_wav("/tmp/fc1228-music/04.wav", 720);
+                                    setenv("CIDADE_LIVRE_MUSIC_PUBLIC1",
+                                           "/tmp/fc1228-download", 1);
+                                    setenv("CIDADE_LIVRE_MUSIC_PUBLIC2",
+                                           "/tmp/fc1228-music", 1);
+                                    // interna continua /tmp/fc1227-musicas (01+03)
+                                    g_radio.count = -1; g_radio.idx = -1;
+                                    radio_start_saved(2);
+                                    bool pub_ok = g_radio.count == 4 &&
+                                        g_radio.list[0] == 1 &&
+                                        g_radio.list[1] == 2 &&
+                                        g_radio.list[2] == 3 &&
+                                        g_radio.list[3] == 4 &&
+                                        g_radio.list_src[0] == 2 &&
+                                        g_radio.list_src[1] == 0 &&
+                                        g_radio.list_src[2] == 2 &&
+                                        g_radio.list_src[3] == 1 &&
+                                        g_radio.track == 2;
+                                    bool v1228_ok = pub_ok &&
+                                        strcmp(VERSION, "V1.2.28") == 0 &&
+                                        strstr(CHANGELOG[0], "V1.2.28") &&
+                                        strstr(CHANGELOG[0], "DOWNLOAD/FREECITY/MUSICAS");
+                                    printf("HOSTCHECK v1228 publicas=%d "
+                                           "prioridade=%d/%d/%d/%d %s\n",
+                                           g_radio.count,
+                                           g_radio.list_src[0],
+                                           g_radio.list_src[1],
+                                           g_radio.list_src[2],
+                                           g_radio.list_src[3],
+                                           v1228_ok ? "OK" : "FAIL");
+                                    unsetenv("CIDADE_LIVRE_MUSIC_PUBLIC1");
+                                    unsetenv("CIDADE_LIVRE_MUSIC_PUBLIC2");
+                                    if (!v1228_ok) return 128;
+                                }
                             }
 
                         }

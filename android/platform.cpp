@@ -1487,13 +1487,21 @@ extern "C" void ANativeActivity_onCreate(ANativeActivity *activity,
         setenv("CIDADE_LIVRE_SAVE", path, 1);
         LOGI("CIDADE_LIVRE_SAVE=%s", path);
     }
-    if (activity->externalDataPath) { // v1.2.27 radio: .../files/musicas
+    // v1.2.28 radio: pastas publicas Download/FreeCity/musicas e
+    // Music/FreeCity (criadas pelo MainActivity via MediaStore; aqui
+    // so tentativa direta, que funciona em Android antigo). A copia
+    // interna sincronizada e a reserva lida via CIDADE_LIVRE_MUSIC.
+    mkdir("/storage/emulated/0/Download/FreeCity", 0770);
+    mkdir("/storage/emulated/0/Download/FreeCity/musicas", 0770);
+    mkdir("/storage/emulated/0/Music/FreeCity", 0770);
+    if (activity->externalDataPath) {
         char dir[512];
         snprintf(dir, sizeof(dir), "%s/musicas",
                  activity->externalDataPath);
         mkdir(dir, 0770);
         setenv("CIDADE_LIVRE_MUSIC", dir, 1);
-        LOGI("CIDADE_LIVRE_MUSIC=%s", dir);
+        LOGI("CIDADE_LIVRE_MUSIC=%s (reserva; publicas: "
+             "Download/FreeCity/musicas e Music/FreeCity)", dir);
     }
     apply_immersive(activity);
 

@@ -90,7 +90,7 @@ echo "== clang: $("$CLANG" --version | head -1)"
 
 # ------------------------------------------------------------- LAN source
 LAN_SRC="$ROOT/src/lan_net.cpp"
-APK_NAME="FreeCity-1.2.27.apk"
+APK_NAME="FreeCity-1.2.28.apk"
 if [ ! -f "$LAN_SRC" ]; then
     if [ "${ALLOW_LAN_STUB:-0}" = "1" ]; then
         echo "!! src/lan_net.cpp missing: building with /tmp stub (NOT final)"
@@ -156,12 +156,10 @@ mkdir -p "$BUILD/classes" "$BUILD/dex"
     -d "$BUILD/classes" \
     "$ANDROID_DIR/java/com/cidadelivre/game/MainActivity.java" \
     "$ANDROID_DIR/java/com/cidadelivre/game/UpdateProvider.java"
+# todas as classes (inclui as anonimas do radio/atualizacao)
+mapfile -t CLASS_FILES < <(find "$BUILD/classes" -name '*.class' | sort)
 "$SDK_DIR/build-tools/34.0.0/d8" --lib "$ANDROID_JAR" --min-api 26 \
-    --output "$BUILD/dex" \
-    "$BUILD/classes/com/cidadelivre/game/MainActivity.class" \
-    "$BUILD/classes/com/cidadelivre/game/MainActivity\$1.class" \
-    "$BUILD/classes/com/cidadelivre/game/MainActivity\$2.class" \
-    "$BUILD/classes/com/cidadelivre/game/UpdateProvider.class"
+    --output "$BUILD/dex" "${CLASS_FILES[@]}"
 
 # ---------------------------------------------------------------- package
 echo "== packaging APK"

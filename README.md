@@ -58,6 +58,23 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.28
+
+### Screenshots v1.2.28
+
+> Capturas do **host (PC)**, não do Xbox 360 nem do Android.
+
+![Rádio com músicas do jogador no HUD do carro — captura do host (PC)](screenshots/v1.2.28-radio-host.svg)
+
+*Rádio MINHAS MÚSICAS no carro (host/PC).*
+
+- **Rádio Android em pasta pública (correção):** não precisa mais de `Android/data` (muitos aparelhos bloqueiam o acesso). Coloque `01.wav` até `99.wav` em **`Download/FreeCity/musicas/`** ou em **`Music/FreeCity/`**, visíveis no gerenciador de arquivos.
+- **Como usar no Android:** 1) abra o jogo uma vez — ele cria as pastas e pede **permissão de áudio**; aceite. 2) copie os WAVs numerados (`01.wav`, `02.wav`...) para `Download/FreeCity/musicas/` (ou `Music/FreeCity/`). 3) entre num carro e aperte o botão **RADIO**. Se as duas pastas tiverem a mesma faixa, a de Download vence.
+- Por dentro, o jogo lê as pastas públicas direto e também sincroniza as faixas para uma cópia interna de reserva (o Android atual bloqueia caminho direto em alguns aparelhos). Sem permissão de áudio, o rádio fica sem músicas e o jogo segue normal.
+- **Xbox igual:** `FreeCity/musicas/` ao lado do `default.xex`. Conversor `tools/preparar-musicas.bat` atualizado com o caminho novo. Save, Title ID `434C5631` e protocolo v7 inalterados.
+
+Logo, ícone e arte da capa: Balbino.
+
 ## Novidades v1.2.27
 
 ### Screenshots v1.2.27

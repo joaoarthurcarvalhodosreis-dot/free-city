@@ -1,10 +1,10 @@
 @echo off
-rem Free City v1.2.27 - preparar musicas do radio do carro.
+rem Free City v1.2.28 - preparar musicas do radio do carro.
 rem Coloque este arquivo e o ffmpeg.exe na pasta das suas musicas
 rem (mp3/m4a/ogg/flac/wma/wav) e abra. Gera musicas\01.wav..99.wav
 rem em IMA ADPCM estereo 48 kHz (~2,9 MB/min). Depois copie a pasta
 rem musicas para: Xbox = ao lado do default.xex (FreeCity\musicas);
-rem Android = Android\data\com.cidadelivre.game\files\musicas
+rem Android = Download\FreeCity\musicas (ou Music\FreeCity)
 setlocal EnableDelayedExpansion
 where ffmpeg >nul 2>nul
 if errorlevel 1 if not exist ffmpeg.exe (
