@@ -58,6 +58,16 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.30
+
+Todos os **41 modelos** do pacote `cidade-livre-modelos` entraram no jogo, sem exceção: veículos (moto, bicicleta, barco, jetski, helicóptero, tanque, trem locomotiva/vagão), armas (RPG, minigun, faca, granada, molotov, C4, fumígena) e mundo (casas, interiores, postes, semáforo, banco, lixeira, caçamba, palmeira, cachorro, gato, pombo, tubarão, esgoto, bueiro, metrô vagão/estação, terminal, torre, hangar, avião pequeno, pista e biruta). Geometria e cores dos GLBs exatas, sem decimação, só escala uniforme e animação por parte (rodas, guidão, rotor, portas, pernas, asas, cauda). LOD declarado: modelo completo até 150 m (modelos grandes até 260 m); além disso vale o fog/silhueta existente. Onde não havia sistema, foi criado: trem de superfície na borda rural, animais ambiente na praça, sala modelo na casa, terminal/torre/biruta no aeroporto e casas sobrado/praia no mundo.
+
+Logo, ícone e arte da capa: Balbino.
+
+### Screenshots v1.2.30
+
+![Modelos novos — captura do host (PC)](screenshots/v1.2.30-modelos-host.svg)
+
 ## Novidades v1.2.29
 
 Gráficos novos em **OPÇÕES > GRÁFICOS** (Desligado/Leve/Completo, padrão Leve): procedural noise, normal mapping e roughness aproximados, ambient occlusion, sombras direcionais suaves, subsurface scattering aproximado, reflexo planar e caustics na água, fresnel rim light, neblina volumétrica, emissive bloom e ACES filmic tone mapping. Como o renderer é por software (sem shaders/GPU no Xbox 360/Android), várias técnicas são aproximações por cor e profundidade; sob carga, bloom/caustics cedem sozinhos para manter o FPS.
