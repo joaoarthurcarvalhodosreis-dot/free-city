@@ -90,7 +90,7 @@ echo "== clang: $("$CLANG" --version | head -1)"
 
 # ------------------------------------------------------------- LAN source
 LAN_SRC="$ROOT/src/lan_net.cpp"
-APK_NAME="FreeCity-1.2.30.apk"
+APK_NAME="FreeCity-1.2.31.apk"
 if [ ! -f "$LAN_SRC" ]; then
     if [ "${ALLOW_LAN_STUB:-0}" = "1" ]; then
         echo "!! src/lan_net.cpp missing: building with /tmp stub (NOT final)"
@@ -132,11 +132,11 @@ cp -r "$ANDROID_DIR/res/." "$BUILD/res/"
 echo "icon: android/res (logo da capa)"
 
 # ---------------------------------------------------------------- compile
-echo "== compiling libmain.so (arm64-v8a, -O2)"
+echo "== compiling libmain.so (arm64-v8a, -O3 v1.2.31)"
 # v1.2.0: as fachadas HD vem compactadas (miniz tinfl, em C)
-"${CLANG%++}" -O2 -fPIC -c "$ROOT/src/miniz/miniz_tinfl.c" \
+"${CLANG%++}" -O3 -fPIC -c "$ROOT/src/miniz/miniz_tinfl.c" \
     -I"$ROOT/src" -o "$BUILD/miniz_tinfl.o"
-"$CLANG" -O2 -std=gnu++17 -DANDROID -include miniz/miniz_tinfl.h \
+"$CLANG" -O3 -ffp-contract=fast -fno-math-errno -std=gnu++17 -DANDROID -include miniz/miniz_tinfl.h \
     -I"$ANDROID_DIR/include" -I"$ROOT/src" \
     -Wall -fPIC -shared -static-libstdc++ \
     -o "$BUILD/libmain.so" \

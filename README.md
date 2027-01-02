@@ -58,6 +58,16 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.31
+
+Otimização após a foto do aeroporto a 12 FPS no Android e cores lavadas: todos os 41 modelos mantidos, com LOD/culling mais cedo sob carga, triângulos minúsculos longe descartados, transformação dos modelos sem trigonometria repetida, vegetação e pós-processo mais leves (bloom e chão Poly Haven só no modo Completo) e cortes adaptativos mais rápidos. Paleta corrigida com mais saturação e contraste, ACES com menos exposição, menos névoa e vinheta mais leve.
+
+Logo, ícone e arte da capa: Balbino.
+
+### Screenshots v1.2.31
+
+![Aeroporto otimizado — captura do host (PC)](screenshots/v1.2.31-aeroporto-host.svg)
+
 ## Novidades v1.2.30
 
 Todos os **41 modelos** do pacote `cidade-livre-modelos` entraram no jogo, sem exceção: veículos (moto, bicicleta, barco, jetski, helicóptero, tanque, trem locomotiva/vagão), armas (RPG, minigun, faca, granada, molotov, C4, fumígena) e mundo (casas, interiores, postes, semáforo, banco, lixeira, caçamba, palmeira, cachorro, gato, pombo, tubarão, esgoto, bueiro, metrô vagão/estação, terminal, torre, hangar, avião pequeno, pista e biruta). Geometria e cores dos GLBs exatas, sem decimação, só escala uniforme e animação por parte (rodas, guidão, rotor, portas, pernas, asas, cauda). LOD declarado: modelo completo até 150 m (modelos grandes até 260 m); além disso vale o fog/silhueta existente. Onde não havia sistema, foi criado: trem de superfície na borda rural, animais ambiente na praça, sala modelo na casa, terminal/torre/biruta no aeroporto e casas sobrado/praia no mundo.
