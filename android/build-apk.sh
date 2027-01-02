@@ -124,56 +124,12 @@ STUB
 fi
 
 # ------------------------------------------------------------------- icon
-# Simple procedural launcher icon (skyline + sun + road), raw PNG writer
-# so no PIL dependency. Sizes: mdpi..xxxhdpi.
-python3 - "$BUILD/res" <<'PY'
-import os, struct, sys, zlib
-base = sys.argv[1]
-def png(path, w, h, rows):
-    def chunk(tag, data):
-        c = struct.pack(">I", len(data)) + tag + data
-        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-    raw = b"".join(b"\x00" + bytes(r) for r in rows)
-    data = (b"\x89PNG\r\n\x1a\n"
-            + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 9))
-            + chunk(b"IEND", b""))
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    open(path, "wb").write(data)
-def icon(size):
-    rows = []
-    buildings = [(0.04,0.38,0.20),(0.22,0.55,0.38),(0.42,0.30,0.58),
-                 (0.62,0.48,0.78),(0.80,0.35,0.96)]  # x0, top, x1 (fractions)
-    for y in range(size):
-        fy = y / size
-        row = bytearray()
-        for x in range(size):
-            fx = x / size
-            # sky gradient
-            r, g, b = int(30+70*fy), int(90+60*fy), int(190-40*fy)
-            # sun
-            if (fx-0.78)**2 + (fy-0.20)**2 < 0.012:
-                r, g, b = 255, 200, 60
-            # buildings with lit windows
-            for i,(x0,top,x1) in enumerate(buildings):
-                if x0 <= fx < x1 and top <= fy < 0.82:
-                    r, g, b = 35+i*12, 40+i*10, 70+i*14
-                    wx = int(fx*40) % 3; wy = int(fy*40) % 3
-                    if wx == 0 and wy == 0:
-                        r, g, b = 255, 220, 120
-            # road
-            if fy >= 0.82:
-                r, g, b = 45, 45, 50
-                if 0.895 <= fy < 0.915 and int(fx*12) % 2 == 0:
-                    r, g, b = 255, 255, 255
-            row += bytes((r, g, b, 255))
-        rows.append(row)
-    return rows
-for name, size in [("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),
-                   ("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)]:
-    png(os.path.join(base, name, "ic_launcher.png"), size, size, icon(size))
-print("icon generated")
-PY
+# Launcher icon: logo FREE CITY da capa (arte da capa: Balbino),
+# mipmaps versionados em android/res/ (mdpi..xxxhdpi, normal+redondo).
+rm -rf "$BUILD/res"
+mkdir -p "$BUILD/res"
+cp -r "$ANDROID_DIR/res/." "$BUILD/res/"
+echo "icon: android/res (logo da capa)"
 
 # ---------------------------------------------------------------- compile
 echo "== compiling libmain.so (arm64-v8a, -O2)"

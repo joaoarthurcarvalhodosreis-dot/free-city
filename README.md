@@ -74,6 +74,7 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 
 - **Água do mar restaurada:** a v1.2.24 pulava faixas inteiras do anel de água perto do aeroporto/norte e o fundo branco aparecia no lugar da água (foto do Arthur). Agora a água é desenhada em tiles de 48 m cobrindo todo o mar (leste, sul, oeste e cantos do norte), com cristas de onda perto da câmera.
 - **Avião só dentro do aeroporto:** removidos o avião pilotável, a pista e os ícones do pier/porto. Aviões acessíveis só no hangar/pátio do aeroporto; aeronaves passando no céu continuam ambiente, não acessíveis.
+- **Ícone do app Android:** logo FREE CITY da capa (arte da capa: Balbino) em todos os tamanhos (mipmap mdpi–xxxhdpi, normal e redondo).
 - **Avião no mar não anda como carro:** pousar/cair na água danifica, perde tração, afunda e ejeta o jogador nadando; não decola da água.
 
 Arte da capa: Balbino.
