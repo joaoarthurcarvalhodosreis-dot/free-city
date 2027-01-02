@@ -1417,6 +1417,7 @@ static void quad_world(const V3 &a, const V3 &b, const V3 &c, const V3 &d, uint3
 
 // v1.2.0 fachadas e decalques do Downtown City MegaKit
 #include "facades.h"
+#include "ui_assets.h" // v1.2.26 menus
 // screen-space 3D line (tracers); skipped if either end is behind the camera
 static void line_world_band(const V3 &a, const V3 &b, uint32_t color,
                             int clip_y0, int clip_y1) {
@@ -1683,6 +1684,55 @@ static void rect2d(int x, int y, int w, int h, uint32_t color, int alpha = 255) 
     }
     rect2d_band(x, y, w, h, color, alpha, 0, g_rh);
 }
+
+// ---- v1.2.26 menus (referencias do Arthur): painel preto, borda
+// verde fina, selecao verde-escura com seta, grupos a direita e
+// rodape de controles. Mesma linguagem em todos os menus.
+static const uint32_t UI_BG = 0x050807, UI_BORDER = 0x2FBF4F,
+    UI_GREEN = 0x39E75F, UI_SEL_BG = 0x0E2E1B,
+    UI_MUTED = 0x8A9A90, UI_FOOTER = 0x9AA8A0,
+    UI_LINE = 0x1E3327, UI_WHITE = 0xFFFFFF;
+static void ui_panel(int x, int y, int w, int h, int alpha = 248) {
+    rect2d(x, y, w, h, UI_BORDER, 255);
+    rect2d(x + 1, y + 1, w - 2, h - 2, UI_BG, alpha);
+}
+// v1.2.26 (Arthur): menus em tela cheia; so o celular fica painel menor
+static void ui_full_panel(int alpha = 252) {
+    ui_panel(2, 2, g_rw - 4, g_rh - 4, alpha);
+}
+static void ui_selection(int x, int y, int w, int h) {
+    rect2d(x, y, w, h, UI_SEL_BG, 255);
+    rect2d(x, y, 3, h, UI_GREEN, 255);
+}
+static void ui_separator(int x, int y, int w) {
+    rect2d(x, y, w, 1, UI_LINE, 255);
+}
+// Logo FREE CITY da capa (arte: Balbino), paleta+alfa embutidos.
+static void draw_ui_logo(int cx, int y, int w) {
+    if (w < 24) w = 24;
+    int h = w * UI_LOGO_H / UI_LOGO_W;
+    int x0 = cx - w / 2;
+    for (int yy = 0; yy < h; yy++) {
+        int py = y + yy;
+        if (py < 0 || py >= g_rh) continue;
+        int sy = yy * UI_LOGO_H / h;
+        uint32_t *row = &g_fb[py * FB_STRIDE];
+        for (int xx = 0; xx < w; xx++) {
+            int px = x0 + xx;
+            if (px < 0 || px >= g_rw) continue;
+            int sx = xx * UI_LOGO_W / w;
+            int si = sy * UI_LOGO_W + sx;
+            int a4 = (si & 1) ? (UI_LOGO_ALPHA4[si >> 1] & 15)
+                              : (UI_LOGO_ALPHA4[si >> 1] >> 4);
+            if (!a4) continue;
+            const unsigned char *pal =
+                &UI_LOGO_PALETTE[UI_LOGO_INDEX[si] * 3];
+            uint32_t col = ((uint32_t)pal[0] << 16) |
+                           ((uint32_t)pal[1] << 8) | pal[2];
+            row[px] = blendc(row[px], col, a4 * 17);
+        }
+    }
+}
 // tiny 5x7 bitmap font, ASCII only (accents are written without marks)
 struct Glyph { char ch; const char *rows; };
 static const Glyph FONT[] = {
@@ -1798,7 +1848,11 @@ static void draw_text_band(int x, int y, const char *s, uint32_t color,
 }
 
 static void draw_text(int x, int y, const char *s, uint32_t color, int scale = 1) {
-    if (scale == 1 && text_res_scale() > 1.0f) {
+    if (scale >= 2) { // v1.2.26 fonte suave tambem no inteiro
+        draw_text_f((float)x, (float)y, s, color, (float)scale);
+        return;
+    }
+    if (scale == 1) { // v1.2.26 mesma fonte fina no texto pequeno
         draw_text_f((float)x, (float)y, s, color, text_res_scale());
         return;
     }
@@ -1822,13 +1876,61 @@ static float text_w_f(const char *s, float scale) {
     scale = text_scale_for(scale); // v3.24: largura acompanha a letra
     int n = 0;
     while (s[n]) n++;
-    return n ? n * 6.0f * scale - scale : 0.0f;
+    // Oswald condensada: avanco menor que a fonte pixel antiga
+    float adv = scale >= 1.0f ? 4.7f : 6.0f;
+    return n ? n * adv * scale - scale : 0.0f;
 }
 static void draw_text_f_band(float x, float y, const char *s, uint32_t color,
                              float scale, int alpha,
                              int clip_y0, int clip_y1) {
     scale = text_scale_for(scale); // v3.24
     if (scale < 0.5f) scale = 0.5f;
+    if (scale >= 1.0f) { // v1.2.26 fonte fina minimalista em tudo
+        int gw = (int)lroundf(4.3f * scale);
+        int gh = (int)lroundf(7.0f * scale);
+        if (gw < 1) gw = 1;
+        if (gh < 1) gh = 1;
+        for (int i = 0; s[i]; i++) {
+            unsigned char ch = (unsigned char)s[i];
+            if (ch < 32 || ch > 126) ch = '?';
+            const unsigned char *glyph =
+                &UI_GLYPH_ALPHA[(ch - 32) * UI_GLYPH_W * UI_GLYPH_H];
+            int gx = (int)lroundf(x + i * 4.7f * scale);
+            int gy = (int)lroundf(y);
+            for (int yy = 0; yy < gh; yy++) {
+                int py = gy + yy;
+                if (py < clip_y0 || py >= clip_y1) continue;
+                float fy = (yy + 0.5f) * UI_GLYPH_H / gh - 0.5f;
+                int y0 = (int)floorf(fy);
+                float ty = fy - y0;
+                uint32_t *row = &g_fb[py * FB_STRIDE];
+                for (int xx = 0; xx < gw; xx++) {
+                    int px = gx + xx;
+                    if (px < 0 || px >= g_rw) continue;
+                    float fx = (xx + 0.5f) * UI_GLYPH_W / gw - 0.5f;
+                    int x0 = (int)floorf(fx);
+                    float tx = fx - x0;
+                    float a = 0;
+                    for (int oy = 0; oy < 2; oy++)
+                        for (int ox = 0; ox < 2; ox++) {
+                            int sx = x0 + ox, sy = y0 + oy;
+                            if (sx < 0) sx = 0;
+                            if (sy < 0) sy = 0;
+                            if (sx >= UI_GLYPH_W) sx = UI_GLYPH_W - 1;
+                            if (sy >= UI_GLYPH_H) sy = UI_GLYPH_H - 1;
+                            a += glyph[sy * UI_GLYPH_W + sx] *
+                                 (ox ? tx : 1.0f - tx) *
+                                 (oy ? ty : 1.0f - ty);
+                        }
+                    // gamma: traco fino continua legivel na TV
+                    int aa = (int)(255.0f * powf(a / 255.0f, 0.65f) *
+                                   alpha / 255.0f);
+                    if (aa > 20) row[px] = blendc(row[px], color, aa);
+                }
+            }
+        }
+        return;
+    }
     for (int i = 0; s[i]; i++) {
         const char *rows = glyph_rows(s[i]);
         float gx = x + i * 6.0f * scale;
@@ -1863,8 +1965,7 @@ static void draw_text_f(float x, float y, const char *s, uint32_t color,
     draw_text_f_band(x, y, s, color, scale, alpha, 0, g_rh);
 }
 static void draw_text_shadow_f(float x, float y, const char *s, uint32_t color, float scale) {
-    float off = scale < 1.0f ? 1.0f : (float)lroundf(scale);
-    draw_text_f(x + off, y + off, s, 0x000000, scale, 160);
+    draw_text_f(x + 1, y + 1, s, 0x000000, scale, 110); // sombra minima
     draw_text_f(x, y, s, color, scale);
 }
 // v2.9: alpha text for fading toasts / discreet world labels
@@ -3146,7 +3247,7 @@ static inline float sine_lut(float phase) {
 static void sfx(float freq, float freq2, float dur, float vol, int kind) {
     int slot = -1;
     float quietest = 1e9f;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < 10; i++) { // g_voices[10]
         if (g_voices[i].t >= g_voices[i].dur) { slot = i; break; }
         float level = g_voices[i].vol *
                       (1.0f - g_voices[i].t / g_voices[i].dur);
@@ -3742,6 +3843,8 @@ static void gen_city() {
             else if (i == 9 && j == 12) kind = 12;  // praca
             else if (i == 13 && j == 9) kind = 13; // v1.2.20 loja de veiculos (salao de esquina)
             else if (i == 12 && j == 12) kind = 14; // v1.2.23 cassino
+            else if ((i == 7 && j == 7) || (i == 12 && j == 10))
+                kind = 16; // v1.2.26 loja de roupas
             else if ((i == 10 && j == 10) || (i == 6 && j == 8) ||
                      (i == 14 && j == 7) || (i == 8 && j == 13))
                 kind = 15; // v1.2.23 negocios compraveis
@@ -3869,7 +3972,8 @@ static void gen_city() {
                 add_tree(cx + 15, cz + 13, 0.9f);
             } else if (kind >= 2) { // shop: one wide low building + annex
                 add_building(i, j, cx, cz - 2.0f, 13.0f, 11.0f, 7.0f,
-                             kind == 2 ? 0x7FB069 : 0x8E6FB8, kind, h);
+                             kind == 2 ? 0x7FB069 :
+                             kind == 16 ? 0x26A69A : 0x8E6FB8, kind, h);
                 add_prop(i, j, 0, cx - 6, cz - 4, 7.0f, 1.6f, 1.2f, 1.1f, 0x78909C);
                 add_prop(i, j, 6, cx + 9.5f, cz + 13.2f, 0, 2.15f, 0.95f,
                          1.35f, CAR_COLS[h % 8]);
@@ -5876,6 +5980,10 @@ static int g_tuning_sel = 0; // v3.1 oficina menu cursor
 // ---- v1.2.23 vida na cidade: radio, negocios, cassino,
 // sobrevivencia (estado salvo em linhas tolerantes) ----
 static const float CASINO_X = 168.0f, CASINO_Z = 168.0f;
+// v1.2.26 loja de roupas fisica (Arthur): opcoes do antigo
+// PERSONAGEM da pausa, agora RB na porta da loja
+static const float CLOTH_X[2] = {-72.0f, 168.0f};
+static const float CLOTH_Z[2] = {-72.0f, 72.0f};
 static const int BIZ_N = 4;
 static const float BIZ_X[BIZ_N] = {72.0f, -120.0f, 264.0f, -24.0f};
 static const float BIZ_Z[BIZ_N] = {72.0f, -24.0f, -72.0f, 216.0f};
@@ -5919,7 +6027,7 @@ static int g_life_idx = 0, g_life_sel = 0;
 static char g_life_result[96] = "";
 static void draw_life_world(); // definida junto do desenho 3D
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.25";
+static const char *VERSION = "V1.2.26";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -9116,7 +9224,7 @@ static const Building *nearest_shop(float max_d) {
     float bd = max_d;
     for (int i = 0; i < g_nbuildings; i++) {
         const Building &b = g_buildings[i];
-        if (b.kind != 2 && b.kind != 3) continue;
+        if (b.kind != 2 && b.kind != 3 && b.kind != 16) continue;
         float d = len2_xz(b.x - P.x, b.z - P.z);
         if (d < bd) { bd = d; best = &b; }
     }
@@ -10077,14 +10185,13 @@ static void draw_tuning_menu() {
              SM(6, 3) + line_dy + SM(8, 4);
     if (bh > g_rh - 4) bh = g_rh - 4;
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0xFF9100);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_full_panel(245); // tela cheia
     int cy = by + pad_top;
-    draw_text_shadow_f(bx + pad_x, cy, "OFICINA DE TUNING", 0xFF9100, big);
+    draw_text_shadow_f(bx + pad_x, cy, "OFICINA DE TUNING", UI_WHITE, big);
     char money_buf[32];
     fmt_money(money_buf, sizeof(money_buf), P.money);
     draw_text_shadow_f(bx + bw - pad_x - text_w_f(money_buf, big), cy,
-                       money_buf, 0xFFE082, big);
+                       money_buf, UI_WHITE, big);
     cy += title_h + 2;
     char buf[96];
     snprintf(buf, sizeof(buf), "%s  VIDA %d/%d  NITRO %s",
@@ -10094,17 +10201,17 @@ static void draw_tuning_menu() {
         snprintf(buf, sizeof(buf), "%s  VIDA %d/%d  NITRO %d%%",
                  VEHICLE_NAMES[v.type], (int)v.hp, (int)veh_max_hp(v),
                  (int)v.nitro);
-    draw_text(bx + pad_x, cy, buf, 0xB9F6CA, 1);
+    draw_text(bx + pad_x, cy, buf, 0xC8D8CC, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy, "COR RODAS MOTOR FREIOS BLINDAGEM NITRO",
-              0x90A4AE, 1);
+              UI_FOOTER, 1);
     cy += line_dy + SM(6, 3);
     static const char *WHEEL_NAMES[4] = {"ORIGINAIS", "ESPORTIVAS",
                                          "CROMADAS", "PRETAS"};
     for (int i = 0; i < 8; i++) {
         if (i == g_tuning_sel)
-            rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                   title_h + 4, 0x37474F, 255);
+            ui_selection(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                   title_h + 4);
         int price = tuning_price(i, v);
         char price_buf[24];
         if (i == 7) price_buf[0] = 0;
@@ -10138,18 +10245,18 @@ static void draw_tuning_menu() {
                           i == g_tuning_sel ? ">" : " "); break;
         }
         draw_text_shadow_f(bx + pad_x, cy, buf,
-                           i == g_tuning_sel ? 0xFFCA28 : 0xFFFFFF, big);
+                           i == g_tuning_sel ? UI_GREEN : 0xFFFFFF, big);
         if (i == 0) // paint swatch preview
             rect2d(bx + bw - pad_x - SM(118, 70), cy, SM(18, 10),
                    title_h, v.color);
         if (price_buf[0])
             draw_text_shadow_f(bx + bw - pad_x - text_w_f(price_buf, big),
-                               cy, price_buf, 0xFFE082, big);
+                               cy, price_buf, UI_WHITE, big);
         cy += opt_dy;
     }
     cy += SM(6, 3);
     draw_text(bx + pad_x, cy, "D-PAD ESCOLHE  ESQ/DIR PREVIA  A COMPRA  B SAI",
-              0x90A4AE, 1);
+              UI_FOOTER, 1);
 }
 
 // ---- v1.2.23 vida na cidade: radio do carro, negocios,
@@ -10443,6 +10550,16 @@ static bool life_rb() {
         life_open(2, 0);
         return true;
     }
+    for (int i = 0; i < 2; i++) // v1.2.26 loja de roupas
+        if (len2_xz(P.x - CLOTH_X[i], P.z - (CLOTH_Z[i] + 14.5f)) <
+            6.5f) {
+            g_outfit_sel = 0;
+            for (int k = 0; k < 3; k++)
+                g_outfit_preview[k] = g_outfit[k];
+            g_overlay = OV_OUTFIT;
+            sfx(520, 780, 0.15f, 0.16f, 0);
+            return true;
+        }
     return false;
 }
 static void casino_slots(int bet) {
@@ -10939,17 +11056,16 @@ static void draw_life_menu() {
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
     uint32_t accent = g_life_kind == 0 ? 0xE040FB
                       : g_life_kind == 1 ? 0xFF9100 : 0x66BB6A;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, accent);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_full_panel(245); // tela cheia
     int cy = by + pad_top;
     const char *title = g_life_kind == 0 ? "CASSINO ROYALE"
                         : g_life_kind == 1 ? BIZ_NAMES[g_life_idx]
                                            : "SOBREVIVENCIA (PRACA)";
-    draw_text_shadow_f(bx + pad_x, cy, title, accent, big);
+    draw_text_shadow_f(bx + pad_x, cy, title, UI_WHITE, big);
     char money_buf[32];
     fmt_money(money_buf, sizeof(money_buf), P.money);
     draw_text_shadow_f(bx + bw - pad_x - text_w_f(money_buf, big),
-                       cy, money_buf, 0xFFE082, big);
+                       cy, money_buf, UI_WHITE, big);
     cy += title_h + 2;
     char buf[128];
     if (g_life_kind == 0 && g_bj_active) {
@@ -10993,17 +11109,17 @@ static void draw_life_menu() {
         snprintf(buf, sizeof(buf),
                  "ONDAS INFINITAS: RIVAIS E POLICIAIS. RECORDE %d",
                  g_wave_best);
-    draw_text(bx + pad_x, cy, buf, 0xB9F6CA, 1);
+    draw_text(bx + pad_x, cy, buf, 0xC8D8CC, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy,
               g_life_result[0] ? g_life_result
                                : "D-PAD ESCOLHE  A CONFIRMA  B SAI",
-              g_life_result[0] ? 0xFFEB3B : 0x90A4AE, 1);
+              g_life_result[0] ? 0xFFEB3B : UI_FOOTER, 1);
     cy += line_dy + SM(6, 3);
     for (int i = 0; i < rows; i++) {
         if (i == g_life_sel)
-            rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                   title_h + 4, 0x37474F, 255);
+            ui_selection(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                   title_h + 4);
         const char *cur = i == g_life_sel ? ">" : " ";
         if (g_life_kind == 0) {
             if (g_bj_active) {
@@ -11085,7 +11201,7 @@ static void draw_life_menu() {
                 snprintf(buf, sizeof(buf), "%s SAIR", cur);
         }
         draw_text_shadow_f(bx + pad_x, cy, buf,
-                           i == g_life_sel ? 0xFFCA28 : 0xFFFFFF,
+                           i == g_life_sel ? UI_GREEN : 0xFFFFFF,
                            big);
         cy += opt_dy;
     }
@@ -16756,21 +16872,20 @@ static void draw_phone_menu() {
     const int line_dy = small ? 8 : SM(11, 9);
     const int title_h = (int)ceilf(7.0f * big);
     const int opt_dy = title_h + (small ? 2 : SM(5, 3));
-    int bw = S(380);
+    int bw = S(300); // celular: painel menor (pedido Arthur)
     if (bw > g_rw - 2 * SM(8, 4)) bw = g_rw - 2 * SM(8, 4);
     const int pad_x = SM(18, 8), pad_top = SM(10, 5);
     int bh = pad_top + title_h + line_dy + SM(6, 3) + 5 * opt_dy +
              SM(6, 3) + line_dy + SM(8, 4);
     if (bh > g_rh - 4) bh = g_rh - 4;
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0x26A69A);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_panel(bx - 2, by - 2, bw + 4, bh + 4, 245);
     int cy = by + pad_top;
-    draw_text_shadow_f(bx + pad_x, cy, "CELULAR", 0x26A69A, big);
+    draw_text_shadow_f(bx + pad_x, cy, "CELULAR", UI_WHITE, big);
     char money_buf[32];
     fmt_money(money_buf, sizeof(money_buf), P.money);
     draw_text_shadow_f(bx + bw - pad_x - text_w_f(money_buf, big),
-                       cy, money_buf, 0xFFE082, big);
+                       cy, money_buf, UI_WHITE, big);
     cy += title_h + 2;
     char buf[128];
     if (g_garage_n > 0)
@@ -16781,12 +16896,12 @@ static void draw_phone_menu() {
     else
         snprintf(buf, sizeof(buf),
                  "SERVICOS PAGOS - ELES VEM ATE VOCE");
-    draw_text(bx + pad_x, cy, buf, 0x90A4AE, 1);
+    draw_text(bx + pad_x, cy, buf, UI_FOOTER, 1);
     cy += line_dy + SM(6, 3);
     for (int i = 0; i < 5; i++) {
         if (i == g_phone_sel)
-            rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                   title_h + 4, 0x37474F, 255);
+            ui_selection(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                   title_h + 4);
         bool avail = true;
         switch (i) {
         case 0:
@@ -16835,13 +16950,14 @@ static void draw_phone_menu() {
             break;
         }
         draw_text_shadow_f(bx + pad_x, cy, buf,
-                           i == g_phone_sel ? 0xFFCA28 :
+                           i == g_phone_sel ? UI_GREEN :
                            avail ? 0xFFFFFF : 0x78909C, big);
         cy += opt_dy;
     }
+    ui_separator(bx + pad_x, cy + SM(2, 1), bw - 2 * pad_x);
     cy += SM(6, 3);
     draw_text(bx + pad_x, cy,
-              "CIMA/BAIXO ESCOLHE - A LIGA - B FECHA", 0x90A4AE, 1);
+              "CIMA/BAIXO ESCOLHE - A LIGA - B FECHA", UI_FOOTER, 1);
 }
 
 static void race_cleanup_rivals() {
@@ -25817,12 +25933,14 @@ enum LanUiMode {
     LUI_CONNECTED,   // jogando (LAN ou online)
     LUI_SUBMENU,     // v0.6.0 submenu LAN/sem-portas/normal
     LUI_IP_ENTRY,    // v0.6.0 digitando IP:porta + codigo
-    LUI_HELP         // v0.6.0 ajuda online
+    LUI_HELP,        // v0.6.0 ajuda online
+    LUI_MULTIPLAYER  // v1.2.26 submenu multiplayer (Arthur)
 };
 static LanNet g_lan_net;
 static int g_lan_mode = LUI_OFF;
 static int g_title_input_guard = 0; // v0.9.0 frames sem ler menu
-static int g_lan_sel = 0; // 0 solo 1 LAN> 2 sem portas> 3 normal> 4 mudancas
+static int g_lan_sel = 0; // 0 iniciar 1 multiplayer 2 novidades 3 atualizacao
+static int g_mp_sel = 0;    // 0 LAN 1 sem portas 2 normal 3 voltar
 static int g_sub_sel = 0;   // selecao do submenu
 static int g_sub_kind = 0;  // 0 LAN 1 sem portas 2 normal
 enum NetKind { NK_LAN = 0, NK_PUNCH, NK_DIRECT, NK_RELAY };
@@ -25940,7 +26058,7 @@ static bool lan_menu_active() {
            g_lan_mode == LUI_JOIN_SEARCH ||
            g_lan_mode == LUI_JOIN_FAILED ||
            g_lan_mode == LUI_SUBMENU || g_lan_mode == LUI_IP_ENTRY ||
-           g_lan_mode == LUI_HELP;
+           g_lan_mode == LUI_HELP || g_lan_mode == LUI_MULTIPLAYER;
 }
 static const char *net_kind_name() {
     return g_net_kind == NK_RELAY ? "RELAY" :
@@ -28242,7 +28360,7 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
     bool started = false;
 
     if (g_lan_mode == LUI_MENU) {
-        const int main_n = 7; // + autoteste TLS (v1.1.2)
+        const int main_n = 5; // v1.2.26 4 opcoes + CREDITOS (Arthur)
         bool code_eaten = konami_feed(in, dt, &g_lan_sel);
         if (!code_eaten && in.pressed(XEX_PAD_UP)) {
             g_lan_sel = (g_lan_sel + main_n - 1) % main_n;
@@ -28258,18 +28376,36 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
                 g_lan_net.close();
                 g_lan_mode = LUI_OFF;
                 started = true;
-            } else if (g_lan_sel >= 1 && g_lan_sel <= 3) {
-                g_sub_kind = g_lan_sel - 1;
-                g_sub_sel = 0;
-                g_lan_mode = LUI_SUBMENU;
-            } else if (g_lan_sel == 4) {
+            } else if (g_lan_sel == 1) {
+                g_mp_sel = 0;
+                g_lan_mode = LUI_MULTIPLAYER;
+            } else if (g_lan_sel == 2) {
                 g_changelog_scroll = 0;
                 g_overlay = OV_CHANGELOG_TITLE;
-            } else if (g_lan_sel == 5) {
-                upd_start_check(true); // v1.1.0 manual
+            } else if (g_lan_sel == 3) {
+                upd_start_check(true); // procurar atualizacao
             } else {
-                upd_start_selftest(); // v1.1.2 diagnostico sem rede
+                g_overlay = OV_CREDITS; // creditos na tela inicial
             }
+        }
+    } else if (g_lan_mode == LUI_MULTIPLAYER) {
+        if (in.pressed(XEX_PAD_UP)) {
+            g_mp_sel = (g_mp_sel + 3) % 4;
+            sfx(700, 700, 0.05f, 0.1f, 2);
+        }
+        if (in.pressed(XEX_PAD_DOWN)) {
+            g_mp_sel = (g_mp_sel + 1) % 4;
+            sfx(700, 700, 0.05f, 0.1f, 2);
+        }
+        if (in.pressed(XEX_PAD_B) || in.pressed(XEX_PAD_BACK))
+            g_lan_mode = LUI_MENU;
+        else if (in.pressed(XEX_PAD_A)) {
+            sfx(880, 880, 0.08f, 0.15f, 2);
+            if (g_mp_sel >= 0 && g_mp_sel <= 2) {
+                g_sub_kind = g_mp_sel;
+                g_sub_sel = 0;
+                g_lan_mode = LUI_SUBMENU;
+            } else g_lan_mode = LUI_MENU;
         }
     } else if (g_lan_mode == LUI_SUBMENU) {
         const int sub_n = g_sub_kind == 0 ? 3 : g_sub_kind == 1 ? 7 : 5;
@@ -28282,7 +28418,7 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
             sfx(700, 700, 0.05f, 0.1f, 2);
         }
         if (in.pressed(XEX_PAD_B) || in.pressed(XEX_PAD_BACK))
-            g_lan_mode = LUI_MENU;
+            g_lan_mode = LUI_MULTIPLAYER;
         else if (in.pressed(XEX_PAD_A)) {
             sfx(880, 880, 0.08f, 0.15f, 2);
             if (g_sub_kind == 0) { // LAN
@@ -28290,7 +28426,7 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
                     lan_start_host_kind(NK_LAN);
                     started = true;
                 } else if (g_sub_sel == 1) lan_start_join();
-                else g_lan_mode = LUI_MENU;
+                else g_lan_mode = LUI_MULTIPLAYER;
             } else if (g_sub_kind == 1) { // sem abrir portas
                 if (g_sub_sel == 0) {
                     lan_start_host_kind(NK_PUNCH);
@@ -28303,7 +28439,7 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
                     lan_start_ip_entry(ENTRY_RELAY_JOIN);
                 else if (g_sub_sel == 4 || g_sub_sel == 5)
                     g_lan_mode = LUI_HELP;
-                else g_lan_mode = LUI_MENU;
+                else g_lan_mode = LUI_MULTIPLAYER;
             } else { // online normal
                 if (g_sub_sel == 0) {
                     lan_start_host_kind(NK_DIRECT);
@@ -28312,7 +28448,7 @@ static bool lan_frame_update(const Input &in_raw, float dt) {
                     lan_start_ip_entry(ENTRY_JOIN_DIRECT);
                 else if (g_sub_sel == 2 || g_sub_sel == 3)
                     g_lan_mode = LUI_HELP;
-                else g_lan_mode = LUI_MENU;
+                else g_lan_mode = LUI_MULTIPLAYER;
             }
         }
     } else if (g_lan_mode == LUI_HELP) {
@@ -29121,6 +29257,7 @@ enum MapIcon {
     ICON_SIREN, ICON_TARGET, ICON_SHIELD,
     ICON_PUMP, ICON_BANK, ICON_BADGE, ICON_CROSS, ICON_TREE,
     ICON_RAMP, ICON_METRO, ICON_OBJECTIVE, ICON_WAYPOINT,
+    ICON_SHIRT,
     ICON_COUNT
 };
 static const char *ICON_PAT[ICON_COUNT][11] = {
@@ -29410,6 +29547,19 @@ static const char *ICON_PAT[ICON_COUNT][11] = {
         ".....P.....",
         "...........",
     },
+    { // camiseta: mangas + corpo (loja de roupas)
+        "...........",
+        ".TT.....TT.",
+        "TTTT...TTTT",
+        "TTTTTTTTTTT",
+        ".TTTTTTTTT.",
+        ".TTTTTTTTT.",
+        ".TTTTTTTTT.",
+        ".TTTTTTTTT.",
+        ".TTTTTTTTT.",
+        "...........",
+        "...........",
+    },
 };
 static uint32_t icon_color(char ch) {
     switch (ch) {
@@ -29424,6 +29574,7 @@ static uint32_t icon_color(char ch) {
     case 'S': return 0xCFD8DC;
     case 'K': return 0x263238;
     case 'C': return 0x26C6DA;
+    case 'T': return 0x26A69A; // camiseta loja de roupas
     case 'L': return 0xD7CCC8;
     default:  return 0;
     }
@@ -29566,10 +29717,10 @@ static void draw_credits() {
     auto S = [&](float v) { return (int)lroundf(v * u); };
     auto SM = [&](float v, int m) { int s2 = S(v); return s2 < m ? m : s2; };
     const float big = 2.0f * u < 1.0f ? 1.0f : 2.0f * u;
-    rect2d(0, 0, g_rw, g_rh, 0x0B0E12, 250);
+    ui_panel(2, 2, g_rw - 4, g_rh - 4, 252);
     int cx = g_rw / 2;
     int r = SM(34, 16);
-    draw_caju_logo(cx, SM(58, 34), r);
+    draw_ui_logo(cx, SM(18, 8), SM(104, 64));
     const char *lines[] = {
         "CAJU",
         "",
@@ -29578,18 +29729,19 @@ static void draw_credits() {
         "feito com Caju",
         "",
         "Xbox 360 RGH (LAN ate 8)",
+        "Arte da capa: Balbino",
         "Obrigado por jogar!",
         "",
         "B VOLTA",
     };
     int dy = g_rh < 200 ? 9 : SM(14, 10);
-    int y = SM(58, 34) + r + SM(14, 8);
+    int y = SM(18, 8) + SM(104, 64) * UI_LOGO_H / UI_LOGO_W + SM(10, 6);
     for (int i = 0; i < 10; i++) {
         if (!lines[i][0]) { y += dy / 2; continue; }
         float sc = (i == 0 || i == 2) ? big : 1.0f;
-        uint32_t col = i == 0 ? 0xFFB300 :
-                       i == 3 ? 0xFFCA28 :
-                       i == 9 ? 0x90A4AE : 0xFFFFFF;
+        uint32_t col = i == 0 ? UI_GREEN :
+                       i == 3 ? UI_GREEN :
+                       i == 10 ? UI_FOOTER : 0xFFFFFF;
         draw_text_shadow_f(cx - text_w_f(lines[i], sc) * 0.5f, y,
                            lines[i], col, sc);
         y += (int)(dy * (sc > 1.0f ? 1.6f : 1.0f));
@@ -29599,7 +29751,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.25", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.26", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -30125,23 +30277,22 @@ static void draw_update_screen() {
     if (bh > g_rh - 4) bh = g_rh - 4;
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
     rect2d(0, 0, g_rw, g_rh, 0x000000, 150);
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0x69F0AE);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 248);
+    ui_full_panel(248); // tela cheia
     const int pad_x = SM(18, 8);
     int cy = by + SM(12, 6);
-    draw_text_shadow_f(bx + pad_x, cy, "ATUALIZACAO", 0x69F0AE, big);
+    draw_text_shadow_f(bx + pad_x, cy, "ATUALIZACAO", UI_WHITE, big);
     cy += title_h + SM(6, 3);
     char buf[160];
     if (g_upd_state == UPDUI_CHECKING) {
         draw_text(bx + pad_x, cy, "PROCURANDO NO GITHUB...", 0xFFFFFF, 1);
         cy += line_dy * 2;
-        draw_text(bx + pad_x, cy, "B: CANCELAR", 0x90A4AE, 1);
+        draw_text(bx + pad_x, cy, "B: CANCELAR", UI_FOOTER, 1);
         return;
     }
     if (g_upd_state == UPDUI_AVAILABLE) {
         snprintf(buf, sizeof(buf), "NOVA VERSAO: %s  (VOCE TEM V%s)",
                  g_upd_rel.tag, UPD_CURRENT);
-        draw_text(bx + pad_x, cy, buf, 0xFFCA28, 1);
+        draw_text(bx + pad_x, cy, buf, UI_GREEN, 1);
         cy += line_dy;
         if (g_upd_has_asset) {
             snprintf(buf, sizeof(buf), "TAMANHO: %.1f MB",
@@ -30171,16 +30322,16 @@ static void draw_update_screen() {
         const char *opts[2] = {"ATUALIZAR AGORA", "DEPOIS"};
         for (int i = 0; i < 2; i++) {
             if (i == g_upd_sel)
-                rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                       title_h + 4, 0x37474F, 255);
+                ui_selection(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                       title_h + 4);
             snprintf(buf, sizeof(buf), "%s %s", i == g_upd_sel ? ">" : " ",
                      opts[i]);
             draw_text_shadow_f(bx + pad_x, cy, buf,
-                               i == g_upd_sel ? 0xFFCA28 : 0xFFFFFF, big);
+                               i == g_upd_sel ? UI_GREEN : 0xFFFFFF, big);
             cy += opt_dy;
         }
         draw_text(bx + pad_x, cy, "SEU SAVE E OPCOES FICAM COMO ESTAO",
-                  0x90A4AE, 1);
+                  UI_FOOTER, 1);
         return;
     }
     if (g_upd_state == UPDUI_DOWNLOADING ||
@@ -30196,14 +30347,14 @@ static void draw_update_screen() {
         cy += line_dy * 2;
         int bar_w = bw - 2 * pad_x;
         rect2d(bx + pad_x, cy, bar_w, SM(14, 8), 0x37474F);
-        rect2d(bx + pad_x, cy, bar_w * pct / 100, SM(14, 8), 0x69F0AE);
+        rect2d(bx + pad_x, cy, bar_w * pct / 100, SM(14, 8), UI_WHITE);
         cy += SM(14, 8) + line_dy;
         snprintf(buf, sizeof(buf), "%d%%  %.1f / %.1f MB", pct,
                  got / 1048576.0, total / 1048576.0);
-        draw_text(bx + pad_x, cy, buf, 0xFFCA28, 1);
+        draw_text(bx + pad_x, cy, buf, UI_GREEN, 1);
         cy += line_dy * 2;
         draw_text(bx + pad_x, cy, "B: CANCELAR (NADA E INSTALADO)",
-                  0x90A4AE, 1);
+                  UI_FOOTER, 1);
         return;
     }
     // MSG / DONE
@@ -30222,7 +30373,7 @@ static void draw_update_screen() {
         while (*m == ' ') m++;
     }
     cy += line_dy;
-    draw_text(bx + pad_x, cy, "A: OK", 0x90A4AE, 1);
+    draw_text(bx + pad_x, cy, "A: OK", UI_FOOTER, 1);
 }
 
 static void lan_draw_menu() {
@@ -30234,50 +30385,54 @@ static void lan_draw_menu() {
     const bool small = g_rh < 200;
     const int line_dy = small ? 8 : SM(11, 9);
     const int title_h = (int)ceilf(7.0f * big);
-    const int opt_dy = title_h + (small ? 2 : SM(5, 3));
-    const int nstatus = small ? 5 : 8;
-    int bw = S(452);
+    const int opt_dy = title_h + (small ? 2 : SM(3, 2));
+    const bool main_menu = g_lan_mode == LUI_MENU;
+    const int nstatus = small ? 5 : main_menu ? 4 : 8;
+    int bw = S(main_menu || g_lan_mode == LUI_MULTIPLAYER ? 492 : g_lan_mode == LUI_SUBMENU ? 360 : 430);
     if (bw > g_rw - 2 * SM(8, 4)) bw = g_rw - 2 * SM(8, 4);
-    const int pad_x = SM(18, 8), pad_top = SM(10, 5),
+    const int pad_x = SM(18, 8), pad_top = SM(8, 4),
               pad_bot = SM(8, 4);
-    int bh = pad_top + title_h + line_dy + SM(6, 3) +
-             7 * opt_dy + SM(6, 3) + nstatus * line_dy + pad_bot +
-             (small ? line_dy : SM(30, 18))
+    const int logo_w = small ? 0 : (main_menu || g_lan_mode == LUI_MULTIPLAYER) ? SM(104, 72) : SM(72, 52);
+    const int logo_h = logo_w * UI_LOGO_H / UI_LOGO_W;
+    const int header_h = small ? title_h + line_dy
+                               : logo_h + 2 * line_dy + SM(8, 4);
+    int bh = pad_top + header_h +
+             7 * opt_dy + SM(6, 3) + nstatus * line_dy + pad_bot
 #if defined(CL_TEST_SELFDESTRUCT) || defined(CL_TESTE_TUDO_LIGADO)
              + line_dy
 #endif
              ;
     if (bh > g_rh - 4) bh = g_rh - 4;
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, COL_P2);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_full_panel(252); // tela cheia
     int cy = by + pad_top;
-    char title_buf[32];
-    snprintf(title_buf, sizeof(title_buf), "FREE CITY");
-    draw_text_shadow_f(bx + (bw - text_w_f(title_buf, big)) * 0.5f,
-                       cy, title_buf, 0xFFFFFF, big);
-    cy += title_h + 2;
+    if (logo_w > 0) {
+        draw_ui_logo(bx + bw / 2, cy, logo_w);
+        cy += logo_h + SM(4, 2);
+    } else {
+        const char *title_buf = "FREE CITY";
+        draw_text_shadow_f(bx + (bw - text_w_f(title_buf, big)) * 0.5f,
+                           cy, title_buf, UI_WHITE, big);
+        cy += title_h + 2;
+    }
     const char *sub = g_lan_mode == LUI_SUBMENU && g_sub_kind == 0
         ? "LAN: MESMO WI-FI, ATE 8"
         : g_lan_mode == LUI_SUBMENU && g_sub_kind == 1
         ? "ONLINE SEM ABRIR PORTAS"
         : g_lan_mode == LUI_SUBMENU
         ? "ONLINE NORMAL (IP + CODIGO)"
+        : g_lan_mode == LUI_MULTIPLAYER ? "MULTIPLAYER - ATE 8 JOGADORES"
         : g_lan_mode == LUI_HELP ? "AJUDA ONLINE"
         : g_lan_mode == LUI_IP_ENTRY ? "DIGITE IP:PORTA E CODIGO"
         : "SOLO / LAN / ONLINE ATE 8";
     draw_text(bx + (bw - (int)text_w_f(sub, 1.0f)) / 2, cy, sub,
-              0xFFCC80, 1);
+              0xE8EEF2, 1);
     cy += line_dy;
-    {
-        int lr = small ? 7 : SM(13, 8);
-        const char *cred = "UM JOGO DE 1616Arth - feito com Caju";
-        int total_w = lr * 2 + SM(8, 4) + (int)text_w_f(cred, 1.0f);
-        int lx = bx + (bw - total_w) / 2;
-        draw_caju_logo(lx + lr, cy + lr, lr);
-        draw_text(lx + lr * 2 + SM(8, 4), cy + lr - 3, cred,
-                  0xFFE082, 1);
-        cy += (small ? line_dy : lr * 2 + SM(4, 2)) + SM(4, 2);
+    if (!small) {
+        const char *cred = "UM JOGO DE 1616ARTH - FEITO COM CAJU";
+        draw_text(bx + (bw - (int)text_w_f(cred, 1.0f)) / 2, cy,
+                  cred, UI_GREEN, 1);
+        cy += line_dy + SM(4, 2);
     }
 #if defined(CL_TEST_SELFDESTRUCT) || defined(CL_TESTE_TUDO_LIGADO)
     {
@@ -30291,10 +30446,12 @@ static void lan_draw_menu() {
         cy += line_dy;
     }
 #endif
-    static const char *OPTS_MAIN[7] = {
-        "JOGAR SOZINHO", "LAN (MESMO WI-FI) >",
-        "ONLINE SEM ABRIR PORTAS >", "ONLINE NORMAL >",
-        "NOVIDADES", "PROCURAR ATUALIZACAO", "AUTOTESTE TLS"};
+    static const char *OPTS_MAIN[5] = {
+        "INICIAR JOGO", "MULTIPLAYER",
+        "NOVIDADES", "PROCURAR ATUALIZACAO", "CREDITOS"};
+    static const char *OPTS_MP[4] = {
+        "LAN (MESMO WI-FI)", "ONLINE SEM ABRIR PORTAS",
+        "ONLINE NORMAL", "VOLTAR"};
     static const char *OPTS_LAN[3] = {
         "CRIAR SALA LAN (ATE 8)", "ENTRAR NA SALA LAN", "VOLTAR"};
     static const char *OPTS_PUNCH[7] = {
@@ -30305,38 +30462,45 @@ static void lan_draw_menu() {
         "CRIAR SALA (UPNP + IP)", "ENTRAR (IP:PORTA+CODIGO)",
         "AJUDA: ABRIR PORTA", "AJUDA: QUAL USAR?", "VOLTAR"};
     const char *const *OPTS = OPTS_MAIN;
-    int nopts = 7, sel = g_lan_sel;
-    if (g_lan_mode == LUI_SUBMENU) {
+    int nopts = 5, sel = g_lan_sel;
+    if (g_lan_mode == LUI_MULTIPLAYER) {
+        OPTS = OPTS_MP; nopts = 4; sel = g_mp_sel;
+    } else if (g_lan_mode == LUI_SUBMENU) {
         OPTS = g_sub_kind == 0 ? OPTS_LAN
                : g_sub_kind == 1 ? OPTS_PUNCH : OPTS_DIRECT;
         nopts = g_sub_kind == 0 ? 3 : g_sub_kind == 1 ? 7 : 5;
         sel = g_sub_sel;
     }
-    if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU) {
+    const bool narrow = bw < 560;
+    const bool column = main_menu || g_lan_mode == LUI_MULTIPLAYER;
+    const int opt_x = column ? bx + bw * (narrow ? 10 : 29) / 100
+                             : bx + pad_x;
+    const int opt_w = column ? bw * (narrow ? 80 : 42) / 100
+                             : bw - 2 * pad_x;
+    if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_MULTIPLAYER ||
+        g_lan_mode == LUI_SUBMENU) {
         for (int i = 0; i < nopts; i++) {
-            if (i == sel) {
-                rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                       title_h + 4, 0x37474F, 255);
-                rect2d(bx + pad_x - 4, cy - 2, SM(4, 2),
-                       title_h + 4, 0xFFCA28, 255);
+            if ((main_menu && i == 2) ||
+                (g_lan_mode == LUI_MULTIPLAYER && i == 3))
+                ui_separator(opt_x, cy - SM(3, 2), opt_w);
+            if (i == sel)
+                ui_selection(opt_x - 4, cy - 2, opt_w + 8,
+                             title_h + 4);
+            if (main_menu && !narrow && (i == 0 || i == 1 || i == 2)) {
+                const char *grp = i == 0 ? "JOGAR" :
+                                  i == 1 ? "ONLINE" : "SISTEMA";
+                draw_text(opt_x + opt_w - text_w_f(grp, 1.0f),
+                          cy + 2, grp, UI_MUTED, 1);
             }
-            if (g_lan_mode == LUI_MENU &&
-                (i == 0 || i == 1 || i == 4))
-                draw_text(bx + bw - pad_x -
-                              text_w_f(i == 0 ? "JOGAR" :
-                                       i == 1 ? "ONLINE" :
-                                                "SISTEMA", 1.0f),
-                          cy + 2, i == 0 ? "JOGAR" :
-                                  i == 1 ? "ONLINE" : "SISTEMA",
-                          0x607D8B, 1);
             char buf[56];
             snprintf(buf, sizeof(buf), "%s %s",
                      i == sel ? ">" : " ", OPTS[i]);
-            draw_text_shadow_f(bx + pad_x, cy, buf,
-                               i == sel ? 0xFFCA28 : 0xFFFFFF,
+            draw_text_shadow_f(opt_x, cy, buf,
+                               i == sel ? UI_GREEN : 0xFFFFFF,
                                big);
             cy += opt_dy;
         }
+        if (column) ui_separator(opt_x, cy + SM(2, 1), opt_w);
         cy += SM(6, 3);
     } else {
         cy += 7 * opt_dy + SM(6, 3);
@@ -30364,7 +30528,7 @@ static void lan_draw_menu() {
             "NORMAL: HOST ABRE UDP 27960",
             "(UPNP TENTA; SE FALHAR, ABRA",
             "MANUAL NO ROTEADOR P/ IP LOCAL).",
-            "JOGUE COM XBOX OU CELULAR (APK 1.1.3).",
+            "JOGUE COM XBOX OU CELULAR (APK ATUAL).",
             "B: VOLTA"};
         for (int i = 0; i < 13 && li < 10; i++)
             snprintf(lines[li++], 72, "%s", HELP[i]);
@@ -30439,25 +30603,34 @@ static void lan_draw_menu() {
         if (g_lan_version_seen)
             snprintf(lines[li++], 72,
                      "VERSAO DIFERENTE: ATUALIZE OS DOIS JOGOS");
-        if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU)
+        if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_MULTIPLAYER ||
+            g_lan_mode == LUI_SUBMENU)
             snprintf(lines[li++], 72,
-                     "XBOX E CELULAR (APK 1.1.3) JOGAM JUNTOS");
+                     "XBOX E CELULAR (%s) JOGAM JUNTOS", VERSION);
         if (g_lan_mode == LUI_JOIN_FAILED)
             snprintf(lines[li++], 72, "A: TENTA DE NOVO   B: MENU");
         else if (g_lan_mode == LUI_MENU ||
+                 g_lan_mode == LUI_MULTIPLAYER ||
                  g_lan_mode == LUI_SUBMENU)
-            snprintf(lines[li++], 72, "D-PAD ESCOLHE   A CONFIRMA");
+            snprintf(lines[li++], 72, g_lan_mode == LUI_MENU
+                     ? "D-PAD ESCOLHE   A CONFIRMA"
+                     : "D-PAD ESCOLHE   A CONFIRMA   B VOLTA");
         else
             snprintf(lines[li++], 72, "B: VOLTA AO MENU");
     }
     if (li > nstatus) li = nstatus;
     for (int i = 0; i < li; i++) {
-        uint32_t col = i >= li - 1 ? 0x90A4AE : 0xFFFFFF;
+        uint32_t col = i >= li - 1 ? UI_FOOTER : 0xFFFFFF;
         if (strstr(lines[i], "DIFERENTE") ||
             strstr(lines[i], "CHEIA") ||
             strstr(lines[i], "NENHUMA"))
             col = 0xEF9A9A;
-        draw_text(bx + pad_x, cy + i * line_dy, lines[i], col, 1);
+        int fx = column ? opt_x : bx + pad_x;
+        if (column)
+            rect2d(fx, cy + i * line_dy + 1, 2,
+                   line_dy - 4 > 4 ? line_dy - 4 : 4, UI_BORDER);
+        draw_text(fx + (column ? SM(8, 5) : 0),
+                  cy + i * line_dy, lines[i], col, 1);
     }
     draw_version_discrete();
 }
@@ -30469,6 +30642,7 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.26 - MENUS NOVOS NO ESTILO DAS REFERENCIAS: PAINEL PRETO COM BORDA VERDE, LOGO FREE CITY DA CAPA NO MENU INICIAL, SELECAO VERDE-ESCURA COM SETA, GRUPOS A DIREITA, RODAPE DE CONTROLES, FONTE OSWALD SUAVE E PAINEL EM TELA CHEIA EM TODOS OS MENUS (INICIAL, ONLINE, PAUSA, OPCOES, MAPA, LOJAS, CASSINO E AJUDA); CELULAR CONTINUA PAINEL MENOR. MENU INICIAL COM INICIAR JOGO, MULTIPLAYER (LAN/ONLINE DENTRO), NOVIDADES, PROCURAR ATUALIZACAO E CREDITOS, SEM AUTOTESTE TLS. PAUSA SEM PERSONAGEM/NOVIDADES/CREDITOS; LOJA DE ROUPAS NO MAPA (RB NA PORTA) COM CAMISA/CALCA/BONE. TEXTO VELHO DO APK CORRIGIDO. ARTE DA CAPA: BALBINO.",
     "V1.2.25 - AGUA DO MAR RESTAURADA (SEM FUNDO BRANCO), AVIAO SO DENTRO DO AEROPORTO (SEM AVIAO NO PIER) E AVIAO NO MAR AFUNDA/EJETA. ARTE DA CAPA: BALBINO.",
     "V1.2.24 - RURAL/MAR SEM PAREDE INVISIVEL, CARRO NA COLINA E AFUNDANDO NO MAR, TUBARAO FORA DO PIER, AEROPORTO COM HANGAR/CERCA/SEGURANCAS, MAPA E MINIMAPA LEGIVEIS (ANALOGICO CORRIGIDO), MEDIDOR DE QUADROS NO MENU, RECARGA E ENTRAR/SAIR ANIMADOS, DONO FURIOSO, NEBLINA, EVENTOS NOVOS, MODO FOTO (PAUSA X), SPAWN SEM SOBREPOSICAO, OTIMIZADO.",
     "V1.2.23",
@@ -30821,12 +30995,12 @@ static void draw_changelog() {
     auto S = [&](float v) { return (int)lroundf(v * u); };
     auto SM = [&](float v, int m) { int s2 = S(v); return s2 < m ? m : s2; };
     const float big = 2.0f * u < 1.0f ? 1.0f : 2.0f * u;
-    rect2d(0, 0, g_rw, g_rh, 0x0B0E12, 250);
+    ui_panel(2, 2, g_rw - 4, g_rh - 4, 252);
     draw_text_shadow_f(SM(14, 6), SM(8, 4), "NOVIDADES",
-                       0xFFCA28, big);
+                       UI_WHITE, big);
     const char *hint = "D-PAD ROLA   B VOLTA";
     draw_text(g_rw - SM(14, 6) - (int)text_w_f(hint, 1.0f), SM(10, 5),
-              hint, 0x90A4AE, 1);
+              hint, UI_FOOTER, 1);
     changelog_clamp_scroll();
     int dy = g_rh < 200 ? 8 : (int)ceilf(11.0f * text_res_scale());
     int y0 = SM(34, 22);
@@ -30835,7 +31009,7 @@ static void draw_changelog() {
         const char *line = CHANGELOG[g_changelog_scroll + i];
         bool header = line[0] == 'V' && line[1] >= '0' && line[1] <= '9';
         draw_text(SM(16, 7), y0 + i * dy, line,
-                  header ? 0xFFCA28 : 0xE8EEF2, 1);
+                  header ? UI_GREEN : 0xE8EEF2, 1);
     }
     // scrollbar
     if (CHANGELOG_N > vis) {
@@ -30845,8 +31019,8 @@ static void draw_changelog() {
         int max_scroll = CHANGELOG_N - vis;
         int thumb_y = y0 + (track_h - thumb_h) * g_changelog_scroll /
                                (max_scroll > 0 ? max_scroll : 1);
-        rect2d(g_rw - SM(10, 5), y0, 3, track_h, 0x37474F);
-        rect2d(g_rw - SM(10, 5), thumb_y, 3, thumb_h, 0xFFCA28);
+        rect2d(g_rw - SM(10, 5), y0, 3, track_h, UI_LINE);
+        rect2d(g_rw - SM(10, 5), thumb_y, 3, thumb_h, UI_GREEN);
     }
 }
 // scroll/close handling; returns true when the overlay closed
@@ -30867,10 +31041,11 @@ static bool changelog_frame(const Input &in) {
 }
 
 // v1.2.23 pausa organizada: JOGO / MUNDO / SISTEMA
-static const char *PAUSE_OPTS[12] = {
-    "CONTINUAR", "MAPA", "TRABALHOS", "PERSONAGEM",
-    "ESTATISTICAS", "OPCOES", "NOVIDADES", "AJUDA E CONTROLES",
-    "CREDITOS", "MODO DESENVOLVEDOR",
+// v1.2.26 (Arthur): sem PERSONAGEM (loja de roupas no mapa),
+ // sem NOVIDADES e sem CREDITOS (tela inicial)
+static const char *PAUSE_OPTS[9] = {
+    "CONTINUAR", "MAPA", "TRABALHOS", "ESTATISTICAS",
+    "OPCOES", "AJUDA E CONTROLES", "MODO DESENVOLVEDOR",
     "VOLTAR AO INICIO", "SAIR DO JOGO"};
 static int g_opt_sel = 0; // OPCOES: 0 resolucao
 
@@ -30933,14 +31108,13 @@ static void draw_jobs_menu() {
              rows * opt_dy2 + SM(6, 3) + 2 * line_dy + pad_bot;
     }
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0x26C6DA);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_full_panel(245); // tela cheia
     int cy = by + pad_top;
-    draw_text_shadow_f(bx + pad_x, cy, "TRABALHOS", 0x26C6DA, big);
+    draw_text_shadow_f(bx + pad_x, cy, "TRABALHOS", UI_WHITE, big);
     char money_buf[32];
     fmt_money(money_buf, sizeof(money_buf), P.money);
     draw_text_shadow_f(bx + bw - pad_x - text_w_f(money_buf, big), cy,
-                       money_buf, 0xFFE082, big);
+                       money_buf, UI_WHITE, big);
     cy += title_h + 2;
     char buf[128];
     if (g_job.type >= 0)
@@ -30950,15 +31124,15 @@ static void draw_jobs_menu() {
         snprintf(buf, sizeof(buf),
                  "SEQUENCIA x%d (RECORDE x%d) - BONUS ATE +40%%",
                  g_job_streak, g_job_best_streak);
-    draw_text(bx + pad_x, cy, buf, 0xFFCC80, 1);
+    draw_text(bx + pad_x, cy, buf, UI_MUTED, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy,
-              "LOCAL NO MULTIPLAYER (NAO SINCRONIZA)", 0x90A4AE, 1);
+              "LOCAL NO MULTIPLAYER (NAO SINCRONIZA)", UI_FOOTER, 1);
     cy += line_dy + SM(6, 3);
     for (int i = 0; i < rows; i++) {
         if (i == g_job_sel)
-            rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                   title_h + 4, 0x37474F, 255);
+            ui_selection(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                   title_h + 4);
         char right[40];
         right[0] = 0;
         if (i < JOB_COUNT) {
@@ -30977,18 +31151,18 @@ static void draw_jobs_menu() {
                      i == g_job_sel ? ">" : " ");
         }
         draw_text_shadow_f(bx + pad_x, cy, buf,
-                           i == g_job_sel ? 0xFFCA28 : 0xFFFFFF, big);
+                           i == g_job_sel ? UI_GREEN : 0xFFFFFF, big);
         if (right[0])
             draw_text_shadow_f(bx + bw - pad_x - text_w_f(right, big), cy,
-                               right, 0xB9F6CA, big);
+                               right, 0xC8D8CC, big);
         cy += opt_dy2;
     }
     cy += SM(6, 3);
     if (g_job_sel < JOB_COUNT)
-        draw_text(bx + pad_x, cy, JOB_DESC[g_job_sel], 0xB9F6CA, 1);
+        draw_text(bx + pad_x, cy, JOB_DESC[g_job_sel], 0xC8D8CC, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy, "D-PAD ESCOLHE  A COMECA  B VOLTA",
-              0x90A4AE, 1);
+              UI_FOOTER, 1);
 }
 
 
@@ -31153,17 +31327,16 @@ static void draw_dev_menu() {
         if (bh > g_rh - 4) bh = g_rh - 4;
     }
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0xAB47BC);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 248);
+    ui_full_panel(248); // tela cheia
     int cy = by + pad_top;
     draw_text_shadow_f(bx + pad_x, cy, "MODO DESENVOLVEDOR",
-                       0xCE93D8, big);
+                       UI_WHITE, big);
     cy += title_h + 2;
     draw_text(bx + pad_x, cy,
               sync_is_guest()
                   ? "CONVIDADO: HORARIO/CLIMA/VOO/INVISIVEL SO HOST"
                   : "SOLO/HOST: TUDO LIBERADO P/ TESTE",
-              0xFFCC80, 1);
+              UI_MUTED, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy,
               "DINHEIRO/ARMA/VIDA/COLETE SAO REAIS E SALVAM!",
@@ -31202,8 +31375,8 @@ static void draw_dev_menu() {
     snprintf(rows[10], 72, "VOLTAR");
     for (int i = 0; i < 11; i++) {
         if (i == g_dev_sel)
-            rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                   title_h + 4, 0x37474F, 255);
+            ui_selection(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                   title_h + 4);
         char buf[80];
         snprintf(buf, sizeof(buf), "%s %.70s",
                  i == g_dev_sel ? ">" : " ", rows[i]);
@@ -31212,22 +31385,22 @@ static void draw_dev_menu() {
                        i == 9);
         draw_text_shadow_f(bx + pad_x, cy, buf,
                            locked ? 0x78909C :
-                           i == g_dev_sel ? 0xFFCA28 : 0xFFFFFF,
+                           i == g_dev_sel ? UI_GREEN : 0xFFFFFF,
                            big);
         cy += opt_dy;
     }
     cy += SM(5, 3);
     draw_text(bx + pad_x, cy,
               "ESQ/DIR AJUSTA  A APLICA/ALTERNA  B VOLTA",
-              0x90A4AE, 1);
+              UI_FOOTER, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy,
               "VOO: ANALOG MOVE, A SOBE, B DESCE, X RAPIDO",
-              0xB9F6CA, 1);
+              0xC8D8CC, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy,
               "TELEPORTE: ESQ/DIR DESTINO, A VAI (ILHA/METRO/TELHADO)",
-              0xB9F6CA, 1);
+              0xC8D8CC, 1);
 }
 
 static int g_options_sel = 0; // 0 res,1 saida,2 copia,3 desenho,
@@ -31433,11 +31606,10 @@ static void draw_options_menu() {
     int bh = S(300);
     if (bh > g_rh - 8) bh = g_rh - 8;
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0xFFCA28);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_full_panel(245); // tela cheia
     int pad = S(18); if (pad < 8) pad = 8;
     int cy = by + S(16);
-    draw_text_shadow_f(bx + pad, cy, "OPCOES", 0xFFCA28, big);
+    draw_text_shadow_f(bx + pad, cy, "OPCOES", UI_WHITE, big);
     cy += (int)(16 * u) + 8;
     static const char *OUT_NAME[3] = {
         "CLASSICA 640X480",
@@ -31507,33 +31679,34 @@ static void draw_options_menu() {
     if (first < 0) first = 0;
     if (first > 0)
         draw_text(bx + bw - pad, cy - (int)(11 * u), "^",
-                  0xFFCC80, 1);
+                  UI_MUTED, 1);
     for (int i = first; i < first + 8 && i < OPTIONS_N; i++) {
         char buf[104];
         snprintf(buf, sizeof(buf), "%s %s",
                  i == g_options_sel ? ">" : " ", rows[i]);
         if (i == g_options_sel)
-            rect2d(bx + pad - 4, cy - 2, bw - 2 * pad + 8,
-                   (int)(10 * u) + 6, 0x37474F, 255);
+            ui_selection(bx + pad - 4, cy - 2, bw - 2 * pad + 8,
+                   (int)(10 * u) + 6);
         draw_text_shadow_f(bx + pad, cy, buf,
-                           i == g_options_sel ? 0xFFCA28 : 0xB0BEC5,
+                           i == g_options_sel ? UI_GREEN : 0xE8EEF2,
                            big * 0.8f);
         cy += (int)(11 * u) + 4;
         if (i == g_options_sel) {
-            draw_text(bx + pad, cy, HINT[i], 0xFFCC80, 1);
+            draw_text(bx + pad, cy, HINT[i], UI_MUTED, 1);
             cy += S(12) + 3;
         }
     }
     if (first + 8 < OPTIONS_N)
-        draw_text(bx + bw - pad, cy, "v", 0xFFCC80, 1);
+        draw_text(bx + bw - pad, cy, "v", UI_MUTED, 1);
+    ui_separator(bx + pad, cy + 1, bw - 2 * pad);
     cy += 4;
     draw_text(bx + pad, cy,
               "CIMA/BAIXO ESCOLHE  ESQ/DIR OU A MUDA  B VOLTA",
-              0x90A4AE, 1);
+              UI_FOOTER, 1);
     cy += S(12) + 3;
     draw_text(bx + pad, cy,
               "SE ALGO TRAVAR, DESLIGUE UM DESEMPENHO.",
-              0x90A4AE, 1);
+              UI_FOOTER, 1);
 }
 
 // ---- v0.7.0 estatisticas + personagem (pause) ----
@@ -31593,18 +31766,17 @@ static void draw_stats_menu() {
              SM(6, 3) + line_dy + SM(8, 4);
     if (bh > g_rh - 4) bh = g_rh - 4;
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0x26C6DA);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_full_panel(245); // tela cheia
     int cy = by + pad_top;
-    draw_text_shadow_f(bx + pad_x, cy, "ESTATISTICAS", 0x26C6DA, big);
+    draw_text_shadow_f(bx + pad_x, cy, "ESTATISTICAS", UI_WHITE, big);
     cy += title_h + SM(6, 3);
     for (int i = 0; i < li; i++) {
         draw_text(bx + pad_x, cy, lines[i],
-                  i >= li - DIST_N ? 0x80DEEA : 0xFFFFFF, 1);
+                  i >= li - DIST_N ? 0xC8D8CC : 0xFFFFFF, 1);
         cy += line_dy;
     }
     cy += SM(6, 3);
-    draw_text(bx + pad_x, cy, "B VOLTA", 0x90A4AE, 1);
+    draw_text(bx + pad_x, cy, "B VOLTA", UI_FOOTER, 1);
 }
 static const int OUTFIT_PRICE[3] = {60, 50, 40}; // camisa/calca/bone
 static const int OUTFIT_N[3] = {OUTFIT_SHIRT_N, OUTFIT_PANTS_N,
@@ -31628,7 +31800,7 @@ static void outfit_frame(const Input &in) {
         sfx(700, 700, 0.05f, 0.1f, 2);
     }
     if (in.pressed(XEX_PAD_B) || in.pressed(XEX_PAD_BACK)) {
-        g_overlay = OV_PAUSE;
+        g_overlay = OV_NONE; // sai da loja de roupas
         return;
     }
     int part = g_outfit_sel;
@@ -31649,7 +31821,7 @@ static void outfit_frame(const Input &in) {
         }
     }
     if (!in.pressed(XEX_PAD_A)) return;
-    if (part >= 3) { g_overlay = OV_PAUSE; return; }
+    if (part >= 3) { g_overlay = OV_NONE; return; }
     int idx = g_outfit_preview[part];
     if (g_outfit_owned[part] & (1u << idx)) {
         g_outfit[part] = idx;
@@ -31691,28 +31863,27 @@ static void draw_outfit_menu() {
              4 * opt_dy + SM(6, 3) + line_dy + SM(8, 4);
     if (bh > g_rh - 4) bh = g_rh - 4;
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0xAB47BC);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_full_panel(245); // tela cheia
     int cy = by + pad_top;
-    draw_text_shadow_f(bx + pad_x, cy, "PERSONAGEM", 0xCE93D8, big);
+    draw_text_shadow_f(bx + pad_x, cy, "LOJA DE ROUPAS", UI_WHITE, big);
     char money_buf[32];
     fmt_money(money_buf, sizeof(money_buf), P.money);
     draw_text_shadow_f(bx + bw - pad_x - text_w_f(money_buf, big), cy,
-                       money_buf, 0xFFE082, big);
+                       money_buf, UI_WHITE, big);
     cy += title_h + 2;
     draw_text(bx + pad_x, cy,
               "ESQ/DIR TROCA - A COMPRA/VESTE - B VOLTA",
-              0x90A4AE, 1);
+              UI_FOOTER, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy,
               "ROUPA NOVA: CAMISA $60 CALCA $50 BONE $40",
-              0xB9F6CA, 1);
+              0xC8D8CC, 1);
     cy += line_dy + SM(6, 3);
     static const char *PART[3] = {"CAMISA", "CALCA", "BONE"};
     for (int i = 0; i < 4; i++) {
         if (i == g_outfit_sel)
-            rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                   title_h + 4, 0x37474F, 255);
+            ui_selection(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                   title_h + 4);
         char buf[96];
         if (i < 3) {
             int idx = g_outfit_preview[i];
@@ -31725,7 +31896,7 @@ static void draw_outfit_menu() {
                      : owned ? "(SUA)"
                              : "");
             draw_text_shadow_f(bx + pad_x, cy, buf,
-                               i == g_outfit_sel ? 0xFFCA28
+                               i == g_outfit_sel ? UI_GREEN
                                                  : 0xFFFFFF,
                                big);
             uint32_t col = outfit_color(i, idx);
@@ -31738,13 +31909,13 @@ static void draw_outfit_menu() {
                 draw_text_shadow_f(
                     bx + bw - pad_x - SM(24, 14) -
                         text_w_f(pb, big),
-                    cy, pb, 0xFFE082, big);
+                    cy, pb, UI_WHITE, big);
             }
         } else {
             snprintf(buf, sizeof(buf), "%s VOLTAR",
                      i == g_outfit_sel ? ">" : " ");
             draw_text_shadow_f(bx + pad_x, cy, buf,
-                               i == g_outfit_sel ? 0xFFCA28
+                               i == g_outfit_sel ? UI_GREEN
                                                  : 0xFFFFFF,
                                big);
         }
@@ -31752,8 +31923,8 @@ static void draw_outfit_menu() {
     }
     cy += SM(6, 3);
     draw_text(bx + pad_x, cy,
-              "A ROUPA APARECE NO PERSONAGEM (SOLO E ONLINE LOCAL)",
-              0x90A4AE, 1);
+              "ROUPA APARECE NO PERSONAGEM (SOLO E ONLINE LOCAL)",
+              UI_FOOTER, 1);
 }
 
 static void draw_pause_menu() {
@@ -31766,10 +31937,10 @@ static void draw_pause_menu() {
     const int line_dy = small ? 8 : SM(11, 9);
     const int title_h = (int)ceilf(7.0f * big);
     const int opt_dy = title_h + (small ? 2 : SM(5, 3));
-    int bw = S(360);
+    int bw = S(340);
     if (bw > g_rw - 2 * SM(8, 4)) bw = g_rw - 2 * SM(8, 4);
     const int pad_x = SM(18, 8), pad_top = SM(10, 5), pad_bot = SM(8, 4);
-    int n_opts = g_dev_unlocked ? 12 : 11;
+    int n_opts = g_dev_unlocked ? 9 : 8;
     int bh = pad_top + title_h + 4 * line_dy + SM(6, 3) +
              n_opts * opt_dy + SM(6, 3) + 2 * line_dy + pad_bot;
     // v0.7.0: 12 opcoes cabem em 520p encolhendo o passo
@@ -31784,15 +31955,14 @@ static void draw_pause_menu() {
     }
     if (bh > g_rh - 4) bh = g_rh - 4;
     int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0xFFCA28);
-    rect2d(bx, by, bw, bh, 0x0B0E12, 245);
+    ui_full_panel(245); // tela cheia
     int cy = by + pad_top;
-    draw_text_shadow_f(bx + pad_x, cy, "PAUSADO", 0xFFCA28, big);
+    draw_text_shadow_f(bx + pad_x, cy, "PAUSADO", UI_WHITE, big);
     cy += title_h + 2;
     draw_text(bx + pad_x, cy,
               lan_connected() ? "MULTIPLAYER: O MUNDO CONTINUA RODANDO"
                               : "JOGO PAUSADO",
-              0xFFCC80, 1);
+              UI_MUTED, 1);
     cy += line_dy;
     { // v2.9: full status detail lives here, HUD stays minimal
         char detail[96];
@@ -31805,7 +31975,7 @@ static void draw_pause_menu() {
                  money_buf, (int)P.hp, (int)P.armor, WEAPON_NAMES[P.weapon],
                  P.holstered ? " GUARDADA" : "", P.ammo[P.weapon],
                  ally_count(), hh, mm);
-        draw_text(bx + pad_x, cy, detail, 0xB9F6CA, 1);
+        draw_text(bx + pad_x, cy, detail, 0xC8D8CC, 1);
     }
     cy += line_dy;
     { // v3.3 job stats: levels per job + streak
@@ -31822,39 +31992,38 @@ static void draw_pause_menu() {
                  packages_found(), PACKAGE_N,
                  g_bank_loot > 0 ? "  ROUBADO NAO GARANTIDO" : "",
                  g_rw, g_rh);
-        draw_text(bx + pad_x, cy + line_dy, det2, 0xCE93D8, 1);
-        draw_text(bx + pad_x, cy, detail, 0x80DEEA, 1);
+        draw_text(bx + pad_x, cy + line_dy, det2, UI_MUTED, 1);
+        draw_text(bx + pad_x, cy, detail, 0xC8D8CC, 1);
     }
     cy += 2 * line_dy + SM(6, 3);
-    for (int i = 0; i < 12; i++) {
-        if (i == 9 && !g_dev_unlocked) continue; // v3.20 hidden
-        if (i == 0 || i == 5 || i == 10) // v1.2.23 grupos
+    for (int i = 0; i < 9; i++) {
+        if (i == 6 && !g_dev_unlocked) continue; // v3.20 hidden
+        if (i == 0 || i == 4 || i == 7) // grupos
             draw_text(bx + bw - pad_x -
                           text_w_f(i == 0 ? "JOGO" :
-                                   i == 5 ? "SISTEMA" : "SAIR", 1.0f),
+                                   i == 4 ? "SISTEMA" : "SAIR", 1.0f),
                       cy + 2, i == 0 ? "JOGO" :
-                              i == 5 ? "SISTEMA" : "SAIR",
-                      0x607D8B, 1);
+                              i == 4 ? "SISTEMA" : "SAIR",
+                      UI_MUTED, 1);
         if (i == g_pause_sel) {
-            rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
-                   title_h + 4, 0x37474F, 255);
-            rect2d(bx + pad_x - 4, cy - 2, SM(4, 2), title_h + 4,
-                   0xFFCA28, 255); // barra de destaque
+            ui_selection(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
+                   title_h + 4);
         }
         char buf[48];
         snprintf(buf, sizeof(buf), "%s %.70s", i == g_pause_sel ? ">" : " ",
                  PAUSE_OPTS[i]);
         draw_text_shadow_f(bx + pad_x, cy, buf,
-                           i == g_pause_sel ? 0xFFCA28 : 0xFFFFFF, big);
+                           i == g_pause_sel ? UI_GREEN : 0xFFFFFF, big);
         cy += opt_dy2;
     }
+    ui_separator(bx + pad_x, cy + SM(2, 1), bw - 2 * pad_x);
     cy += SM(6, 3);
     char lan_lines[2][64];
     lan_pause_lines(lan_lines);
-    draw_text(bx + pad_x, cy, lan_lines[0], 0xFFCC80, 1);
+    draw_text(bx + pad_x, cy, lan_lines[0], UI_MUTED, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy, "D-PAD ESCOLHE  A CONFIRMA  X MODO FOTO  B CONTINUA",
-              0x90A4AE, 1);
+              UI_FOOTER, 1);
     if (g_dev_flash_t > 0) // v3.20 discreet unlock feedback
         draw_text_shadow_f(bx + bw - pad_x -
                                text_w_f("DEV ATIVADO", 1.0f),
@@ -31966,7 +32135,8 @@ static int pause_frame(const Input &in) {
     if (g_overlay == OV_CONTROLS || g_overlay == OV_CREDITS) {
         if (in.pressed(XEX_PAD_B) || in.pressed(XEX_PAD_BACK) ||
             in.pressed(XEX_PAD_A))
-            g_overlay = OV_PAUSE;
+            g_overlay = g_overlay == OV_CREDITS && lan_menu_active()
+                            ? OV_NONE : OV_PAUSE;
         return 0;
     }
     if (g_overlay == OV_TUNING) {
@@ -32017,13 +32187,13 @@ static int pause_frame(const Input &in) {
     // v3.20 secret code in pause (consumed = no menu action)
     if (konami_feed(in, g_frame_dt, &g_pause_sel)) return 0;
     if (in.pressed(XEX_PAD_UP)) {
-        do { g_pause_sel = (g_pause_sel + 11) % 12; }
-        while (g_pause_sel == 9 && !g_dev_unlocked);
+        do { g_pause_sel = (g_pause_sel + 8) % 9; }
+        while (g_pause_sel == 6 && !g_dev_unlocked);
         sfx(700, 700, 0.05f, 0.1f, 2);
     }
     if (in.pressed(XEX_PAD_DOWN)) {
-        do { g_pause_sel = (g_pause_sel + 1) % 12; }
-        while (g_pause_sel == 9 && !g_dev_unlocked);
+        do { g_pause_sel = (g_pause_sel + 1) % 9; }
+        while (g_pause_sel == 6 && !g_dev_unlocked);
         sfx(700, 700, 0.05f, 0.1f, 2);
     }
     if (in.pressed(XEX_PAD_B)) { g_overlay = OV_NONE; return 0; }
@@ -32039,21 +32209,14 @@ static int pause_frame(const Input &in) {
     case 0: g_overlay = OV_NONE; break;
     case 1: g_overlay = OV_NONE; g_bigmap = true; break;
     case 2: g_job_sel = 0; g_overlay = OV_JOBS; break;
-    case 3: // personagem/roupa
-        g_outfit_sel = 0;
-        for (int i = 0; i < 3; i++) g_outfit_preview[i] = g_outfit[i];
-        g_overlay = OV_OUTFIT;
-        break;
-    case 4: g_overlay = OV_STATS; break;
-    case 5: g_opt_sel = 0; g_overlay = OV_OPTIONS; break;
-    case 6: g_changelog_scroll = 0; g_overlay = OV_CHANGELOG; break;
-    case 7: g_overlay = OV_CONTROLS; break;
-    case 8: g_overlay = OV_CREDITS; break;
-    case 9: // hidden until the secret code
+    case 3: g_overlay = OV_STATS; break;
+    case 4: g_opt_sel = 0; g_overlay = OV_OPTIONS; break;
+    case 5: g_overlay = OV_CONTROLS; break;
+    case 6: // hidden until the secret code
         if (g_dev_unlocked) { g_dev_sel = 0; g_overlay = OV_DEV; }
         break;
-    case 10: return_to_title(); break; // VOLTAR AO INICIO (LAN)
-    case 11: save_game(); lan_shutdown(); return 1;
+    case 7: return_to_title(); break; // VOLTAR AO INICIO (LAN)
+    case 8: save_game(); lan_shutdown(); return 1;
     }
     return 0;
 }
@@ -34012,6 +34175,8 @@ static void draw_life_world() {
     sign(CASINO_X, CASINO_Z, "CASSINO ROYALE", 0xE040FB, 8.6f);
     static const uint32_t BIZ_COL[BIZ_N] = {0xFF9100, 0xEC407A,
                                             0x26A69A, 0x5C6BC0};
+    for (int i = 0; i < 2; i++)
+        sign(CLOTH_X[i], CLOTH_Z[i], "LOJA DE ROUPAS", 0x26A69A, 5.6f);
     for (int i = 0; i < BIZ_N; i++)
         sign(BIZ_X[i], BIZ_Z[i],
              g_biz_level[i] > 0 ? "SEU NEGOCIO" : BIZ_NAMES[i],
@@ -34930,7 +35095,7 @@ static void draw_bigmap() {
     auto S = [&](float v) { return (int)lroundf(v * u); };
     auto SM = [&](float v, int m) { int s2 = S(v); return s2 < m ? m : s2; };
     const float big = 2.0f * u < 1.0f ? 1.0f : 2.0f * u;
-    rect2d(0, 0, g_rw, g_rh, 0x0B1620, 248);
+    ui_panel(2, 2, g_rw - 4, g_rh - 4, 252);
     int hh = (int)g_clock_h % 24;
     int mm = (int)((g_clock_h - (int)g_clock_h) * 60.0f);
     char buf[128];
@@ -34938,7 +35103,7 @@ static void draw_bigmap() {
         "SERVICOS", "TRABALHOS", "TRANSPORTE", "TODOS"};
     snprintf(buf, sizeof(buf), "MAPA  %02d:%02d  <%s>", hh, mm,
              FILTERS[g_map_filter]);
-    draw_text_shadow_f(SM(10, 5), SM(7, 4), buf, 0xFFCA28, big);
+    draw_text_shadow_f(SM(10, 5), SM(7, 4), buf, UI_WHITE, big);
     const char *hint = "BACK: FECHAR";
     draw_text_shadow_f(g_rw - SM(10, 5) - text_w_f(hint, big),
                        SM(7, 4), hint, 0xFFFFFF, big);
@@ -34969,7 +35134,7 @@ static void draw_bigmap() {
         if (x1 > x0 && y1 > y0)
             rect2d(x0, y0, x1 - x0, y1 - y0, c, alpha);
     };
-    rect2d(MX - 3, MY - 3, MS + 6, MS + 6, 0xFFFFFF);
+    rect2d(MX - 2, MY - 2, MS + 4, MS + 4, UI_BORDER);
     rect2d(MX, MY, MS, MS, 0x14507A); // water (contraste)
     // v1.2.24 zona rural + aeroporto no mapa grande
     clip_rect(map_x(-560), map_y(-780), map_x(560), map_y(-CITY_HALF),
@@ -35111,6 +35276,8 @@ static void draw_bigmap() {
         if (b.kind == 2) add(b.x, b.z, ICON_BURGER, "COMIDA", 1);
         if (b.kind == 3) add(b.x, b.z, ICON_GUN, "ARMAS", 1);
         if (b.kind == 7) add(b.x, b.z, ICON_WRENCH, "OFICINA", 2);
+        if (b.kind == 16) add(b.x, b.z, ICON_SHIRT,
+                              "LOJA DE ROUPAS (RB ENTRA)", 1);
     }
     add(GARAGE_X, GARAGE_Z, ICON_WHEEL, "GARAGEM", 2);
     add(DEALER_X, DEALER_Z, ICON_TAXI, "LOJA DE VEICULOS", 1);
@@ -35194,15 +35361,15 @@ static void draw_bigmap() {
         int cs = SM(9, 6);
         rect2d(cur_sx - cs, cur_sy - 1, cs * 2 + 1, 2, 0xFFFFFF);
         rect2d(cur_sx - 1, cur_sy - cs, 2, cs * 2 + 1, 0xFFFFFF);
-        rect2d(cur_sx - 2, cur_sy - 2, 4, 4, 0xFFCA28);
+        rect2d(cur_sx - 2, cur_sy - 2, 4, 4, UI_GREEN);
         if (sel >= 0) {
             const Poi &q = pois[sel];
             int x = map_x(q.x), y = map_y(q.z);
             int r = icon_s / 2 + 3;
-            rect2d(x - r, y - r, r * 2, 2, 0xFFCA28);
-            rect2d(x - r, y + r - 2, r * 2, 2, 0xFFCA28);
-            rect2d(x - r, y - r, 2, r * 2, 0xFFCA28);
-            rect2d(x + r - 2, y - r, 2, r * 2, 0xFFCA28);
+            rect2d(x - r, y - r, r * 2, 2, UI_GREEN);
+            rect2d(x - r, y + r - 2, r * 2, 2, UI_GREEN);
+            rect2d(x - r, y - r, 2, r * 2, UI_GREEN);
+            rect2d(x + r - 2, y - r, 2, r * 2, UI_GREEN);
             float dist_m = len2_xz(q.x - P.x, q.z - P.z);
             snprintf(buf, sizeof(buf), "%s  %dm", q.name,
                      (int)dist_m);
@@ -35231,7 +35398,7 @@ static void draw_bigmap() {
     if (g_map_zoom > 1.25f && g_map_cz < 320.0f && MS > 150) {
         int iw = MS * 38 / 100, ih = iw * 62 / 100;
         int ix = MX + 6, iy = MY + MS - ih - 6;
-        rect2d(ix - 2, iy - 2, iw + 4, ih + 4, 0xFFFFFF);
+        rect2d(ix - 2, iy - 2, iw + 4, ih + 4, UI_BORDER);
         rect2d(ix, iy, iw, ih, 0x1D4E6B);
         auto ix_x = [&](float wx) {
             return ix + (int)((wx + 480.0f) / 960.0f * iw);
@@ -35251,13 +35418,13 @@ static void draw_bigmap() {
             draw_text_shadow_f(cx2 - (int)text_w_f(IN[i], 1.0f) / 2,
                                cy2 + rr + 2, IN[i], 0xB3E5FC, 1.0f);
         }
-        draw_text(ix + 4, iy + 3, "ILHAS", 0xFFCA28, 1);
+        draw_text(ix + 4, iy + 3, "ILHAS", UI_GREEN, 1);
     }
     // legenda compacta contextual
     if (legend_w > 0) {
         int lx = MX + MS + SM(14, 7), ly = MY + SM(4, 2);
         int dy = SM(17, 12);
-        draw_text_shadow_f(lx, ly, FILTERS[g_map_filter], 0xFFCA28, fmaxf(1.2f, 1.4f * u));
+        draw_text_shadow_f(lx, ly, FILTERS[g_map_filter], UI_GREEN, fmaxf(1.2f, 1.4f * u));
         ly += dy;
         struct Leg { int icon; const char *t; };
         static const Leg LEG_ESS[] = {
@@ -35268,6 +35435,7 @@ static void draw_bigmap() {
             {ICON_WAYPOINT, "MEU MARCADOR"}};
         static const Leg LEG_LOJAS[] = {
             {ICON_BURGER, "COMIDA"}, {ICON_GUN, "ARMAS"},
+            {ICON_SHIRT, "LOJA DE ROUPAS"},
             {ICON_TAXI, "LOJA DE VEICULOS"}};
         static const Leg LEG_SERV[] = {
             {ICON_WRENCH, "OFICINA"}, {ICON_PUMP, "POSTO"},
@@ -35304,19 +35472,19 @@ static void draw_bigmap() {
                  g_dist_event[dcur] == 3 ? " PATRULHA" : "");
         draw_text(lx, ly, buf, 0xECEFF1, 1);
         ly += dy + SM(4, 2);
-        draw_text(lx, ly, "D-PAD: FILTRO", 0x90A4AE, 1);
+        draw_text(lx, ly, "D-PAD: FILTRO", UI_FOOTER, 1);
         ly += dy - 3;
-        draw_text(lx, ly, "ESQ: CURSOR/PAN", 0x90A4AE, 1);
+        draw_text(lx, ly, "ESQ: CURSOR/PAN", UI_FOOTER, 1);
         ly += dy - 3;
-        draw_text(lx, ly, "DIR CIMA/BAIXO: ZOOM", 0x90A4AE, 1);
+        draw_text(lx, ly, "DIR CIMA/BAIXO: ZOOM", UI_FOOTER, 1);
         ly += dy - 3;
-        draw_text(lx, ly, "A: CENTRAR EM VOCE", 0x90A4AE, 1);
+        draw_text(lx, ly, "A: CENTRAR EM VOCE", UI_FOOTER, 1);
         ly += dy - 3;
         draw_text(lx, ly, "X: SETA NO OBJETIVO / MARCADOR", 0xCE93D8, 1);
     } else {
         draw_text(MX, MY + MS + 2,
                   "D-PAD FILTRO  ESQ CURSOR  DIR ZOOM  X SETA/MARCADOR",
-                  0x90A4AE, 1);
+                  UI_FOOTER, 1);
     }
     draw_version_discrete();
 }
@@ -35662,7 +35830,8 @@ static void draw_hud(bool paused, float show_controls_t) {
         if (b.kind != 2 && b.kind != 3) continue;
         int x, y;
         if (mm_pt_near(b.x, b.z, x, y))
-            draw_map_icon(b.kind == 2 ? ICON_BURGER : ICON_GUN,
+            draw_map_icon(b.kind == 2 ? ICON_BURGER :
+                          b.kind == 16 ? ICON_SHIRT : ICON_GUN,
                           x, y, icon_s, true);
     }
     for (int i = 0; !camp_hide && i < OFICINA_N; i++) { // wrench
@@ -36273,6 +36442,12 @@ static void draw_hud(bool paused, float show_controls_t) {
                      g_interior == 3 ? "ENCOSTE NUMA VITRINE"
                                      : "ENCOSTE NO BALCAO");
         prompt = prompt_buf;
+    } else if (!g_interior && P.vehicle < 0 &&
+               (len2_xz(P.x - CLOTH_X[0], P.z - (CLOTH_Z[0] + 14.5f)) < 6.5f ||
+                len2_xz(P.x - CLOTH_X[1], P.z - (CLOTH_Z[1] + 14.5f)) < 6.5f)) {
+        snprintf(prompt_buf, sizeof(prompt_buf),
+                 "RB: LOJA DE ROUPAS");
+        prompt = prompt_buf;
     } else if (campaign_prompt()) {
         prompt = campaign_prompt();
     } else if (v070_prompt()) {
@@ -36548,8 +36723,8 @@ static void draw_hud(bool paused, float show_controls_t) {
             bool sel = g_wheel_assist ? i == g_assist_sel
                                       : entries[i] == g_wheel_sel;
             rect2d(ex - 2, ey - 2, bw2 + 4, bh2 + 4,
-                   sel ? 0xFFCA28 : 0x37474F, 245);
-            rect2d(ex, ey, bw2, bh2, sel ? 0x263238 : 0x101418, 240);
+                   sel ? UI_BORDER : UI_LINE, 245);
+            rect2d(ex, ey, bw2, bh2, sel ? UI_SEL_BG : UI_BG, 240);
             char l1[40], l2[40];
             if (g_wheel_assist) { // v0.9.1 itens de assistencia
                 static const char *AN[3] = {"KIT MEDICO",
@@ -36570,7 +36745,7 @@ static void draw_hud(bool paused, float show_controls_t) {
             float fs = ts;
             draw_text_shadow_f(ex + (bw2 - text_w_f(l1, fs)) * 0.5f,
                                ey + SM(3, 2), l1,
-                               sel ? 0xFFCA28 : 0xFFFFFF, fs);
+                               sel ? UI_GREEN : UI_WHITE, fs);
             draw_text_shadow_f(ex + (bw2 - text_w_f(l2, 1.0f)) * 0.5f,
                                ey + bh2 - SM(11, 8), l2,
                                (g_wheel_assist
@@ -36585,7 +36760,7 @@ static void draw_hud(bool paused, float show_controls_t) {
                                        ? "MAOS VAZIAS"
                                        : WEAPON_NAMES[g_wheel_sel];
         draw_text_shadow_f(cx - text_w_f(centre, big) * 0.5f,
-                           cy2 - SM(8, 5), centre, 0xFFCA28, big);
+                           cy2 - SM(8, 5), centre, UI_WHITE, big);
         const char *hint = g_wheel_assist
                                ? "SOLTE LB P/ USAR - RT/LT VOLTA P/ ARMAS"
                                : P.vehicle >= 0
@@ -36725,18 +36900,18 @@ static void draw_hud(bool paused, float show_controls_t) {
         if (!compact && bh < S(210)) bh = S(210);
         if (bh > g_rh - 8) bh = g_rh - 8;
         int bx = (g_rw - bw) / 2, by = (g_rh - bh) / 2;
-        rect2d(bx, by, bw, bh, 0x0B0E12, 242);
+        ui_full_panel(252); // ajuda tela cheia
         draw_text_f(bx + pad_x, by + pad_top,
                     paused ? "PAUSADO - START PARA VOLTAR" : "AJUDA E CONTROLES",
-                    0xFFCA28, big);
+                    UI_WHITE, big);
         int lines_y = by + pad_top + title_h + SM(8, 4);
         for (int i = 0; i < shown; i++)
             draw_text(bx + pad_x, lines_y + i * line_dy, lines[i],
-                      lines[i][0] == ' ' ? 0xFFFFFF : 0xFFCA28, 1);
+                      lines[i][0] == ' ' ? 0xE8EEF2 : UI_GREEN, 1);
         char lan_lines[2][64];
         lan_pause_lines(lan_lines);
-        draw_text(bx + pad_x, lines_y + shown * line_dy, lan_lines[0], 0xFFCC80, 1);
-        draw_text(bx + pad_x, lines_y + (shown + 1) * line_dy, lan_lines[1], 0x90A4AE, 1);
+        draw_text(bx + pad_x, lines_y + shown * line_dy, lan_lines[0], UI_MUTED, 1);
+        draw_text(bx + pad_x, lines_y + (shown + 1) * line_dy, lan_lines[1], UI_FOOTER, 1);
     }
     if (!overlay) draw_version_discrete(); // v0.9.0 canto inf. esq.
     if (g_save_show_t > 0) { // v1.2.20 indicador SALVANDO
@@ -36913,23 +37088,22 @@ static void dump_bmp(const char *path) {
 // the first present, and XNetStartup can block for seconds).
 static int g_loading_stage = -1; // last % shown (host check)
 static void draw_loading_screen(int pct, const char *label) {
-    rect2d(0, 0, g_rw, g_rh, 0x0B0E12);
+    ui_panel(2, 2, g_rw - 4, g_rh - 4, 255);
     int cx = g_rw / 2;
-    int r = g_rh / 9;
-    if (r < 14) r = 14;
-    draw_caju_logo(cx, g_rh / 3, r);
-    const float big = g_rw >= 512 ? 2.0f * text_res_scale() : 1.0f; // v3.24
-    const char *title = "FREE CITY";
-    draw_text_shadow_f(cx - text_w_f(title, big) * 0.5f,
-                       g_rh / 3 + r + 14, title, 0xFFCA28, big);
-    const char *sub = "UM JOGO DE 1616Arth - FEITO COM CAJU";
-    draw_text(cx - (int)text_w_f(sub, 1.0f) / 2, g_rh / 3 + r + 14 +
-              (int)(8 * big) + 4, sub, 0x90A4AE, 1); // v3.24
+    int logo_w = g_rw / 4;
+    if (logo_w < 96) logo_w = 96;
+    if (logo_w > 260) logo_w = 260;
+    int logo_y = g_rh / 5;
+    draw_ui_logo(cx, logo_y, logo_w);
+    const char *sub = "UM JOGO DE 1616ARTH - FEITO COM CAJU";
+    draw_text(cx - (int)text_w_f(sub, 1.0f) / 2,
+              logo_y + logo_w * UI_LOGO_H / UI_LOGO_W + 10,
+              sub, UI_GREEN, 1);
     int bw = g_rw * 3 / 5, bh = 10;
     int bx = cx - bw / 2, by = g_rh * 2 / 3;
-    rect2d(bx - 2, by - 2, bw + 4, bh + 4, 0x37474F);
-    rect2d(bx, by, bw, bh, 0x16202A);
-    rect2d(bx, by, bw * clampi(pct, 0, 100) / 100, bh, 0xFF9100);
+    rect2d(bx - 1, by - 1, bw + 2, bh + 2, UI_BORDER);
+    rect2d(bx, by, bw, bh, UI_SEL_BG);
+    rect2d(bx, by, bw * clampi(pct, 0, 100) / 100, bh, UI_GREEN);
     char buf[96];
     snprintf(buf, sizeof(buf), "CARREGANDO %d%% - %s", pct, label);
     draw_text(cx - (int)text_w_f(buf, 1.0f) / 2, by + bh + 8, buf,
@@ -37292,6 +37466,7 @@ int main(int, char **) {
         bool upd_consumed = g_overlay == OV_NONE && lan_menu_active() &&
                             upd_frame(in, dt);
         if (!upd_consumed && g_overlay != OV_CHANGELOG_TITLE &&
+            g_overlay != OV_CREDITS &&
             lan_frame_update(in, dt)) {
             g_overlay = OV_NONE;
             show_controls_t = 0.0f;
@@ -38276,7 +38451,7 @@ int main(int, char **) {
                 g_heat = 0; P.hp = 100; g_clock_h = 10.0f; daynight_apply();
                 // ---- v2.8 checks: bigger/detailed city, pause, changelog
                 {
-                    int kind_n[13] = {}; // kinds 8..12 = lugares v3.14
+                    int kind_n[17] = {}; // ate kind 16 = loja de roupas
                     for (int i = 0; i < GRID * GRID; i++)
                         kind_n[g_block_kind[i]]++;
                     bool city_ok = GRID == 18 && CITY_HALF == 432.0f &&
@@ -38287,7 +38462,7 @@ int main(int, char **) {
                                    CORRUPT_N == 5 &&
                                    kind_n[8] == 2 && kind_n[9] == 1 &&
                                    kind_n[10] == 1 && kind_n[11] == 1 &&
-                                   kind_n[12] == 1;
+                                   kind_n[12] == 1 && kind_n[16] == 2;
                     // original centre preserved: old block (5,6) house
                     // block centre is still (-24, 24)
                     bool centre_ok = block_center(8) == -24.0f &&
@@ -38398,15 +38573,14 @@ int main(int, char **) {
                     bool pause_map = pause_jobs &&
                                      g_overlay == OV_NONE && g_bigmap;
                     g_bigmap = false;
-                    g_overlay = OV_PAUSE; g_pause_sel = 6;
-                    pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0)); // MUDANCAS
+                    g_overlay = OV_CHANGELOG; g_changelog_scroll = 0;
                     bool pause_log = g_overlay == OV_CHANGELOG;
                     for (int i = 0; i < 3; i++)
                         pause_frame(mk_input(XEX_PAD_DOWN, 0, 0, 0, 0));
                     bool log_scroll = g_changelog_scroll == 3;
                     pause_frame(mk_input(XEX_PAD_B, 0, 0, 0, 0));
                     bool log_back = g_overlay == OV_PAUSE;
-                    g_pause_sel = 7;
+                    g_pause_sel = 5;
                     pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0)); // CONTROLES
                     bool pause_ctl = g_overlay == OV_CONTROLS;
                     pause_frame(mk_input(XEX_PAD_B, 0, 0, 0, 0));
@@ -38431,7 +38605,7 @@ int main(int, char **) {
                                          mk_input(XEX_PAD_A, 0, 0, 0, 0),
                                          1.0f / 60) &&
                                      g_lan_mode == LUI_OFF;
-                    g_overlay = OV_PAUSE; g_pause_sel = 11; // SAIR (v0.7.0)
+                    g_overlay = OV_PAUSE; g_pause_sel = 8; // SAIR
                     bool exit_ok = pause_frame(
                                        mk_input(XEX_PAD_A, 0, 0, 0, 0)) == 1;
                     g_overlay = OV_NONE;
@@ -38757,18 +38931,23 @@ int main(int, char **) {
                     for (int yy = 0; yy < g_rh; yy++)
                         for (int xx = 0; xx < g_rw; xx++) {
                             uint32_t px = g_fb[yy * FB_STRIDE + xx];
-                            if (px == 0xF57C00 || px == 0xFFB300) orange_px++;
-                            if (px == 0x2E7D32) green_px++;
+                            if (((px >> 16) & 255) > 215 &&
+                                ((px >> 8) & 255) > 215 &&
+                                (px & 255) > 215) orange_px++; // logo/texto branco
+                            if (px == UI_BORDER || px == UI_GREEN) green_px++;
                         }
                     draw_credits();
                     dump_bmp("host-credits.bmp");
                     g_lan_mode = LUI_OFF;
-                    // pause -> CREDITOS -> back (v3.23: sel 6)
-                    g_overlay = OV_PAUSE; g_pause_sel = 8;
-                    pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0));
+                    // inicial -> CREDITOS -> back (v1.2.26)
+                    g_overlay = OV_NONE; g_lan_mode = LUI_MENU;
+                    g_lan_sel = 4; g_title_input_guard = 0;
+                    lan_frame_update(mk_input(XEX_PAD_A, 0, 0, 0, 0),
+                                     1.0f / 60);
                     bool credits_nav = g_overlay == OV_CREDITS;
                     pause_frame(mk_input(XEX_PAD_B, 0, 0, 0, 0));
-                    credits_nav = credits_nav && g_overlay == OV_PAUSE;
+                    credits_nav = credits_nav && g_overlay == OV_NONE &&
+                                  g_lan_mode == LUI_MENU;
                     g_overlay = OV_NONE;
                     bool logo_ok = orange_px > 40 && green_px > 5 && credits_nav;
                     // vehicle variety: stats + spawn hp per type
@@ -39399,7 +39578,7 @@ int main(int, char **) {
                         {
                             int saved_mode = g_lan_mode;
                             g_lan_mode = LUI_MENU;
-                            g_lan_sel = 6; // AUTOTESTE TLS (ultimo, v1.1.2)
+                            g_lan_sel = 4; // v1.2.26 ultimo = creditos
                             Input dn; memset(&dn, 0, sizeof(dn));
                             dn.pad.buttons = XEX_PAD_DOWN;
                             lan_frame_update(dn, 1.0f / 60);
@@ -39407,7 +39586,7 @@ int main(int, char **) {
                             Input up; memset(&up, 0, sizeof(up));
                             up.pad.buttons = XEX_PAD_UP;
                             lan_frame_update(up, 1.0f / 60);
-                            menu5_ok = wrap_down && g_lan_sel == 6;
+                            menu5_ok = wrap_down && g_lan_sel == 4;
                             g_lan_sel = 0;
                             g_lan_mode = saved_mode;
                         }
@@ -39987,8 +40166,8 @@ int main(int, char **) {
                         int orange_px = 0;
                         for (int y = 0; y < g_rh; y++)
                             for (int x = 0; x < g_rw; x++)
-                                if (g_fb[y * FB_STRIDE + x] == 0xFF9100 ||
-                                    g_fb[y * FB_STRIDE + x] == 0xF57C00)
+                                if (g_fb[y * FB_STRIDE + x] == UI_GREEN ||
+                                    g_fb[y * FB_STRIDE + x] == UI_BORDER)
                                     orange_px++;
                         dump_bmp("host-loading.bmp");
                         loading_ok = loading_ok && orange_px > 100;
@@ -40325,7 +40504,7 @@ int main(int, char **) {
                             "ENTREGA", "TAXI", "PERSEG", "CACADA",
                             "ESCOLTA", "POSTO", "BANCO", "DELEG",
                             "HOSP", "PRACA", "RAMPA", "METRO", "OBJETIVO",
-                            "MARCADOR"};
+                            "MARCADOR", "ROUPAS"};
                         for (int ii = 0; ii < ICON_COUNT; ii++) {
                             int gx = 50 + (ii % 7) * 86;
                             int gy = 72 + (ii / 7) * 94;
@@ -42520,7 +42699,7 @@ int main(int, char **) {
                             clear17(); spawn_initial_world();
                             weather_force(WX_CLEAR);
                             g_dev_unlocked = true; // v3.20 code
-                            g_overlay = OV_PAUSE; g_pause_sel = 9;
+                            g_overlay = OV_PAUSE; g_pause_sel = 6;
                             pause_frame(mk_input(XEX_PAD_A,0,0,0,0));
                             bool dev_open = g_overlay == OV_DEV;
                             draw_dev_menu();
@@ -43346,12 +43525,12 @@ int main(int, char **) {
                             clear17(); spawn_initial_world();
                             weather_force(WX_CLEAR);
                             bool locked0 = !g_dev_unlocked;
-                            g_overlay = OV_PAUSE; g_pause_sel = 8;
+                            g_overlay = OV_PAUSE; g_pause_sel = 5;
                             pause_frame(mk_input(XEX_PAD_DOWN,0,0,0,0));
-                            bool skip_down = g_pause_sel == 10;
+                            bool skip_down = g_pause_sel == 7;
                             pause_frame(mk_input(XEX_PAD_UP,0,0,0,0));
-                            bool skip_up = g_pause_sel == 8;
-                            g_pause_sel = 9; // forcado: inacessivel
+                            bool skip_up = g_pause_sel == 5;
+                            g_pause_sel = 6; // forcado: inacessivel
                             pause_frame(mk_input(XEX_PAD_A,0,0,0,0));
                             bool dev_blocked = g_overlay == OV_PAUSE;
                             draw_pause_menu();
@@ -43391,9 +43570,9 @@ int main(int, char **) {
                                 g_dev_flash_t > 0;
                             draw_pause_menu();
                             dump_bmp("host-v320-pause-com-dev.bmp");
-                            g_pause_sel = 8;
+                            g_pause_sel = 5;
                             pause_frame(mk_input(XEX_PAD_DOWN,0,0,0,0));
-                            bool nav_dev = g_pause_sel == 9;
+                            bool nav_dev = g_pause_sel == 6;
                             pause_frame(mk_input(XEX_PAD_A,0,0,0,0));
                             bool dev_open320 = g_overlay == OV_DEV;
                             g_overlay = OV_NONE;
@@ -44475,7 +44654,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.25") == 0;
+                                    strcmp(VERSION, "V1.2.26") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -45096,7 +45275,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -45202,7 +45381,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -45300,7 +45479,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -45619,7 +45798,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -45922,17 +46101,19 @@ int main(int, char **) {
                                     draw_stats_menu();
                                     dump_bmp("host-v070-stats.bmp");
                                     g_overlay = OV_PAUSE;
-                                    g_pause_sel = 4;
+                                    g_pause_sel = 3;
                                     pause_frame(mk_input(XEX_PAD_A, 0,
                                                          0, 0, 0));
                                     outfit70 = outfit70 &&
                                                g_overlay == OV_STATS;
                                     pause_frame(mk_input(XEX_PAD_B, 0,
                                                          0, 0, 0));
-                                    g_pause_sel = 3;
-                                    pause_frame(mk_input(XEX_PAD_A, 0,
-                                                         0, 0, 0));
-                                    outfit70 = outfit70 &&
+                                    // v1.2.26 loja de roupas no mapa
+                                    P.vehicle = -1; P.heli = -1;
+                                    g_interior = 0;
+                                    P.x = CLOTH_X[0];
+                                    P.z = CLOTH_Z[0] + 14.5f;
+                                    outfit70 = outfit70 && life_rb() &&
                                                g_overlay == OV_OUTFIT;
                                     g_overlay = OV_NONE;
                                     draw_pause_menu();
@@ -45987,7 +46168,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 10 &&
                                     RACE_COURSE_N == 3;
@@ -46262,7 +46443,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -46419,7 +46600,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -46510,10 +46691,10 @@ int main(int, char **) {
                                 dump_bmp("host-v090-novidades.bmp");
                                 g_overlay = OV_NONE;
                                 bool menu_ok =
-                                    strcmp(PAUSE_OPTS[6],
-                                           "NOVIDADES") == 0 &&
-                                    strcmp(PAUSE_OPTS[7],
-                                           "AJUDA E CONTROLES") == 0;
+                                    strcmp(PAUSE_OPTS[5],
+                                           "AJUDA E CONTROLES") == 0 &&
+                                    strcmp(PAUSE_OPTS[3],
+                                           "ESTATISTICAS") == 0;
                                 bool log_clean = true;
                                 for (int i = 0; i < CHANGELOG_N; i++)
                                     if (strstr(CHANGELOG[i],
@@ -46587,7 +46768,7 @@ int main(int, char **) {
                                 // voltar ao inicio: o A do pause
                                 // nao reentra no jogo
                                 g_overlay = OV_PAUSE;
-                                g_pause_sel = 10;
+                                g_pause_sel = 7;
                                 pause_frame(mk_input(XEX_PAD_A,
                                                      0, 0, 0, 0));
                                 bool title_ok =
@@ -46617,7 +46798,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -46831,8 +47012,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.25") &&
-                                    strcmp(VERSION, "V1.2.25") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.26") &&
+                                    strcmp(VERSION, "V1.2.26") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -47021,7 +47202,7 @@ int main(int, char **) {
                                                     flash_ok &&
                                                     interp_ok &&
                                                     strcmp(VERSION,
-                                                           "V1.2.25") == 0;
+                                                           "V1.2.26") == 0;
                                     printf("HOSTCHECK v1217 transito=%d "
                                            "rua=%d teto=%d salto=%.3f aliado=%.3f "
                                            "interp=%d %s\n",
@@ -47239,7 +47420,7 @@ int main(int, char **) {
                                         door_ok && buy_ok &&
                                         back_ok && opt_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.25") == 0;
+                                               "V1.2.26") == 0;
                                     printf("HOSTCHECK v1220 casa=%d "
                                            "salao=%d vidro=%d porta=%d "
                                            "compra=%d volta=%d "
@@ -47497,7 +47678,7 @@ int main(int, char **) {
                                         pack_ok && nitro_ok &&
                                         save_ok && old_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.25") == 0 &&
+                                               "V1.2.26") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1221 "
                                            "abre=%d cor=%d max=%d "
@@ -47548,8 +47729,8 @@ int main(int, char **) {
                                     draw_scene();
                                     dump_bmp("host-v1222-carro.bmp");
                                     bool v1222_ok =
-                                        strcmp(VERSION, "V1.2.25") == 0 &&
-                                        strstr(CHANGELOG[0], "V1.2.25") &&
+                                        strcmp(VERSION, "V1.2.26") == 0 &&
+                                        strstr(CHANGELOG[0], "V1.2.26") &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1222 carro=%d %s\n",
                                            v1222_ok, v1222_ok ? "OK" : "FAIL");
@@ -48021,7 +48202,7 @@ int main(int, char **) {
                                         wr.y > 1.1f &&
                                         wr.y < 1.8f &&
                                         strcmp(VERSION,
-                                               "V1.2.25") == 0 &&
+                                               "V1.2.26") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1223 "
                                            "pulso=%d fwd=%.2f "
@@ -48410,6 +48591,106 @@ int main(int, char **) {
                                    plane_sink,
                                    v1225_ok ? "OK" : "FAIL");
                             if (!v1225_ok) return 125;
+                            // v1.2.26 menus novos: painel preto/
+                            // borda verde/selecao verde/logo
+                            clear17(); spawn_initial_world();
+                            weather_force(WX_CLEAR);
+                            g_clock_h = 10.0f; daynight_apply();
+                            P.vehicle = -1; P.x = 0; P.z = 48; P.y = 0;
+                            g_cam_yaw = 0; g_cam_pitch = 0.30f;
+                            auto ui_px = [&](uint32_t want) {
+                                int n = 0;
+                                for (int yy = 0; yy < g_rh; yy += 2)
+                                    for (int xx = 0; xx < g_rw; xx += 2)
+                                        if (g_fb[yy * FB_STRIDE + xx] == want)
+                                            n++;
+                                return n;
+                            };
+                            g_lan_mode = LUI_MENU; g_lan_sel = 0;
+                            update_camera(0); draw_scene();
+                            lan_draw_menu();
+                            dump_bmp("host-v1226-menu-inicial.bmp");
+                            int border_px = ui_px(UI_BORDER);
+                            int sel_px = ui_px(UI_SEL_BG);
+                            int green_px = ui_px(UI_GREEN);
+                            bool menu_main_ok = border_px > 200 &&
+                                sel_px > 200 && green_px > 20;
+                            g_lan_mode = LUI_MULTIPLAYER; g_mp_sel = 0;
+                            draw_scene(); lan_draw_menu();
+                            dump_bmp("host-v1226-menu-multiplayer.bmp");
+                            bool menu_mp_ok = ui_px(UI_BORDER) > 100 &&
+                                              ui_px(UI_SEL_BG) > 100;
+                            // navegacao: inicial -> multiplayer ->
+                            // LAN -> voltar -> voltar
+                            g_lan_mode = LUI_MENU; g_lan_sel = 1;
+                            g_title_input_guard = 0;
+                            lan_frame_update(mk_input(XEX_PAD_A,0,0,0,0), 1.0f/60);
+                            bool nav_mp = g_lan_mode == LUI_MULTIPLAYER;
+                            g_mp_sel = 0;
+                            lan_frame_update(mk_input(XEX_PAD_A,0,0,0,0), 1.0f/60);
+                            nav_mp = nav_mp && g_lan_mode == LUI_SUBMENU &&
+                                     g_sub_kind == 0;
+                            lan_frame_update(mk_input(XEX_PAD_B,0,0,0,0), 1.0f/60);
+                            nav_mp = nav_mp && g_lan_mode == LUI_MULTIPLAYER;
+                            lan_frame_update(mk_input(XEX_PAD_B,0,0,0,0), 1.0f/60);
+                            nav_mp = nav_mp && g_lan_mode == LUI_MENU;
+                            menu_mp_ok = menu_mp_ok && nav_mp;
+                            g_lan_mode = LUI_SUBMENU; g_sub_kind = 0;
+                            g_sub_sel = 0;
+                            draw_scene(); lan_draw_menu();
+                            dump_bmp("host-v1226-menu-lan.bmp");
+                            bool menu_lan_ok = ui_px(UI_BORDER) > 100 &&
+                                               ui_px(UI_SEL_BG) > 100;
+                            g_lan_mode = LUI_OFF;
+                            g_pause_sel = 0;
+                            draw_scene(); draw_pause_menu();
+                            dump_bmp("host-v1226-menu-pausa.bmp");
+                            bool menu_pause_ok = ui_px(UI_BORDER) > 100 &&
+                                                 ui_px(UI_SEL_BG) > 100;
+                            g_options_sel = 0;
+                            draw_scene(); draw_options_menu();
+                            dump_bmp("host-v1226-menu-opcoes.bmp");
+                            bool menu_opt_ok = ui_px(UI_BORDER) > 100 &&
+                                               ui_px(UI_SEL_BG) > 100;
+                            g_phone_sel = 0;
+                            draw_scene(); draw_phone_menu();
+                            dump_bmp("host-v1226-menu-celular.bmp");
+                            bool menu_phone_ok = ui_px(UI_BORDER) > 100 &&
+                                                 ui_px(UI_SEL_BG) > 100;
+                            g_bigmap = true; g_map_zoom = 1.0f;
+                            g_map_cx = 0; g_map_cz = 0;
+                            g_map_cur_x = 0; g_map_cur_z = 48;
+                            draw_scene(); draw_bigmap();
+                            dump_bmp("host-v1226-menu-mapa.bmp");
+                            bool menu_map_ok = ui_px(UI_BORDER) > 100;
+                            g_bigmap = false;
+                            P.vehicle = -1; P.heli = -1; g_interior = 0;
+                            P.x = CLOTH_X[1]; P.z = CLOTH_Z[1] + 14.5f;
+                            bool cloth_ok = life_rb() &&
+                                            g_overlay == OV_OUTFIT;
+                            draw_scene(); draw_outfit_menu();
+                            dump_bmp("host-v1226-loja-roupas.bmp");
+                            cloth_ok = cloth_ok &&
+                                       ui_px(UI_BORDER) > 100;
+                            g_overlay = OV_NONE;
+                            bool v1226_ok = menu_main_ok && cloth_ok &&
+                                menu_mp_ok && menu_lan_ok && menu_pause_ok &&
+                                menu_opt_ok && menu_phone_ok &&
+                                menu_map_ok &&
+                                strcmp(VERSION, "V1.2.26") == 0 &&
+                                strstr(CHANGELOG[0], "V1.2.26") &&
+                                strstr(CHANGELOG[0], "BALBINO");
+                            printf("HOSTCHECK v1226 inicial=%d mp=%d lan=%d "
+                                   "pausa=%d opcoes=%d celular=%d "
+                                   "mapa=%d borda=%d selecao=%d "
+                                   "verde=%d %s\n",
+                                   menu_main_ok, menu_mp_ok, menu_lan_ok,
+                                   menu_pause_ok, menu_opt_ok,
+                                   menu_phone_ok, menu_map_ok,
+                                   border_px, sel_px, green_px,
+                                   v1226_ok ? "OK" : "FAIL");
+                            if (!v1226_ok) return 126;
+
                         }
                         clear17(); spawn_initial_world();
                     }

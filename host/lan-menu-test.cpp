@@ -72,19 +72,20 @@ int main() {
     update_camera(0); draw_scene(); lan_draw_menu();
     dump_bmp("host-v323-lan-menu.bmp");
     lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
-    check(g_lan_sel == 1, "down = LAN (MESMO WI-FI)");
+    check(g_lan_sel == 1, "down = MULTIPLAYER");
     lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
+    check(g_lan_sel == 2, "down x2 = NOVIDADES");
     lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
+    check(g_lan_sel == 3, "down x3 = PROCURAR ATUALIZACAO");
     lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
-    check(g_lan_sel == 4, "down x4 = NOVIDADES");
+    check(g_lan_sel == 4, "down x4 = CREDITOS");
     lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
-    check(g_lan_sel == 5, "down x5 = PROCURAR ATUALIZACAO");
-    lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
-    check(g_lan_sel == 6, "down x6 = AUTOTESTE TLS");
-    lan_frame_update(mk_input(XEX_PAD_DOWN), 1.0f / 60);
-    check(g_lan_sel == 0, "menu wrap 7 itens");
-    // join search timeout (submenu LAN > entrar)
+    check(g_lan_sel == 0, "menu wrap 5 itens");
+    // join search timeout (MULTIPLAYER > LAN > entrar)
     g_lan_sel = 1;
+    lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);
+    check(g_lan_mode == LUI_MULTIPLAYER, "submenu MULTIPLAYER abre");
+    g_mp_sel = 0;
     lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);
     check(g_lan_mode == LUI_SUBMENU && g_sub_kind == 0,
           "submenu LAN abre");
@@ -98,8 +99,10 @@ int main() {
           "busca timeout com mensagem");
     lan_frame_update(mk_input(XEX_PAD_B), 1.0f / 60);
     check(g_lan_mode == LUI_MENU, "B volta ao menu");
-    // host cria sala e ja joga (submenu LAN > criar)
+    // host cria sala e ja joga (MULTIPLAYER > LAN > criar)
     g_lan_sel = 1;
+    lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);
+    g_mp_sel = 0;
     lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);
     g_sub_sel = 0;
     bool started = lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);
@@ -271,6 +274,8 @@ int main() {
     {
         LanNet host2; host2.open(28020);
         g_lan_mode = LUI_MENU; g_lan_sel = 1;
+        lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);
+        g_mp_sel = 0;
         lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);
         g_sub_sel = 1;
         lan_frame_update(mk_input(XEX_PAD_A), 1.0f / 60);

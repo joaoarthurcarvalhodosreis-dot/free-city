@@ -58,6 +58,46 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.26
+
+### Screenshots v1.2.26
+
+> Capturas do **host (PC)**, não do Xbox 360 nem do Android.
+
+![Menu inicial novo com logo FREE CITY e painel preto/verde — captura do host (PC)](screenshots/v1.2.26-menu-inicial-host.svg)
+
+*Menu inicial novo (host/PC).*
+
+![Menu de pausa novo — captura do host (PC)](screenshots/v1.2.26-menu-pausa-host.svg)
+
+*Menu de pausa novo (host/PC).*
+
+![Menu do celular novo — captura do host (PC)](screenshots/v1.2.26-menu-celular-host.svg)
+
+*Menu do celular novo (host/PC).*
+
+![Mapa grande no estilo novo — captura do host (PC)](screenshots/v1.2.26-menu-mapa-host.svg)
+
+*Mapa grande no estilo novo (host/PC).*
+
+![Submenu MULTIPLAYER — captura do host (PC)](screenshots/v1.2.26-menu-multiplayer-host.svg)
+
+*Submenu MULTIPLAYER (host/PC).*
+
+![Loja de roupas no mapa — captura do host (PC)](screenshots/v1.2.26-loja-roupas-host.svg)
+
+*Loja de roupas (host/PC).*
+
+- **Menus redesenhados no estilo das referências do Arthur:** painel preto com borda verde fina, logo FREE CITY da capa no topo do menu inicial, seleção verde-escura com seta e barra lateral, grupos JOGAR/ONLINE/SISTEMA à direita, separadores e rodapé de controles com marcadores verdes.
+- **Aplicado a todos os menus, em tela cheia:** inicial, LAN/online, pausa, opções, mapa grande, novidades, ajuda/controles, créditos, carregamento, lojas, oficina, cassino/negócios/sobrevivência, trabalhos, personagem, estatísticas, desenvolvedor e atualização ocupam a tela toda. Só o **celular** continua em painel menor.
+- **Fonte Oswald (estilo GTA):** títulos e itens em Oswald Medium suave em alta resolução, sem fonte pixelada, consistente em todos os menus e legível em TV e Android.
+- **Menu inicial enxuto:** INICIAR JOGO, MULTIPLAYER, NOVIDADES, PROCURAR ATUALIZAÇÃO e CRÉDITOS (AUTOTESTE TLS saiu; CRÉDITOS saiu da pausa). Dentro de MULTIPLAYER ficam LAN (mesmo Wi-Fi), ONLINE SEM ABRIR PORTAS e ONLINE NORMAL.
+- **Pausa enxuta e loja de roupas:** pausa sem PERSONAGEM, NOVIDADES e CRÉDITOS; as opções de roupa (camisa/calça/boné, comprar/vestir) ficam na **loja de roupas no mapa** (ícone de camiseta no mapa/minimapa, RB na porta, 2 lojas).
+- **Texto velho corrigido:** os menus não dizem mais "APK 1.1.3"; agora mostram a versão atual.
+- Sem mudança de save, config, Title ID ou protocolo multiplayer (v7).
+
+Arte da capa: Balbino.
+
 ## Novidades v1.2.25
 
 ### Screenshots v1.2.25
