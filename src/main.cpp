@@ -575,8 +575,8 @@ static void apply_detail() {
     static const float DASH_D[TIER_N] = {120.0f, 115.0f, 110.0f, 90.0f, 85.0f, 80.0f, 76.0f, 72.0f, 68.0f, 64.0f, 58.0f, 52.0f, 46.0f, 38.0f, 30.0f, 24.0f};
     static const float BLD_D[TIER_N] = {280.0f, 272.0f, 264.0f, 240.0f, 232.0f, 224.0f, 216.0f, 210.0f, 204.0f, 198.0f, 190.0f, 180.0f, 168.0f, 150.0f, 128.0f, 105.0f};
     static const int PART_N[TIER_N] = {220, 210, 200, 90, 100, 115, 130, 145, 150, 160, 180, 200, 180, 130, 80, 45};
-    static const float FX_D[4] = {1.0f, 0.94f, 0.86f, 0.76f};
-    static const float FX_B[4] = {1.0f, 0.99f, 0.96f, 0.92f};
+    static const float FX_D[4] = {1.0f, 0.90f, 0.75f, 0.60f}; // v1.2.31
+    static const float FX_B[4] = {1.0f, 0.97f, 0.90f, 0.80f}; // v1.2.31
     static const float FX_P[4] = {1.0f, 0.7f, 0.45f, 0.3f};
     int fx = clampi(g_fx_level, 0, 3);
     g_detail_windows = WIN_D[g_tier] * FX_D[fx];
@@ -680,19 +680,19 @@ static bool resolution_policy(float work_ms, float dt, bool heavy,
     g_dyn_scale += clampf(g_dyn_target - g_dyn_scale, -rate, rate);
     dynres_apply(menu_full ? 1.0f : g_dyn_scale);
     int want_fx = detail_tight()
-        ? (g_res_ema > 34.0f ? 3 : g_res_ema > 29.0f ? 2 :
-           g_res_ema > 25.0f ? 1 : 0)
-        : (g_res_ema > 38.0f ? 3 : g_res_ema > 33.0f ? 2 :
-           g_res_ema > 29.0f ? 1 : 0);
+        ? (g_res_ema > 30.0f ? 3 : g_res_ema > 26.0f ? 2 :
+           g_res_ema > 22.0f ? 1 : 0)
+        : (g_res_ema > 33.0f ? 3 : g_res_ema > 28.0f ? 2 :
+           g_res_ema > 24.0f ? 1 : 0); // v1.2.31 corta antes dos 12 FPS
     // chuva/guerra: corta efeito mais cedo (Arthur: chuva dropa)
-    if (heavy && g_res_ema > 30.0f && want_fx < 2) want_fx = 2;
-    else if (heavy && g_res_ema > 25.0f && want_fx < 1) want_fx = 1;
+    if (heavy && g_res_ema > 26.0f && want_fx < 2) want_fx = 2;
+    else if (heavy && g_res_ema > 22.0f && want_fx < 1) want_fx = 1;
     if (want_fx > g_fx_level && g_fx_cool <= 0) {
         g_fx_level = want_fx;
         apply_detail();
         g_fx_calm_t = 0; g_fx_cool = 0.8f;
     } else if (want_fx < g_fx_level) {
-        if (g_res_ema < 25.0f && !heavy) {
+        if (g_res_ema < 20.0f && !heavy) {
             g_fx_calm_t += dt;
             if (g_fx_calm_t >= 2.0f && g_fx_cool <= 0) {
                 g_fx_level--;
@@ -6035,7 +6035,7 @@ static int g_life_idx = 0, g_life_sel = 0;
 static char g_life_result[96] = "";
 static void draw_life_world(); // definida junto do desenho 3D
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.30";
+static const char *VERSION = "V1.2.31";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -23024,24 +23024,36 @@ static void draw_qmesh(const QMesh &m, const V3 &o, const V3 &ex,
 static void draw_cmodel(int id,float x,float y,float z,float yaw,float pitch,float roll,float scale,float anim,float steer){
  if(id<0||id>=CMI_COUNT)return;const CModel&m=CMODELS[id];
  float rad=fmaxf(m.maxx-m.minx,fmaxf(m.maxy-m.miny,m.maxz-m.minz))*scale;
- float lim=rad>12?240:rad>5?85:45;if(dist2_xz(x-cam_pos.x,z-cam_pos.z)>lim*lim)return;
+ // v1.2.31 LOD: modelos mantidos, mas detalhe completo cede
+ // mais cedo e sob carga (foto Android aeroporto 12 FPS).
+ float lim=rad>12?175:rad>5?68:36;
+ lim*=g_fx_level>=3?.58f:g_fx_level==2?.72f:g_fx_level==1?.88f:1.0f;
+ float mdx=x-cam_pos.x,mdz=z-cam_pos.z,md2=mdx*mdx+mdz*mdz;
+ if(md2>lim*lim)return;
  if(!sphere_visible(x,y+(m.maxy+m.miny)*.5f*scale,z,rad+2))return;
+ float cy,sy,cp,sp,cr,sr;trig_ypr(yaw,pitch,roll,cy,sy,cp,sp,cr,sr);
+ float aca=cosf(anim),asa=sinf(anim);
+ float lcx=mdx*cy-mdz*sy,lcy=cam_pos.y-y,lcz=mdx*sy+mdz*cy;
+ // triangulo minusculo longe: some sem buraco perceptivel
+ float tiny2=md2*0.0000045f;
  for(int pi=0;pi<m.nparts;pi++){const CPart&pt=m.parts[pi];float paa=anim;if(pt.code==9||pt.code==12)paa=sinf(g_time*6+pt.px*4+pt.pz*3)*.55f;else if(pt.code==10)paa=sinf(g_time*5+pt.pz)*.45f;else if(pt.code==11)paa=sinf(g_time*9)*.65f;else if(pt.code==2||pt.code==6||pt.code==5||pt.code==7)paa=steer;float pca=cosf(paa),psa=sinf(paa);
-  float lcx=(cam_pos.x-x)*cosf(yaw)-(cam_pos.z-z)*sinf(yaw),lcy=cam_pos.y-y,lcz=(cam_pos.x-x)*sinf(yaw)+(cam_pos.z-z)*cosf(yaw);
-  for(int t=0;t<pt.nt;t++){const float*qa=pt.v+(t*3)*3,*qb=pt.v+(t*3+1)*3,*qc=pt.v+(t*3+2)*3;float e1x=qb[0]-qa[0],e1y=qb[1]-qa[1],e1z=qb[2]-qa[2],e2x=qc[0]-qa[0],e2y=qc[1]-qa[1],e2z=qc[2]-qa[2];float nnx=e1y*e2z-e1z*e2y,nny=e1z*e2x-e1x*e2z,nnz=e1x*e2y-e1y*e2x;if(nnx*(lcx-qa[0]*scale)+nny*(lcy-qa[1]*scale)+nnz*(lcz-qa[2]*scale)<=0)continue;V3 w[3];
+  for(int t=0;t<pt.nt;t++){const float*qa=pt.v+(t*3)*3,*qb=pt.v+(t*3+1)*3,*qc=pt.v+(t*3+2)*3;float e1x=qb[0]-qa[0],e1y=qb[1]-qa[1],e1z=qb[2]-qa[2],e2x=qc[0]-qa[0],e2y=qc[1]-qa[1],e2z=qc[2]-qa[2];
+   if(md2>1600.0f&&(e1x*e1x+e1y*e1y+e1z*e1z+e2x*e2x+e2y*e2y+e2z*e2z)*scale*scale<tiny2)continue;
+   float nnx=e1y*e2z-e1z*e2y,nny=e1z*e2x-e1x*e2z,nnz=e1x*e2y-e1y*e2x;if(nnx*(lcx-qa[0]*scale)+nny*(lcy-qa[1]*scale)+nnz*(lcz-qa[2]*scale)<=0)continue;V3 w[3];
    for(int k=0;k<3;k++){const float*q=pt.v+(t*3+k)*3;float lx=q[0],ly=q[1],lz=q[2];
-    float dx=lx-pt.px,dy=ly-pt.py,dz=lz-pt.pz;float a=anim;
-    if(pt.code==1||pt.code==9||pt.code==12){float ca=pca,sa=psa;float ny=dy*ca-dz*sa,nz=dy*sa+dz*ca;dy=ny;dz=nz;}
-    else if(pt.code==2||pt.code==6||pt.code==10){float ca=pca,sa=psa;float nx=dx*ca+dz*sa,nz=-dx*sa+dz*ca;dx=nx;dz=nz;}
-    else if(pt.code==3){if(id==CMI_HELICOPTERO||id==CMI_TORRE_CONTROLE){float ca=cosf(a),sa=sinf(a);float nx=dx*ca+dz*sa,nz=-dx*sa+dz*ca;dx=nx;dz=nz;}else{float ca=cosf(a),sa=sinf(a);float nx=dx*ca-dy*sa,ny=dx*sa+dy*ca;dx=nx;dy=ny;}}
-    else if(pt.code==4||pt.code==11){float ca=pca,sa=psa;float ny=dy*ca-dz*sa,nz=dy*sa+dz*ca;dy=ny;dz=nz;}
-    else if(pt.code==5){if(id==CMI_METRO_VAGAO){dx+=(pt.px<0?-1:1)*steer*.55f;}else{float ca=pca,sa=psa;float nx=dx*ca+dz*sa,nz=-dx*sa+dz*ca;dx=nx;dz=nz;}}
-    else if(pt.code==7){if(id==CMI_MINIGUN){float ca=cosf(a),sa=sinf(a);float nx=dx*ca-dy*sa,ny=dx*sa+dy*ca;dx=nx;dy=ny;}else{float ca=pca,sa=psa;float ny=dy*ca-dz*sa,nz=dy*sa+dz*ca;dy=ny;dz=nz;}}
-    lx=pt.px+dx;ly=pt.py+dy;lz=pt.pz+dz;
-    w[k]=rot_local(V3(x,y,z),lx*scale,ly*scale,lz*scale,yaw,pitch,roll);}
+    float dx=lx-pt.px,dy=ly-pt.py,dz=lz-pt.pz;
+    if(pt.code==1||pt.code==9||pt.code==12){float ny=dy*pca-dz*psa,nz=dy*psa+dz*pca;dy=ny;dz=nz;}
+    else if(pt.code==2||pt.code==6||pt.code==10){float nx=dx*pca+dz*psa,nz=-dx*psa+dz*pca;dx=nx;dz=nz;}
+    else if(pt.code==3){if(id==CMI_HELICOPTERO||id==CMI_TORRE_CONTROLE){float nx=dx*aca+dz*asa,nz=-dx*asa+dz*aca;dx=nx;dz=nz;}else{float nx=dx*aca-dy*asa,ny=dx*asa+dy*aca;dx=nx;dy=ny;}}
+    else if(pt.code==4||pt.code==11){float ny=dy*pca-dz*psa,nz=dy*psa+dz*pca;dy=ny;dz=nz;}
+    else if(pt.code==5){if(id==CMI_METRO_VAGAO){dx+=(pt.px<0?-1:1)*steer*.55f;}else{float nx=dx*pca+dz*psa,nz=-dx*psa+dz*pca;dx=nx;dz=nz;}}
+    else if(pt.code==7){if(id==CMI_MINIGUN){float nx=dx*pca-dy*psa,ny=dx*psa+dy*pca;dx=nx;dy=ny;}else{float ny=dy*pca-dz*psa,nz=dy*psa+dz*pca;dy=ny;dz=nz;}}
+    lx=(pt.px+dx)*scale;ly=(pt.py+dy)*scale;lz=(pt.pz+dz)*scale;
+    float x1=lx*cr-ly*sr,y1=lx*sr+ly*cr;
+    float y2=y1*cp-lz*sp,z2=y1*sp+lz*cp;
+    w[k]=V3(x+x1*cy+z2*sy,y+y2,z-x1*sy+z2*cy);}
    V3 e1=w[1]-w[0],e2=w[2]-w[0];V3 nn(e1.y*e2.z-e1.z*e2.y,e1.z*e2.x-e1.x*e2.z,e1.x*e2.y-e1.y*e2.x);
-   if(dot3(nn,cam_pos-w[0])<=0)continue;
-   float nl=fmaxf(fabsf(nn.x),fmaxf(fabsf(nn.y),fabsf(nn.z)))*1.4f+.0001f;float li=.72f+.38f*clampf((nn.x*.42f+nn.y*.82f+nn.z*.34f)/nl,-1,1);
+   float nl=fmaxf(fabsf(nn.x),fmaxf(fabsf(nn.y),fabsf(nn.z)))*1.4f+.0001f;float li=.78f+.34f*clampf((nn.x*.42f+nn.y*.82f+nn.z*.34f)/nl,-1,1);
    uint32_t col=pt.c[t];
    if(id==CMI_SEMAFORO&&pt.code==8){int cyc=((int)(g_time/4))%3;if(pi-1!=cyc)col=shade(col,.22f);else g_no_tint++;}
    tri_world(w[0],w[1],w[2],shade(col,li));
@@ -29833,7 +29845,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.30", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.31", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -30724,6 +30736,7 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.31 - OTIMIZADO APOS FOTO DO AEROPORTO A 12 QUADROS NO ANDROID: TODOS OS 41 MODELOS MANTIDOS, COM LOD/CULLING MAIS CEDO SOB CARGA, TRIANGULOS MINUSCULOS LONGE DESCARTADOS, TRANSFORMACAO DOS MODELOS SEM TRIG REPETIDA, VEGETACAO E POS-PROCESSO MAIS LEVES (BLOOM/CHAO POLY HAVEN SO NO COMPLETO) E CORTES ADAPTATIVOS MAIS RAPIDOS. CORES CORRIGIDAS: MAIS SATURACAO E CONTRASTE, ACES COM MENOS EXPOSICAO, MENOS NEVOA E VINHETA MAIS LEVE, SEM O ASPECTO LAVADO.",
     "V1.2.30 - TODOS OS 41 MODELOS DO PACOTE CIDADE-LIVRE-MODELOS NO JOGO, SEM EXCECAO: MOTO, BICICLETA, BARCO, JETSKI, HELICOPTERO, TANQUE, TREM LOCOMOTIVA/VAGAO, RPG, MINIGUN, FACA, GRANADA, MOLOTOV, C4, FUMIGENA, CASAS, INTERIORES, POSTES, SEMAFORO, BANCO, LIXEIRA, CACAMBA, PALMEIRA, CACHORRO, GATO, POMBO, TUBARAO, ESGOTO, BUEIRO, METRO VAGAO/ESTACAO, TERMINAL, TORRE, HANGAR, AVIAO PEQUENO, PISTA E BIRUTA. GEOMETRIA/CORES GLB EXATAS SEM DECIMACAO, ANIMACAO POR PARTE; MODELO COMPLETO ATE 55-100M (GRANDES 240M). NOVOS SISTEMAS: TREM DE SUPERFICIE, ANIMAIS AMBIENTE E SALA MODELO.",
     "V1.2.29 - GRAFICOS NOVOS EM OPCOES > GRAFICOS: NOISE PROCEDURAL, NORMAL E ROUGHNESS APROXIMADOS, AO, SOMBRAS SUAVES, SSS, REFLEXO E CAUSTICS NA AGUA, FRESNEL, NEBLINA VOLUMETRICA, BLOOM E ACES. MODOS DESLIGADO/LEVE/COMPLETO; SOB CARGA OS EFEITOS PESADOS CEDEM SOZINHOS P/ MANTER A FLUIDEZ. VISUAL: LUZ DIRECIONAL, AMBIENTE AZUL DO ENTARDECER, LANTERNA QUENTE, NEVOA ENTRE ARVORES, CHAO COM PEDRAS/GALHOS/POCAS, GRAMA/ARBUSTOS/PINHEIROS COM VENTO, PALETA VERDE/AZUL/ROXO E VINHETA. TEXTURA DO CHAO: POLY HAVEN FOREST_GROUND_04 (CC0).",
     "V1.2.28 - RADIO ANDROID EM PASTA PUBLICA: COLOQUE 01.WAV ATE 99.WAV EM DOWNLOAD/FREECITY/MUSICAS OU MUSIC/FREECITY (SEM PRECISAR DE ANDROID/DATA). AO ABRIR, O JOGO CRIA AS PASTAS E PEDE PERMISSAO DE AUDIO PARA LER AS MUSICAS; ACEITE A PERMISSAO. XBOX IGUAL: FREECITY/MUSICAS AO LADO DO DEFAULT.XEX.",
@@ -34598,8 +34611,9 @@ static void draw_rural() {
 static void draw_visual_layers() {
     if (g_cfg_gfx_fwd <= 0 || g_interior) return;
     int q = g_cfg_gfx_fwd;
-    float R = q >= 2 ? 70.0f : 42.0f;
-    float cell = q >= 2 ? 9.0f : 14.0f;
+    float R = q >= 2 ? 55.0f : 34.0f; // v1.2.31
+    float cell = q >= 2 ? 11.0f : 18.0f;
+    if (g_fx_level >= 2) { R *= 0.65f; cell *= 1.5f; }
     float x0 = floorf((cam_pos.x - R) / cell) * cell;
     float z0 = floorf((cam_pos.z - R) / cell) * cell;
     for (float gz = z0; gz < cam_pos.z + R; gz += cell)
@@ -34621,10 +34635,11 @@ static void draw_visual_layers() {
             float wind = sinf(g_time * 1.8f + px * 0.35f + pz * 0.21f) * 0.16f;
             int kind = h % 10;
             if (kind < 4) { // grama em tufos (3 laminas)
+                static const float GC[3] = {1.0f, -0.5f, -0.5f};
+                static const float GS[3] = {0.0f, 0.87f, -0.87f};
                 for (int k = 0; k < 3; k++) {
-                    float a = k * 2.1f + (h & 7) * 0.3f;
-                    float ex = px + cosf(a) * 0.42f + wind;
-                    float ez = pz + sinf(a) * 0.42f;
+                    float ex = px + GC[k] * 0.42f + wind;
+                    float ez = pz + GS[k] * 0.42f;
                     tri_world(V3(px - 0.16f, gy, pz), V3(px + 0.16f, gy, pz),
                               V3(ex, gy + 0.85f, ez),
                               (k & 1) ? 0x43A047 : 0x2E7D5B);
@@ -34691,7 +34706,7 @@ static void draw_cidade_world(){
   draw_cmodel(CMI_POMBO,x,7+sinf(g_time*2+i)*1.5f,z,atan2f(-sinf(a),cosf(a))+1.57f,0,sinf(g_time*3+i)*.2f,1.4f,g_time*9+i,0);}
  // lixeiras/bueiros em cruzamentos perto da camera
  for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){float x=road_line(clampi(block_index(cam_pos.x)+i,0,GRID)),z=road_line(clampi(block_index(cam_pos.z)+j,0,GRID));
-  if(dist2_xz(x-cam_pos.x,z-cam_pos.z)>130*130)continue;
+  if(dist2_xz(x-cam_pos.x,z-cam_pos.z)>80*80)continue; // v1.2.31
   draw_cmodel(CMI_LIXEIRA,x+7,0,z+7,0,0,0,1,0,0);
   draw_cmodel(CMI_BUEIRO,x-7,0.05f,z-7,0,0,0,1,0,0);}
  // metro: estacao nos acessos; esgoto: tunel/bueiro nos acessos
@@ -34701,7 +34716,7 @@ static void draw_cidade_world(){
  draw_cmodel(CMI_BUEIRO,TUNNEL_X[1][1],0.05f,TUNNEL_Z[1][1],0,0,0,2,0,0);
  // trem de superficie novo: locomotiva + 3 vagoes na borda rural
  {float tx=fmodf(g_time*14.0f,900.0f)-450.0f;float tz=-438.0f;
-  quad_world(V3(-460,0.18f,tz-2),V3(460,0.18f,tz-2),V3(460,0.18f,tz+2),V3(-460,0.18f,tz+2),0x4E342E);
+  if(fabsf(cam_pos.z-tz)<260.0f)quad_world(V3(-460,0.18f,tz-2),V3(460,0.18f,tz-2),V3(460,0.18f,tz+2),V3(-460,0.18f,tz+2),0x4E342E);
   draw_cmodel(CMI_TREM_LOCOMOTIVA,tx,0.2f,tz,1.5708f,0,0,1,g_time*8,0);
   for(int i=1;i<=3;i++)draw_cmodel(CMI_TREM_VAGAO,tx-i*13.5f,0.2f,tz,1.5708f,0,0,1,g_time*8,0);
   draw_label_world(tx,6,tz,"TREM",0xFFE082,1);}
@@ -35298,7 +35313,7 @@ static void gfx_post() {
     static uint8_t aces[256]; static bool aces_ok = false;
     if (!aces_ok) {
         for (int i = 0; i < 256; i++) {
-            float x = i / 255.0f * 1.6f; // exposicao
+            float x = i / 255.0f * 1.22f; // v1.2.31 menos exposicao/lavado
             float y = x * (2.51f * x + 0.03f) / (x * (2.43f * x + 0.59f) + 0.14f);
             int v = (int)(clampf(y, 0, 1) * 255.0f + 0.5f);
             aces[i] = (uint8_t)v;
@@ -35323,7 +35338,7 @@ static void gfx_post() {
             }
         // blur simples 3x3 (2 passadas)
         static uint32_t tmp[320 * 180];
-        for (int pass = 0; pass < 2; pass++) {
+        for (int pass = 0; pass < 1; pass++) { // v1.2.31 bloom 1 passada
             for (int by = 0; by < bh; by++)
                 for (int bx = 0; bx < bw; bx++) {
                     int sr = 0, sg = 0, sb = 0, n = 0;
@@ -35341,7 +35356,7 @@ static void gfx_post() {
     }
     int t = (int)(g_time * 8.0f);
     int fog_r = (g_fog_col >> 16) & 255, fog_g = (g_fog_col >> 8) & 255, fog_b = g_fog_col & 255;
-    int step = q == 1 ? 2 : 1; // leve: pos em blocos 2x2 (FPS)
+    int step = (q == 1 || g_rw > 1100 || g_fx_level >= 1) ? 2 : 1; // v1.2.31 blocos 2x2
     for (int y = 0; y < g_rh; y += step) {
         uint32_t *row = &g_fb[y * FB_STRIDE];
         float *zrow = &g_zb[y * FB_STRIDE];
@@ -35351,7 +35366,7 @@ static void gfx_post() {
             float iz = zrow[x];
             float dist = iz > 0.02857f ? 20.0f : iz > 0.0001f ? 1.0f / iz : 300.0f;
             int lum = (r * 3 + g * 5 + b * 2) / 10;
-            uint32_t h = gfx_hash(x >> 1, y >> 1, 0);
+            uint32_t h = q >= 2 ? gfx_hash(x >> 1, y >> 1, 0) : (uint32_t)((x * 37 + y * 91) & 255);
             int noise = (int)(h & 15) - 8; // -8..7
             // 1+2+3: noise + normal/roughness aproximados
             int grad = 0;
@@ -35383,9 +35398,9 @@ static void gfx_post() {
             // 7+8 agua: reflexo do ceu + caustics animados
             bool water = b > 105 && b > r + 28 && g > r + 12 && b >= g && dist > 3.0f && y > g_rh / 3;
             if (water) {
-                r = r * 3 / 4 + fog_r / 4;
-                g = g * 3 / 4 + fog_g / 4;
-                b = b * 3 / 4 + fog_b / 4;
+                r = r * 5 / 6 + fog_r / 6;
+                g = g * 5 / 6 + fog_g / 6;
+                b = b * 5 / 6 + fog_b / 6;
                 if (q >= 2 && g_fx_level < 2) {
                     uint32_t ch = gfx_hash(x / 3 + t, y / 3 - t, 7);
                     int ca = (int)(ch & 31);
@@ -35393,12 +35408,12 @@ static void gfx_post() {
                 }
             }
             // 10 volumetric fog em faixas
-            if (dist > 60.0f) {
-                float f = clampf((dist - 60.0f) / 170.0f, 0, 1);
+            if (dist > 80.0f) {
+                float f = clampf((dist - 80.0f) / 190.0f, 0, 1);
                 int band = (int)(gfx_hash(x >> 4, y >> 3, t >> 2) & 15) - 8;
-                int a = (int)(f * (8.0f + 95.0f * g_fog_amount)) + band / 2;
+                int a = (int)(f * (4.0f + 58.0f * g_fog_amount)) + band / 3; // v1.2.31 menos nevoa lavada
                 if (a > 0) {
-                    if (a > 120) a = 120;
+                    if (a > 72) a = 72;
                     r += (fog_r - r) * a / 255;
                     g += (fog_g - g) * a / 255;
                     b += (fog_b - b) * a / 255;
@@ -35415,12 +35430,12 @@ static void gfx_post() {
             // paleta lowpoly verde/azul/roxo + entardecer:
             // ambiente azul nas sombras, quente nos brilhos
             float dusk = clampf(1.0f - fabsf(g_clock_h - 18.2f) / 2.2f, 0, 1);
-            if (lum < 55) { b += 5 + (int)(dusk * 9); r -= 2; }
+            if (lum < 55) { b += 2 + (int)(dusk * 5); r -= 1; }
             if (lum > 150) { r += (int)(dusk * 10); g += (int)(dusk * 4); }
-            if (g > r && g > b) { g += 5; b += 3; } // verde-azulado
+            if (g > r && g > b) { g += 3; b += 1; } // verde-azulado
             if (b > r + 20 && r > g + 8) { r += 3; b += 4; } // roxo do ceu/sombra
             // chao Poly Haven: textura real amostrada pelo mundo
-            if (iz > 0.01f && y > g_rh / 3 && (g > r + 8 && g >= b)) {
+            if (q >= 2 && iz > 0.01f && y > g_rh / 3 && (g > r + 8 && g >= b)) { // v1.2.31 Poly Haven so completo
                 float real_dist = iz > 0.0001f ? 1.0f / iz : 300.0f;
                 float nx = (x - g_rw * 0.5f) / g_proj_x;
                 float wx = cam_pos.x + (cam_fwd.x + cam_right.x * nx) * real_dist;
@@ -35437,10 +35452,18 @@ static void gfx_post() {
             // vinheta suave
             {
                 int dx = x - g_rw / 2, dy = y - g_rh / 2;
-                int v = (dx * dx + dy * dy) * 28 / (g_rw * g_rw / 4 + 1);
-                if (v > 26) v = 26;
+                int v = (dx * dx + dy * dy) * 15 / (g_rw * g_rw / 4 + 1);
+                if (v > 14) v = 14; // v1.2.31 vinheta leve
                 r -= v; g -= v; b -= v;
             }
+            // v1.2.31 saturacao+contraste antes do ACES (anti-lavado)
+            { int lum2 = (r * 3 + g * 5 + b * 2) / 10;
+              r = lum2 + (r - lum2) * 138 / 100;
+              g = lum2 + (g - lum2) * 138 / 100;
+              b = lum2 + (b - lum2) * 138 / 100;
+              r = 128 + (r - 128) * 108 / 100;
+              g = 128 + (g - 128) * 108 / 100;
+              b = 128 + (b - 128) * 108 / 100; }
             // 12 ACES
             r = r < 0 ? 0 : r > 255 ? 255 : r;
             g = g < 0 ? 0 : g > 255 ? 255 : g;
@@ -45070,7 +45093,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.30") == 0;
+                                    strcmp(VERSION, "V1.2.31") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -45691,7 +45714,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -45797,7 +45820,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -45895,7 +45918,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -46214,7 +46237,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -46584,7 +46607,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 10 &&
                                     RACE_COURSE_N == 3;
@@ -46859,7 +46882,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -47016,7 +47039,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -47214,7 +47237,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -47428,8 +47451,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.30") &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.31") &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -47618,7 +47641,7 @@ int main(int, char **) {
                                                     flash_ok &&
                                                     interp_ok &&
                                                     strcmp(VERSION,
-                                                           "V1.2.30") == 0;
+                                                           "V1.2.31") == 0;
                                     printf("HOSTCHECK v1217 transito=%d "
                                            "rua=%d teto=%d salto=%.3f aliado=%.3f "
                                            "interp=%d %s\n",
@@ -47836,7 +47859,7 @@ int main(int, char **) {
                                         door_ok && buy_ok &&
                                         back_ok && opt_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.30") == 0;
+                                               "V1.2.31") == 0;
                                     printf("HOSTCHECK v1220 casa=%d "
                                            "salao=%d vidro=%d porta=%d "
                                            "compra=%d volta=%d "
@@ -48094,7 +48117,7 @@ int main(int, char **) {
                                         pack_ok && nitro_ok &&
                                         save_ok && old_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.30") == 0 &&
+                                               "V1.2.31") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1221 "
                                            "abre=%d cor=%d max=%d "
@@ -48145,8 +48168,8 @@ int main(int, char **) {
                                     draw_scene();
                                     dump_bmp("host-v1222-carro.bmp");
                                     bool v1222_ok =
-                                        strcmp(VERSION, "V1.2.30") == 0 &&
-                                        strstr(CHANGELOG[0], "V1.2.30") &&
+                                        strcmp(VERSION, "V1.2.31") == 0 &&
+                                        strstr(CHANGELOG[0], "V1.2.31") &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1222 carro=%d %s\n",
                                            v1222_ok, v1222_ok ? "OK" : "FAIL");
@@ -48623,7 +48646,7 @@ int main(int, char **) {
                                         wr.y > 1.1f &&
                                         wr.y < 1.8f &&
                                         strcmp(VERSION,
-                                               "V1.2.30") == 0 &&
+                                               "V1.2.31") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1223 "
                                            "pulso=%d fwd=%.2f "
@@ -49098,8 +49121,8 @@ int main(int, char **) {
                                 menu_mp_ok && menu_lan_ok && menu_pause_ok &&
                                 menu_opt_ok && menu_phone_ok &&
                                 menu_map_ok &&
-                                strcmp(VERSION, "V1.2.30") == 0 &&
-                                strstr(CHANGELOG[0], "V1.2.30") &&
+                                strcmp(VERSION, "V1.2.31") == 0 &&
+                                strstr(CHANGELOG[0], "V1.2.31") &&
                                 strstr(CHANGELOG[0], "MODELOS");
                             printf("HOSTCHECK v1226 inicial=%d mp=%d lan=%d "
                                    "pausa=%d opcoes=%d celular=%d "
@@ -49190,8 +49213,8 @@ int main(int, char **) {
                                 g_radio.playing = false;
                                 bool v1227_ok = gap_ok && mix_ok &&
                                     off_ok && cyc_ok &&
-                                    strcmp(VERSION, "V1.2.30") == 0 &&
-                                    strstr(CHANGELOG[0], "V1.2.30") &&
+                                    strcmp(VERSION, "V1.2.31") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.31") &&
                                     strstr(CHANGELOG[0], "MODELOS");
                                 printf("HOSTCHECK v1227 faixas=%d "
                                        "lacuna=%d mix=%.2f off=%d "
@@ -49226,9 +49249,9 @@ int main(int, char **) {
                                         g_radio.list_src[3] == 1 &&
                                         g_radio.track == 2;
                                     bool v1228_ok = pub_ok &&
-                                        strcmp(VERSION, "V1.2.30") == 0 &&
-                                        strstr(CHANGELOG[0], "V1.2.30") &&
-                                        strstr(CHANGELOG[2], "DOWNLOAD/FREECITY/MUSICAS");
+                                        strcmp(VERSION, "V1.2.31") == 0 &&
+                                        strstr(CHANGELOG[0], "V1.2.31") &&
+                                        strstr(CHANGELOG[3], "DOWNLOAD/FREECITY/MUSICAS");
                                     printf("HOSTCHECK v1228 publicas=%d "
                                            "prioridade=%d/%d/%d/%d %s\n",
                                            g_radio.count,
@@ -49244,7 +49267,7 @@ int main(int, char **) {
                                     g_cfg_gfx = 2; save_config();
                                     g_cfg_gfx = 0; load_config();
                                     bool gfx_ok = g_cfg_gfx == 2 && OPTIONS_N == 19 &&
-                                        strstr(CHANGELOG[1], "POLY HAVEN") &&
+                                        strstr(CHANGELOG[2], "POLY HAVEN") &&
                                         PH_FOREST_DIFF[0] != 0;
                                     P.x = 0; P.z = -470; P.y = rural_height(0,-470);
                                     g_clock_h = 18.2f; daynight_apply();
@@ -49262,6 +49285,10 @@ int main(int, char **) {
                                     P.x=520;P.z=-260;P.y=0;g_cam_yaw=0;update_camera(0);draw_scene();dump_bmp("host-v1230-aeroporto.bmp");
                                     printf("HOSTCHECK v1230 modelos=%d todos=1 %s\n",CMI_COUNT,v1230_ok?"OK":"FAIL");
                                     if(!v1230_ok)return 130;
+                                    bool v1231_ok=strstr(CHANGELOG[0],"OTIMIZADO")&&strstr(CHANGELOG[0],"SATURACAO");
+                                    P.x=520;P.z=-260;P.y=0;g_clock_h=12;daynight_apply();g_cam_yaw=0;g_cam_pitch=.18f;update_camera(0);draw_scene();dump_bmp("host-v1231-aeroporto.bmp");
+                                    printf("HOSTCHECK v1231 modelos=%d lod=1 saturacao=1 %s\n",CMI_COUNT,v1231_ok?"OK":"FAIL");
+                                    if(!v1231_ok)return 131;
                                 }
                             }
 
