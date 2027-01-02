@@ -5919,7 +5919,7 @@ static int g_life_idx = 0, g_life_sel = 0;
 static char g_life_result[96] = "";
 static void draw_life_world(); // definida junto do desenho 3D
 static int g_changelog_scroll = 0; // first visible line
-static const char *VERSION = "V1.2.24";
+static const char *VERSION = "V1.2.25";
 static char g_msg[96] = "";
 static float g_msg_t = 0;
 static void set_msg(const char *s) {
@@ -7101,7 +7101,7 @@ static int random_vehicle_type(bool allow_police) {
 // 1 barco em cada pier. Se sumirem/forem levados, outro nasce
 // no lugar quando o jogador esta longe (>70 m, sem pop-in).
 struct SpecialSpot { float x, z, yaw; int type; uint32_t color; };
-static const SpecialSpot SPECIAL_SPOTS[17] = {
+static const SpecialSpot SPECIAL_SPOTS[16] = {
     {30.0f, 186.1f, 1.5707963f, VT_BUS, 0xF9A825}, // ponto encostado na calcada
     {-60.0f, 84.5f, 1.5707963f, VT_POLICE, 0xECEFF1},
     {CITY_HALF + 26.0f, PIER_EAST_Z + 5.5f, 1.5707963f,
@@ -7120,9 +7120,7 @@ static const SpecialSpot SPECIAL_SPOTS[17] = {
      VT_JETSKI, 0xFF7043},
     {PIER_SOUTH_X - 5.5f, CITY_HALF + 26.0f, 0.0f,
      VT_JETSKI, 0x26C6DA},
-    // v1.2.23 aviao na pista do porto (decola p/ leste, sobre o mar)
-    {CITY_HALF + 2.0f, PIER_EAST_Z + 18.0f, 1.5707963f,
-     VT_PLANE, 0xECEFF1},
+    // v1.2.25 sem aviao pilotavel no pier/porto: so aeroporto
     // bicicletas: casa, praca, loja de veiculos, cassino
     {-18.0f, 38.0f, 0.0f, VT_BIKE, 0xE53935},
     {36.0f, 176.0f, 1.5707963f, VT_BIKE, 0x1E88E5},
@@ -7136,7 +7134,7 @@ static const SpecialSpot SPECIAL_SPOTS[17] = {
 static bool g_special_init = false;
 static void ensure_special_vehicles() {
     if (sync_is_guest()) return; // host owns bus/police/boats
-    for (int i = 0; i < 17; i++) {
+    for (int i = 0; i < 16; i++) {
         const SpecialSpot &sp = SPECIAL_SPOTS[i];
         // primeira vez: todos existem; reposicao so longe
         if (g_special_init &&
@@ -13993,7 +13991,8 @@ static void update_vehicles(const Input &in, float dt) {
                 stick_radial(in.pad.lx, in.pad.ly, psx, psy);
                 float lift = clampf((fabsf(v.speed) - 15.0f) /
                                     20.0f, 0, 1);
-                if (!v.airborne && v.speed > 17.0f && psy < -0.15f) {
+                if (!v.airborne && v.speed > 17.0f && psy < -0.15f &&
+                    !in_water(v.x, v.z)) { // v1.2.25 nao decola da agua
                     v.airborne = true;
                     v.vy = 1.5f;
                     set_msg("DECOLOU! ANALOGICO CONTROLA A ALTURA");
@@ -14008,7 +14007,9 @@ static void update_vehicles(const Input &in, float dt) {
                     v.pitch = lerpf(v.pitch, psy * 0.42f,
                                     clampf(vdt * 3.0f, 0, 1));
                     float pground = island_height(v.x, v.z);
-                    if (v.y <= pground) {
+                    bool pwater = in_water(v.x, v.z);
+                    if (v.y <= (pwater ? 0.15f : pground)) {
+                        if (pwater) pground = 0.0f;
                         float impact = -v.vy;
                         v.y = pground;
                         if (impact > 7.0f) {
@@ -14018,6 +14019,11 @@ static void update_vehicles(const Input &in, float dt) {
                             sfx(130, 55, 0.3f, 0.36f, 1);
                             damage_player((impact - 6.0f) * 0.8f);
                             set_msg("POUSO DURO! AVIAO DANIFICADO");
+                        } else if (pwater) {
+                            v.hp -= 18.0f;
+                            burst(v.x, 0.4f, v.z, 18, 0xB3E5FC,
+                                  3.5f, 0.6f, 0.4f);
+                            set_msg("AVIAO CAIU NO MAR! SAIA NADANDO.");
                         } else
                             set_msg("POUSOU. FREIO P/ PARAR");
                         v.airborne = false;
@@ -14226,8 +14232,9 @@ static void update_vehicles(const Input &in, float dt) {
             v.z = clampf(v.z, -775.0f, 725.0f);
         }
         // v1.2.24 carro terrestre no mar: perde tracao, afunda
-        // e ejeta o jogador nadando (barco/jetski/aviao voando nao)
-        if (!is_water_type(v.type) && v.type != VT_PLANE &&
+        // e ejeta o jogador nadando. v1.2.25 aviao no mar tambem
+        // (so nao afunda voando; barco/jetski flutuam)
+        if (!is_water_type(v.type) &&
             !v.airborne && in_water(v.x, v.z)) {
             v.sink_t += vdt;
             v.speed *= (1.0f - vdt * 1.8f);
@@ -14245,7 +14252,8 @@ static void update_vehicles(const Input &in, float dt) {
                 P.z = v.z - sinf(v.yaw) * side;
                 P.y = -0.4f; P.vy = 0; P.vehicle = -1;
                 v.engine_on = false;
-                set_msg("O CARRO AFUNDOU! VOCE SAIU NADANDO.");
+                set_msg(v.type == VT_PLANE ? "O AVIAO AFUNDOU! VOCE SAIU NADANDO."
+                                     : "O CARRO AFUNDOU! VOCE SAIU NADANDO.");
                 sfx(300, 120, 0.35f, 0.3f, 1);
                 driven = false;
             }
@@ -21438,25 +21446,56 @@ static void draw_ground() {
     // only fills blocks too far for slabs (fogged anyway).
     const float EXT = CITY_HALF + 190.0f;
     const float S = CITY_HALF + 16.0f;
-    // water ring: 4 sides, chunked along their length
-    for (int side = 0; side < 4; side++) {
-        for (int i = 0; i < 8; i++) {
-            float a0 = -EXT + i * (2 * EXT / 8), a1 = -EXT + (i + 1) * (2 * EXT / 8);
-            float x0, x1, z0, z1;
-            if (side == 0) { x0 = a0; x1 = a1; z0 = -EXT; z1 = -S; }
-            else if (side == 1) { x0 = a0; x1 = a1; z0 = S; z1 = EXT; }
-            else if (side == 2) { x0 = -EXT; x1 = -S; z0 = a0; z1 = a1; }
-            else { x0 = S; x1 = EXT; z0 = a0; z1 = a1; }
-            if (side == 0) continue; // v1.2.24 norte e rural, sem agua sob ela
-            float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
-            if (side == 3 && cz > AIR_Z0 - 80 && cz < AIR_Z1 + 80)
-                continue; // v1.2.24 plataforma do aeroporto
-            if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) > (detail_tight() ? 190.0f : 320.0f) * (detail_tight() ? 190.0f : 320.0f))
-                continue;
-            if (!sphere_visible(cx, 0, cz, 130.0f)) continue;
-            uint32_t c = ((i + side) & 1) ? 0x3578B5 : 0x2E6DA8;
-            quad_world(V3(x0, -0.55f, z0), V3(x1, -0.55f, z0),
-                       V3(x1, -0.55f, z1), V3(x0, -0.55f, z1), c);
+    // v1.2.25 agua em tiles de 48 m cobrindo todo o mar (leste,
+    // sul, oeste e cantos do norte). Antes o anel pulava faixas
+    // inteiras perto do aeroporto/norte e o fundo branco aparecia
+    // no lugar da agua (foto do Arthur no pier leste). Tile so e
+    // pulado se estiver TODO dentro de terra (cidade/rural/
+    // aeroporto); tile parcial desenha sob a terra (y=-0.55).
+    {
+        const float WT = 48.0f;
+        const float WX0 = -EXT, WX1 = EXT;
+        const float WZ0 = -780.0f, WZ1 = 725.0f;
+        float wr = detail_tight() ? 230.0f : 360.0f;
+        float wz_lo = fmaxf(WZ0, cam_pos.z - wr - WT);
+        float wz_hi = fminf(WZ1, cam_pos.z + wr + WT);
+        float wx_lo = fmaxf(WX0, cam_pos.x - wr - WT);
+        float wx_hi = fminf(WX1, cam_pos.x + wr + WT);
+        wz_lo = WZ0 + floorf((wz_lo - WZ0) / WT) * WT;
+        wx_lo = WX0 + floorf((wx_lo - WX0) / WT) * WT;
+        for (float wz = wz_lo; wz < wz_hi; wz += WT) {
+            for (float wx = wx_lo; wx < wx_hi; wx += WT) {
+                float cx = wx + WT * 0.5f, cz = wz + WT * 0.5f;
+                if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) >
+                    wr * wr) continue;
+                bool in_city = wx >= -S && wx + WT <= S &&
+                               wz >= -S && wz + WT <= S;
+                bool in_rur = wx >= -560.0f && wx + WT <= 560.0f &&
+                              wz + WT <= -CITY_HALF;
+                bool in_air = wx >= AIR_X0 && wx + WT <= AIR_X1 &&
+                              wz >= AIR_Z0 && wz + WT <= AIR_Z1;
+                if (in_city || in_rur || in_air) continue;
+                if (!sphere_visible(cx, 0, cz, 40.0f)) continue;
+                int chk = ((int)((wx - WX0) / WT) +
+                           (int)((wz - WZ0) / WT)) & 1;
+                uint32_t c = chk ? 0x2F74B8 : 0x27679F;
+                quad_world(V3(wx, -0.55f, wz),
+                           V3(wx + WT, -0.55f, wz),
+                           V3(wx + WT, -0.55f, wz + WT),
+                           V3(wx, -0.55f, wz + WT), c);
+                // crista de onda clara perto da camera (textura)
+                if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) <
+                    150.0f * 150.0f) {
+                    float ph = sinf(g_time * 1.3f + cx * 0.11f +
+                                    cz * 0.07f) * 3.0f;
+                    float ox = fmodf(fabsf(cx * 1.7f + cz), 24.0f);
+                    quad_world(V3(wx + 4 + ox, -0.48f, cz + ph),
+                               V3(wx + 16 + ox, -0.48f, cz + ph),
+                               V3(wx + 16 + ox, -0.48f, cz + ph + 0.8f),
+                               V3(wx + 4 + ox, -0.48f, cz + ph + 0.8f),
+                               0x5E97C4);
+                }
+            }
         }
     }
     // sand ring between city edge and water
@@ -29560,7 +29599,7 @@ static void draw_credits() {
 // v0.9.0 versao discreta no canto inferior esquerdo
 static void draw_version_discrete() {
     if (g_rw < 640) return; // tiers minusculos: sem poluir
-    draw_text_shadow_f(6, g_rh - 12, "v1.2.24", 0x78909C, 1.0f);
+    draw_text_shadow_f(6, g_rh - 12, "v1.2.25", 0x78909C, 1.0f);
 }
 
 // ------------------------------------------------- v1.1.0 atualizacao
@@ -30430,6 +30469,7 @@ static void lan_draw_menu() {
 // resets the world so a new room/solo game starts without restarting
 // the title (this also fixes reopen-room-needed-restart).
 static const char *CHANGELOG[] = {
+    "V1.2.25 - AGUA DO MAR RESTAURADA (SEM FUNDO BRANCO), AVIAO SO DENTRO DO AEROPORTO (SEM AVIAO NO PIER) E AVIAO NO MAR AFUNDA/EJETA. ARTE DA CAPA: BALBINO.",
     "V1.2.24 - RURAL/MAR SEM PAREDE INVISIVEL, CARRO NA COLINA E AFUNDANDO NO MAR, TUBARAO FORA DO PIER, AEROPORTO COM HANGAR/CERCA/SEGURANCAS, MAPA E MINIMAPA LEGIVEIS (ANALOGICO CORRIGIDO), MEDIDOR DE QUADROS NO MENU, RECARGA E ENTRAR/SAIR ANIMADOS, DONO FURIOSO, NEBLINA, EVENTOS NOVOS, MODO FOTO (PAUSA X), SPAWN SEM SOBREPOSICAO, OTIMIZADO.",
     "V1.2.23",
     "  Botao MIRAR do outro",
@@ -33976,33 +34016,7 @@ static void draw_life_world() {
         sign(BIZ_X[i], BIZ_Z[i],
              g_biz_level[i] > 0 ? "SEU NEGOCIO" : BIZ_NAMES[i],
              BIZ_COL[i], 5.6f);
-    // pista do porto: faixa asfaltada p/ leste + luzes + placa
-    float rz = PIER_EAST_Z + 18.0f;
-    if (dist2_xz(CITY_HALF - cam_pos.x, rz - cam_pos.z) <
-        260.0f * 260.0f) {
-        quad_world(V3(CITY_HALF - 46.0f, 0.06f, rz - 6.0f),
-                   V3(CITY_HALF + 34.0f, 0.06f, rz - 6.0f),
-                   V3(CITY_HALF + 34.0f, 0.06f, rz + 6.0f),
-                   V3(CITY_HALF - 46.0f, 0.06f, rz + 6.0f),
-                   0x37474F);
-        for (int k = 0; k < 9; k++) {
-            float lx = CITY_HALF - 42.0f + k * 9.0f;
-            quad_world(V3(lx, 0.09f, rz - 0.35f),
-                       V3(lx + 4.5f, 0.09f, rz - 0.35f),
-                       V3(lx + 4.5f, 0.09f, rz + 0.35f),
-                       V3(lx, 0.09f, rz + 0.35f), 0xECEFF1);
-            for (int sd = -1; sd <= 1; sd += 2) {
-                g_no_tint++;
-                draw_box(V3(lx, 0.35f, rz + sd * 6.4f), 0.16f,
-                         0.35f, 0.16f, 0,
-                         g_darkness > 0.3f ? 0xFFEB3B : 0x78909C,
-                         0xFFEB3B);
-                g_no_tint--;
-            }
-        }
-        draw_label_world(CITY_HALF - 20.0f, 3.4f, rz - 8.0f,
-                         "PORTO - AVIAO (Y)", 0xB3E5FC, 2);
-    }
+    // v1.2.25 sem pista/aviao no porto: so aeroporto
 }
 
 // v1.2.23 vida da cidade + zona rural (ambiente, sem pool novo:
@@ -35106,8 +35120,6 @@ static void draw_bigmap() {
             g_biz_level[i] > 0 ? "SEU NEGOCIO (RB COLETA)"
                                : "NEGOCIO A VENDA (RB)", 1);
     add(24.0f, 168.0f, ICON_CROSS, "SOBREVIVENCIA ONDAS (RB)", 2);
-    add(CITY_HALF + 2.0f, PIER_EAST_Z + 18.0f, ICON_HELI,
-        "AVIAO NO PORTO (Y ENTRA)", 4);
     add(533.0f, -260.0f, ICON_HELI,
         "AEROPORTO (SEM AUTORIZACAO)", 4);
     add(AIR_HANG_X, AIR_HANG_Z, ICON_BOX,
@@ -35706,8 +35718,6 @@ static void draw_hud(bool paused, float show_controls_t) {
         for (int i = 0; i < BIZ_N; i++)
             if (mm_pt_near(BIZ_X[i], BIZ_Z[i], x, y))
                 draw_map_icon(ICON_BOX, x, y, icon_s - 1, true);
-        if (mm_pt_near(CITY_HALF + 2.0f, PIER_EAST_Z + 18.0f, x, y))
-            draw_map_icon(ICON_HELI, x, y, icon_s, true); // aviao porto
         if (mm_pt(533.0f, -260.0f, x, y))
             draw_map_icon(ICON_HELI, x, y, icon_s, true); // aeroporto
         for (int i = 0; i < HELIPAD_N; i++)
@@ -44465,7 +44475,7 @@ int main(int, char **) {
                                     fire_a && fire_b && fire_c &&
                                     fire_d && fire_rail && fire_npc &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    strcmp(VERSION, "V1.2.24") == 0;
+                                    strcmp(VERSION, "V1.2.25") == 0;
                                 printf("HOSTCHECK v325 up=%d/%d/%d "
                                        "vault=%d down=%d/%d edge=%d/%d/%d "
                                        "stop=%d turn=%d rail=%d/%d/%d "
@@ -45086,7 +45096,7 @@ int main(int, char **) {
                                     loot_ok && cover_ai_ok &&
                                     cover_block_ok && cover_shoot_ok &&
                                     bank_cam_ok && bench_ok && recycle_ok &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v040 out=%d/%d "
                                        "bench=%.2f/%.2f/%.2f/%.2f/"
@@ -45192,7 +45202,7 @@ int main(int, char **) {
                                     split_row > 0 &&
                                     split_row < g_rh &&
                                     cfg_off && cfg_on &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v063 split=%d "
                                        "diff_px=%ld diff_zb=%ld "
@@ -45290,7 +45300,7 @@ int main(int, char **) {
                                 bool v064_ok = diff_vetor == 0 &&
                                     diff_dcbz == 0 &&
                                     diff_sort <= 64 && cfg064 &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v064 diff_vetor=%ld "
                                        "diff_sort=%ld diff_dcbz=%ld "
@@ -45609,7 +45619,7 @@ int main(int, char **) {
                                     detalhe_ok && longe_ok &&
                                     menu_wrap && cfg_defaults &&
                                     cfg065 && cfg072 &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v065 "
                                        "diff_gravar=%ld "
@@ -45977,7 +45987,7 @@ int main(int, char **) {
                                     terr_fx && jobs70 && street70 &&
                                     race70 && contract70 && outfit70 &&
                                     save70 &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
                                     JOB_COUNT == 10 &&
                                     RACE_COURSE_N == 3;
@@ -46252,7 +46262,7 @@ int main(int, char **) {
                                 g_sort_on = was_sort71;
                                 split_set_enabled(was_split71);
                                 v071_ok = v071_ok &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v071 scenes=%d "
                                        "%s\n",
@@ -46409,7 +46419,7 @@ int main(int, char **) {
                                     glass_rain > 0 &&
                                     glass_storm > glass_rain &&
                                     drops_rain > 0 &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v073 "
                                        "chuva=%.3f %dx%d "
@@ -46607,7 +46617,7 @@ int main(int, char **) {
                                     log_clean && cfg_ok &&
                                     save_ok && title_ok &&
                                     replay_ok &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 printf("HOSTCHECK v090 longe=%d "
                                        "seta=%d perto=%d menu=%d "
@@ -46821,8 +46831,8 @@ int main(int, char **) {
                                 draw_scene(); lan_draw_menu();
                                 dump_bmp("host-v091-inicio.bmp");
                                 bool name_ok =
-                                    strstr(CHANGELOG[0], "V1.2.24") &&
-                                    strcmp(VERSION, "V1.2.24") == 0 &&
+                                    strstr(CHANGELOG[0], "V1.2.25") &&
+                                    strcmp(VERSION, "V1.2.25") == 0 &&
                                     LAN_PROTO_VERSION == 7;
                                 bool v091_ok = dmg_ok && cap_ok &&
                                                reload_ok && spawn_ok &&
@@ -47011,7 +47021,7 @@ int main(int, char **) {
                                                     flash_ok &&
                                                     interp_ok &&
                                                     strcmp(VERSION,
-                                                           "V1.2.24") == 0;
+                                                           "V1.2.25") == 0;
                                     printf("HOSTCHECK v1217 transito=%d "
                                            "rua=%d teto=%d salto=%.3f aliado=%.3f "
                                            "interp=%d %s\n",
@@ -47229,7 +47239,7 @@ int main(int, char **) {
                                         door_ok && buy_ok &&
                                         back_ok && opt_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.24") == 0;
+                                               "V1.2.25") == 0;
                                     printf("HOSTCHECK v1220 casa=%d "
                                            "salao=%d vidro=%d porta=%d "
                                            "compra=%d volta=%d "
@@ -47487,7 +47497,7 @@ int main(int, char **) {
                                         pack_ok && nitro_ok &&
                                         save_ok && old_ok &&
                                         strcmp(VERSION,
-                                               "V1.2.24") == 0 &&
+                                               "V1.2.25") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1221 "
                                            "abre=%d cor=%d max=%d "
@@ -47538,8 +47548,8 @@ int main(int, char **) {
                                     draw_scene();
                                     dump_bmp("host-v1222-carro.bmp");
                                     bool v1222_ok =
-                                        strcmp(VERSION, "V1.2.24") == 0 &&
-                                        strstr(CHANGELOG[0], "V1.2.24") &&
+                                        strcmp(VERSION, "V1.2.25") == 0 &&
+                                        strstr(CHANGELOG[0], "V1.2.25") &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1222 carro=%d %s\n",
                                            v1222_ok, v1222_ok ? "OK" : "FAIL");
@@ -48011,7 +48021,7 @@ int main(int, char **) {
                                         wr.y > 1.1f &&
                                         wr.y < 1.8f &&
                                         strcmp(VERSION,
-                                               "V1.2.24") == 0 &&
+                                               "V1.2.25") == 0 &&
                                         LAN_PROTO_VERSION == 7;
                                     printf("HOSTCHECK v1223 "
                                            "pulso=%d fwd=%.2f "
@@ -48317,6 +48327,89 @@ int main(int, char **) {
                                    guard_ok, stealth_ok,
                                    v1224_ok ? "OK" : "FAIL");
                             if (!v1224_ok) return 124;
+                            // v1.2.25 agua azul no pier leste (foto
+                            // Arthur), aviao so no aeroporto e
+                            // aviao no mar afunda/ejeta
+                            clear17(); spawn_initial_world();
+                            ensure_special_vehicles();
+                            int planes_in = 0, planes_out = 0;
+                            for (int i = 0; i < MAX_VEHICLES; i++) {
+                                if (!g_vehicles[i].active ||
+                                    g_vehicles[i].type != VT_PLANE)
+                                    continue;
+                                if (in_airport(g_vehicles[i].x,
+                                               g_vehicles[i].z))
+                                    planes_in++;
+                                else planes_out++;
+                            }
+                            weather_force(WX_CLEAR);
+                            g_clock_h = 10.0f; daynight_apply();
+                            P.vehicle = -1;
+                            P.x = CITY_HALF + 20; P.z = PIER_EAST_Z + 18;
+                            P.y = 0; P.yaw = 1.57f;
+                            g_cam_yaw = 1.57f; g_cam_pitch = 0.32f;
+                            update_camera(0); draw_scene();
+                            dump_bmp("host-v1225-agua-pier.bmp");
+                            int blue_px = 0, white_px = 0, tot_px = 0;
+                            for (int yy = g_rh / 2; yy < g_rh; yy += 3)
+                                for (int xx = 0; xx < g_rw; xx += 3) {
+                                    uint32_t px =
+                                        g_fb[yy * FB_STRIDE + xx];
+                                    int r = (px >> 16) & 255;
+                                    int g = (px >> 8) & 255;
+                                    int b = px & 255;
+                                    tot_px++;
+                                    if (b > 90 && b > r + 25 &&
+                                        g > r + 10) blue_px++;
+                                    if (r > 235 && g > 235 && b > 235)
+                                        white_px++;
+                                }
+                            bool water_ok = tot_px > 0 &&
+                                blue_px * 100 / tot_px > 5 &&
+                                white_px * 100 / tot_px < 12;
+                            // aviao no mar: nao anda, afunda/ejeta
+                            clear17();
+                            int pvi = spawn_vehicle(CITY_HALF + 80,
+                                                    60, 1.57f,
+                                                    VT_PLANE, false);
+                            Vehicle &pv = g_vehicles[pvi];
+                            pv.engine_on = true; pv.speed = 10;
+                            pv.vx = 10; pv.vz = 0;
+                            P.vehicle = pvi; P.x = pv.x; P.z = pv.z;
+                            float pvx0 = pv.x;
+                            for (int f = 0; f < 240 &&
+                                 P.vehicle == pvi; f++) {
+                                update_vehicles(
+                                    mk_input(0,255,0,0,0), 1.0f/60);
+                                if (P.vehicle == pvi) {
+                                    P.x = pv.x; P.z = pv.z;
+                                }
+                            }
+                            bool plane_sink = P.vehicle < 0 &&
+                                pv.sink_t > 1.0f && pv.y < -0.5f &&
+                                pv.x - pvx0 < 45.0f;
+                            g_cam_yaw = 1.57f; g_cam_pitch = 0.35f;
+                            update_camera(0); draw_scene();
+                            dump_bmp("host-v1225-aviao-mar.bmp");
+                            // aeroporto continua com avioes
+                            P.vehicle = -1;
+                            P.x = 500; P.z = -260; P.y = 0.22f;
+                            g_cam_yaw = 1.57f; g_cam_pitch = 0.28f;
+                            update_camera(0); draw_scene();
+                            dump_bmp("host-v1225-aeroporto.bmp");
+                            bool v1225_ok = water_ok &&
+                                planes_in >= 3 && planes_out == 0 &&
+                                plane_sink;
+                            printf("HOSTCHECK v1225 agua=%d azul=%d%% "
+                                   "branco=%d%% avioes_in=%d "
+                                   "avioes_out=%d aviao_mar=%d %s\n",
+                                   water_ok,
+                                   tot_px ? blue_px * 100 / tot_px : 0,
+                                   tot_px ? white_px * 100 / tot_px : 0,
+                                   planes_in, planes_out,
+                                   plane_sink,
+                                   v1225_ok ? "OK" : "FAIL");
+                            if (!v1225_ok) return 125;
                         }
                         clear17(); spawn_initial_world();
                     }

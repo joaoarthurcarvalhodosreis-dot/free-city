@@ -58,6 +58,26 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.25
+
+### Screenshots v1.2.25
+
+> Capturas do **host (PC)**, não do Xbox 360 nem do Android.
+
+![Agua do mar azul no pier leste, sem fundo branco — captura do host (PC)](screenshots/v1.2.25-agua-pier-host.svg)
+
+*Agua do mar azul no pier leste, sem fundo branco (host/PC).*
+
+![Aeroporto com avioes guardados — captura do host (PC)](screenshots/v1.2.25-aeroporto-host.svg)
+
+*Aeroporto com avioes guardados (host/PC).*
+
+- **Água do mar restaurada:** a v1.2.24 pulava faixas inteiras do anel de água perto do aeroporto/norte e o fundo branco aparecia no lugar da água (foto do Arthur). Agora a água é desenhada em tiles de 48 m cobrindo todo o mar (leste, sul, oeste e cantos do norte), com cristas de onda perto da câmera.
+- **Avião só dentro do aeroporto:** removidos o avião pilotável, a pista e os ícones do pier/porto. Aviões acessíveis só no hangar/pátio do aeroporto; aeronaves passando no céu continuam ambiente, não acessíveis.
+- **Avião no mar não anda como carro:** pousar/cair na água danifica, perde tração, afunda e ejeta o jogador nadando; não decola da água.
+
+Arte da capa: Balbino.
+
 ## Novidades v1.2.24
 
 ### Screenshots v1.2.24
