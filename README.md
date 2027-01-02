@@ -60,6 +60,26 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > Rollback: v0.9.1.
 ## Novidades v1.2.23
 
+### Screenshots v1.2.23
+
+> Capturas do **host (PC)**, não do Xbox 360 nem do Android. Servem para mostrar o conteúdo da versão; desempenho e visual final dependem do teste no aparelho.
+
+![Salão do Cassino Royale — captura do host (PC)](screenshots/v1.2.23-cassino-host.svg)
+
+*Salão do Cassino Royale (host/PC).*
+
+![Zona rural ao norte — captura do host (PC)](screenshots/v1.2.23-rural-host.svg)
+
+*Zona rural ao norte, com estrada tortuosa e relevo (host/PC).*
+
+![Avião no porto — captura do host (PC)](screenshots/v1.2.23-aviao-host.svg)
+
+*Avião na pista do porto (host/PC).*
+
+![Arma acompanhando a mão — captura do host (PC)](screenshots/v1.2.23-arma-mao-host.svg)
+
+*Arma acompanhando a mão do personagem (host/PC).*
+
 - **Botão MIRAR do outro lado no Android:** saiu da direita e foi para a esquerda, embaixo do botão ARMAS. O polegar direito fica livre para ATIRAR e arrastar a câmera mirando.
 - **Arma acompanhando a mão:** a arma do jogador (e do outro jogador no online) agora ancora no pulso direito animado do personagem — mirando, andando, agachado e nos interiores. Antes ela era desenhada numa posição fixa a 0,85 m à frente do corpo, flutuando longe da mão ao mirar.
 - **Fuzil comum na loja de armas:** o modelo Bullpup que sobrava no pacote virou arma de verdade — vitrine própria na loja (14 vitrines reespaçadas na parede), $1100, automático, dano/alcance entre a submetralhadora e a sniper, pacote de 60 munições por $90. Save antigo carrega igual (arma nova anexada no fim da lista); no online com versão antiga o outro jogador vê pistola no lugar do fuzil.
