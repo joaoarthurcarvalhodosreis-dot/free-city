@@ -311,7 +311,7 @@ static void weather_reset() {
 // dynamic fog distances (rain pulls the fog in); the LUT below
 // rebuilds when they move enough. Declared here: daynight_apply
 // (next) recomputes them from the cloud cover.
-static float g_fog_near = 65.0f, g_fog_far = 185.0f;
+static float g_fog_near = 85.0f, g_fog_far = 235.0f;
 static float g_sea_fog = 0; // v3.19 storm at sea pulls fog in
 static bool g_fog_lut_ready = false;
 static float g_clock_h = 8.0f;              // game hour 0..24
@@ -372,7 +372,7 @@ static void daynight_apply() {
         g_amb_g = clampf(g_amb_g + fl * 0.88f, 0, 1.25f);
         g_amb_b = clampf(g_amb_b + fl * 0.95f, 0, 1.3f);
     }
-    float want_near = 65.0f - 32.0f * cl, want_far = 185.0f - 78.0f * cl;
+    float want_near = 85.0f - 40.0f * cl, want_far = 235.0f - 95.0f * cl;
     want_near *= 1.0f - 0.35f * g_sea_fog; // v3.19 mar em tempestade
     want_far *= 1.0f - 0.45f * g_sea_fog;
     if (fabsf(want_near - g_fog_near) > 1.5f ||
@@ -417,7 +417,11 @@ static uint32_t tint_ambient(uint32_t c) {
 // jogador escolhe e a escolhida fica FIXA (quem cede sob carga
 // sao os efeitos, nunca a resolucao). Buffers pre-alocados p/
 // o maximo 1280x720 (fb+zb+dst ~= 11 MB dos 512 MB).
-static const int MAXRW = 1280, MAXRH = 720;
+#if defined(ANDROID)
+static const int MAXRW = 2560, MAXRH = 1440; // ate 1440p no celular
+#else
+static const int MAXRW = 1280, MAXRH = 720; // Xbox: teto 720p
+#endif
 static const int FB_STRIDE = MAXRW;
 // v0.6.2: dois framebuffers. No modo normal so o [0] e usado;
 // com a COPIA 2O NUCLEO ligada a thread de present copia um
@@ -428,16 +432,30 @@ alignas(128) static uint32_t g_fb_store[2][MAXRW * MAXRH]; // v0.6.4 VMX/dcbz
 static uint32_t *g_fb = g_fb_store[0];
 static int g_fb_idx = 0; // buffer que o render esta desenhando
 alignas(128) static float g_zb[MAXRW * MAXRH]; // 1/z, maior = perto
-static const int TIER_N = 13;
-static const int TIER_W[TIER_N] = {1280, 1152, 1024, 960, 928, 854,
-                                   800, 720, 640, 512, 426, 320, 256};
-static const int TIER_H[TIER_N] = {720, 648, 576, 540, 520, 480,
-                                   450, 405, 360, 288, 240, 180, 144};
-enum { TIER_1280 = 0, TIER_1152 = 1, TIER_1024 = 2, TIER_960 = 3,
-       TIER_928 = 4, TIER_854 = 5, TIER_800 = 6, TIER_720 = 7,
-       TIER_640 = 8, TIER_512 = 9, TIER_426 = 10, TIER_320 = 11,
-       TIER_256 = 12 };
+static const int TIER_N = 16;
+static const int TIER_W[TIER_N] = {2560, 1920, 1600, 1280, 1152,
+                                   1024, 960, 928, 854, 800, 720,
+                                   640, 512, 426, 320, 256};
+static const int TIER_H[TIER_N] = {1440, 1080, 900, 720, 648,
+                                   576, 540, 520, 480, 450, 405,
+                                   360, 288, 240, 180, 144};
+enum { TIER_2560 = 0, TIER_1920 = 1, TIER_1600 = 2,
+       TIER_1280 = 3, TIER_1152 = 4, TIER_1024 = 5,
+       TIER_960 = 6, TIER_928 = 7, TIER_854 = 8, TIER_800 = 9,
+       TIER_720 = 10, TIER_640 = 11, TIER_512 = 12,
+       TIER_426 = 13, TIER_320 = 14, TIER_256 = 15 };
 // opcoes do menu (indice salvo no config como resolucao_idx=)
+#if defined(ANDROID)
+// Android: padrao seguro 854x480; sobe ate 1440p no menu e
+// a escolha fica salva no config (resolucao_idx). Xbox nao muda.
+static const int RES_OPT_N = 5;
+static const int RES_OPT_TIER[RES_OPT_N] = {TIER_854, TIER_1280,
+    TIER_1600, TIER_1920, TIER_2560};
+static const char *RES_OPT_NAME[RES_OPT_N] = {
+    "854X480 (PADRAO SEGURO)", "1280X720",
+    "1600X900", "1920X1080",
+    "2560X1440 (MAXIMA)"};
+#else
 static const int RES_OPT_N = 5;
 static const int RES_OPT_TIER[RES_OPT_N] = {TIER_928, TIER_960,
     TIER_1024, TIER_1152, TIER_1280};
@@ -445,6 +463,7 @@ static const char *RES_OPT_NAME[RES_OPT_N] = {
     "928X520 (RECOMENDADA)", "960X540",
     "1024X576", "1152X648",
     "1280X720 (MAIS NITIDA)"};
+#endif
 static int g_res_sel = 0; // v0.7.2 padrao 928x520; 720p no menu, salvo
 // v0.4 saida de TV (config saida_idx): 0=KERNEL 640x480,
 // 1=NATIVA no tamanho da TV, 2=720P FORCADO (v0.4.2, pedido
@@ -457,7 +476,7 @@ static int g_res_sel = 0; // v0.7.2 padrao 928x520; 720p no menu, salvo
 static int g_output_sel = 2;
 static bool g_cfg_output_v042 = false;
 #if defined(ANDROID)
-static const int TIER_TOP = TIER_854; // Android: 854x480 fixo
+static const int TIER_TOP = TIER_2560; // Android: ate 1440p
 #else
 static const int TIER_TOP = TIER_1280;
 #endif
@@ -467,14 +486,9 @@ static int g_tier = TIER_854;
 static int g_rw = TIER_W[TIER_854], g_rh = TIER_H[TIER_854];
 static const int TIER_FLOOR = TIER_928; // v0.4.9: 520p minimo
 static int res_chosen_tier() {
-#if defined(ANDROID)
-    return TIER_854;
-#else
-    // v0.4.9: saida escolhida segue a resolucao do menu
-    // (520p minimo .. 720p), superficie = render
+    // Xbox: 520p..720p. Android: 854x480 seguro ate 2560x1440.
     return RES_OPT_TIER[g_res_sel < 0 || g_res_sel >= RES_OPT_N
                             ? 0 : g_res_sel];
-#endif
 }
 static float g_proj_x = 0, g_proj_y = 0; // projection scales, set by set_tier
 static float g_detail_windows = 150.0f, g_detail_trees = 220.0f;
@@ -486,7 +500,7 @@ static void apply_detail(); // v3.22 LOD + nivel de efeitos
 static V3 cam_pos, cam_right, cam_up, cam_fwd;
 static float cam_tan = 0.62f; // tan(vertical fov / 2)
 static const float CAM_ASPECT = 16.0f / 9.0f;
-static float FOG_NEAR = 65.0f, FOG_FAR = 185.0f; // v0.4.8: 720p fecha antes
+static float FOG_NEAR = 85.0f, FOG_FAR = 235.0f; // v1.2.23 longe
 static void set_tier(int tier) {
     g_tier = clampi(tier, g_tier_cap, TIER_N - 1);
     g_rw = TIER_W[g_tier];
@@ -530,19 +544,25 @@ static bool g_longe_want = true, g_longe_on = false;
 // igual ao da SAIDA ESCOLHIDA na mesma resolucao): desligado
 // por padrao, Arthur decide medindo.
 static bool detail_tight() {
+#if defined(ANDROID)
+    return false; // celular: sem corte de LOD da saida de TV
+#else
     return g_output_sel == 2 || g_detalhe_on;
+#endif
 }
 static void apply_detail() {
     // LOD por degrau: 854/960 trocam detalhe distante por pixels
     // (o gargalo vira fill, nao geometria; fog fecha em 185 m).
     // resolucao maior = fill mais caro: LOD distante menor
-    static const float WIN_D[TIER_N] = {72.0f, 78.0f, 84.0f, 92.0f, 98.0f, 100.0f, 104.0f, 112.0f, 122.0f, 112.0f, 96.0f, 72.0f, 56.0f}; // v0.4.12 pop-in
-    static const float TREE_D[TIER_N] = {78.0f, 84.0f, 92.0f, 100.0f, 106.0f, 110.0f, 112.0f, 118.0f, 124.0f, 128.0f, 110.0f, 85.0f, 65.0f};
-    static const float DASH_D[TIER_N] = {54.0f, 58.0f, 62.0f, 68.0f, 72.0f, 75.0f, 78.0f, 84.0f, 90.0f, 82.0f, 68.0f, 52.0f, 40.0f};
-    static const float BLD_D[TIER_N] = {168.0f, 176.0f, 184.0f, 192.0f, 195.0f, 198.0f, 200.0f, 206.0f, 212.0f, 235.0f, 210.0f, 180.0f, 150.0f};
-    static const int PART_N[TIER_N] = {90, 100, 115, 130, 145, 150, 160, 180, 200, 180, 130, 80, 45};
-    static const float FX_D[4] = {1.0f, 0.88f, 0.75f, 0.62f};
-    static const float FX_B[4] = {1.0f, 0.97f, 0.92f, 0.86f};
+    // v1.2.23 anti pop-in: modelos visiveis bem mais longe;
+    // sob carga quem cede e particula/sombra, nao o corte.
+    static const float WIN_D[TIER_N] = {150.0f, 145.0f, 140.0f, 105.0f, 100.0f, 95.0f, 90.0f, 86.0f, 82.0f, 78.0f, 72.0f, 66.0f, 58.0f, 48.0f, 38.0f, 30.0f};
+    static const float TREE_D[TIER_N] = {175.0f, 168.0f, 160.0f, 135.0f, 128.0f, 122.0f, 116.0f, 110.0f, 104.0f, 98.0f, 90.0f, 82.0f, 74.0f, 64.0f, 52.0f, 42.0f};
+    static const float DASH_D[TIER_N] = {120.0f, 115.0f, 110.0f, 90.0f, 85.0f, 80.0f, 76.0f, 72.0f, 68.0f, 64.0f, 58.0f, 52.0f, 46.0f, 38.0f, 30.0f, 24.0f};
+    static const float BLD_D[TIER_N] = {280.0f, 272.0f, 264.0f, 240.0f, 232.0f, 224.0f, 216.0f, 210.0f, 204.0f, 198.0f, 190.0f, 180.0f, 168.0f, 150.0f, 128.0f, 105.0f};
+    static const int PART_N[TIER_N] = {220, 210, 200, 90, 100, 115, 130, 145, 150, 160, 180, 200, 180, 130, 80, 45};
+    static const float FX_D[4] = {1.0f, 0.94f, 0.86f, 0.76f};
+    static const float FX_B[4] = {1.0f, 0.99f, 0.96f, 0.92f};
     static const float FX_P[4] = {1.0f, 0.7f, 0.45f, 0.3f};
     int fx = clampi(g_fx_level, 0, 3);
     g_detail_windows = WIN_D[g_tier] * FX_D[fx];
@@ -551,23 +571,23 @@ static void apply_detail() {
     g_detail_buildings = BLD_D[g_tier] * FX_B[fx];
     g_detail_particles = (int)(PART_N[g_tier] * FX_P[fx]);
     g_fog_block = fx >= 1 ? 16 : 8;
-    g_shadow_dist = fx >= 2 ? 30.0f : fx == 1 ? 42.0f : 55.0f;
+    g_shadow_dist = fx >= 2 ? 45.0f : fx == 1 ? 60.0f : 75.0f;
     g_rain_cap = fx >= 3 ? 0.30f : fx == 2 ? 0.40f : fx == 1 ? 0.55f : 0.8f; // v3.23 chuva leve
-    g_actor_dist = fx >= 3 ? 120.0f : fx == 2 ? 150.0f : 195.0f;
+    g_actor_dist = fx >= 3 ? 195.0f : fx == 2 ? 225.0f : 245.0f;
     if (detail_tight()) { // v0.4.12: cortes 720p eram o pop-in
         // (janelas sumiam a ~20 m); detalhe barato fica longe,
         // quem cede e particula/sombra/fog.
-        g_detail_windows *= 0.85f;
-        g_detail_trees *= 0.68f;
-        g_detail_dashes *= 0.72f;
-        g_detail_buildings *= 0.74f;
+        g_detail_windows *= 0.92f;
+        g_detail_trees *= 0.88f;
+        g_detail_dashes *= 0.90f;
+        g_detail_buildings *= 0.90f;
         g_detail_particles = g_detail_particles / 2;
-        g_fog_block = 48;
-        g_shadow_dist = g_shadow_dist > 24.0f ? 24.0f : g_shadow_dist;
-        g_actor_dist = g_actor_dist > 135.0f ? 135.0f : g_actor_dist;
-        FOG_NEAR = 50.0f; FOG_FAR = 150.0f;
+        g_fog_block = 16;
+        g_shadow_dist = g_shadow_dist > 45.0f ? 45.0f : g_shadow_dist;
+        g_actor_dist = g_actor_dist > 220.0f ? 220.0f : g_actor_dist;
+        FOG_NEAR = 75.0f; FOG_FAR = 205.0f;
     } else {
-        FOG_NEAR = 65.0f; FOG_FAR = 185.0f;
+        FOG_NEAR = 85.0f; FOG_FAR = 235.0f;
     }
 }
 // v3.22 politica: piso 854x480 INTOCAVEL. Sobe p/ 960x540 so
@@ -678,7 +698,7 @@ static void resolution_init(int surface_w) {
     (void)surface_w;
     g_dyn_scale = 1.0f; g_dyn_target = 1.0f; // v0.7.3
     g_tier_cap = res_chosen_tier(); // fixa na escolhida (>=854)
-    g_fx_level = detail_tight() ? 2 : 0; // v0.4.3
+    g_fx_level = detail_tight() ? 1 : 0; // anti pop-in
     set_tier(res_chosen_tier());
 }
 // aplica a opcao do menu na hora (Start > OPCOES > RESOLUCAO)
@@ -1492,7 +1512,13 @@ static void draw_shadow_blob(float x, float z, float r, int alpha = 90,
                              float y = 0.14f) { // v0.4.14: ilha
     int a = (int)(alpha * (0.25f + 0.75f * g_daylight)); // faint at night
     if (a < 4) return;
-    ground_blob(x, z, r, 0x101418, a, y);
+    // v1.2.23 sombra simplificada deslocada pelo sol: manha/tarde
+    // sombra longa p/ lado oposto, meio-dia quase embaixo
+    float sun = clampf((g_clock_h - 12.0f) / 6.0f, -1.0f, 1.0f);
+    float ox = -sun * r * 0.85f * g_daylight;
+    float oz = r * 0.22f * g_daylight;
+    ground_blob(x + ox, z + oz, r * (1.0f + fabsf(sun) * 0.35f),
+                0x101418, a, y);
 }
 // Box with full yaw/pitch/roll (helicopter body parts tilt in flight).
 // Local axes: +x right, +y up, +z forward (yaw 0 faces +Z, like draw_box).
@@ -3246,8 +3272,38 @@ static const Island ISLANDS[3] = {
     { 180.0f, 596.0f, 52.0f, 3.2f, "ILHA DO CONTRABANDO"},
     {  10.0f, 626.0f, 45.0f, 4.6f, "ILHA DO FAROL"},
 };
+// v1.2.23 zona rural ao norte: estrada tortuosa saindo da cidade,
+// ladeiras, vegetacao densa e montanhas. O nucleo urbano segue plano
+// (save/spawns/predios intactos); o relevo comeca fora da grade.
+static float rural_road_x(float z) {
+    float t = clampf((-432.0f - z) / 300.0f, 0.0f, 1.0f);
+    return 90.0f * sinf(t * 5.2f) * t; // curva cada vez maior
+}
+static bool in_rural(float x, float z) {
+    return z < -CITY_HALF && z > -780.0f && fabsf(x) < 560.0f;
+}
+static float rural_height(float x, float z) {
+    if (!in_rural(x, z)) return 0.0f;
+    float t = clampf((-432.0f - z) / 320.0f, 0.0f, 1.0f);
+    float base = 16.0f * t * t; // ladeira geral subindo p/ norte
+    // montanhas: picos gaussianos longe da estrada
+    static const float PK[5][3] = {{-330,-700,52},{-140,-740,64},
+        {210,-720,58},{390,-680,46},{40,-765,70}};
+    float h = base + 2.2f * sinf(x * 0.021f) * cosf(z * 0.017f) * t;
+    for (int i = 0; i < 5; i++) {
+        float dx = x - PK[i][0], dz = z - PK[i][1];
+        h += PK[i][2] * expf(-(dx*dx + dz*dz) / (2.0f * 95.0f * 95.0f));
+    }
+    // estrada: perfil suave proprio, terreno achata perto dela
+    float rx = rural_road_x(z);
+    float road_h = 13.0f * t * t + 1.5f * sinf(t * 9.0f) * t;
+    float d = fabsf(x - rx);
+    float k = clampf((d - 7.0f) / 26.0f, 0.0f, 1.0f);
+    k = k * k * (3.0f - 2.0f * k);
+    return road_h * (1.0f - k) + h * k;
+}
 static float island_height(float x, float z) {
-    float best = 0.0f;
+    float best = rural_height(x, z);
     for (int i = 0; i < 3; i++) {
         float dx = x - ISLANDS[i].x, dz = z - ISLANDS[i].z;
         float d = sqrtf(dx * dx + dz * dz);
@@ -3279,6 +3335,7 @@ static bool on_island_dock(float x, float z) {
     return false;
 }
 static bool in_water(float x, float z) {
+    if (in_rural(x, z)) return false; // v1.2.23 terra ao norte
     float m = fmaxf(fabsf(x), fabsf(z));
     if (m <= CITY_HALF + 16.0f) return false;
     if (on_pier(x, z) || on_island_dock(x, z)) return false;
@@ -5053,10 +5110,11 @@ static bool is_race_rival(int veh) {
 enum JobType { JOB_ENTREGA = 0, JOB_TAXI, JOB_PERSEGUICAO, JOB_CACADA,
                JOB_ESCOLTA,
                // v0.7.0 trabalhos novos
-               JOB_EXPRESSO, JOB_SOCORRO, JOB_REBOQUE, JOB_COUNT };
+               JOB_EXPRESSO, JOB_SOCORRO, JOB_REBOQUE,
+               JOB_PIZZA, JOB_TURISTA, JOB_COUNT }; // v1.2.23
 static const char *JOB_NAMES[JOB_COUNT] = {
     "ENTREGA", "TAXI", "PERSEGUICAO", "CACADA", "ESCOLTA",
-    "EXPRESSO", "SOCORRO", "LEVAR CARRO"};
+    "EXPRESSO", "SOCORRO", "LEVAR CARRO", "PIZZA", "TURISTA"};
 static const char *JOB_DESC[JOB_COUNT] = {
     "PEGUE O PACOTE E ENTREGUE NO TEMPO",
     "LEVE O PASSAGEIRO AO DESTINO",
@@ -5065,18 +5123,23 @@ static const char *JOB_DESC[JOB_COUNT] = {
     "PROTEJA A VAN ATE O DESTINO",
     "3 ENTREGAS SEGUIDAS CONTRA O RELOGIO",
     "BUSQUE O FERIDO E LEVE AO HOSPITAL",
-    "PEGUE O CARRO QUEBRADO E LEVE A OFICINA"};
+    "PEGUE O CARRO QUEBRADO E LEVE A OFICINA",
+    "PIZZA QUENTE: ENTREGUE ANTES DE ESFRIAR",
+    "LEVE O TURISTA AO PONTO TURISTICO"};
 // world hub markers on road corners near the centre (RB starts)
 static const float JOB_HUB_X[JOB_COUNT] = {44.0f, -44.0f, 100.0f, -100.0f,
-                                           -4.0f, 140.0f, 140.0f, -140.0f};
+                                           -4.0f, 140.0f, 140.0f, -140.0f,
+                                           52.0f, -52.0f};
 static const float JOB_HUB_Z[JOB_COUNT] = {-52.0f, -52.0f, 44.0f, 44.0f,
-                                           -100.0f, -44.0f, 100.0f, 148.0f};
+                                           -100.0f, -44.0f, 100.0f, 148.0f,
+                                           52.0f, -148.0f};
 static const uint32_t JOB_COL[JOB_COUNT] = {0x26C6DA, 0xFFEB3B, 0xEF5350,
                                             0xAB47BC, 0x66BB6A, 0xFF9100,
-                                            0xEF9A9A, 0x90CAF9};
+                                            0xEC407A, 0x42A5F5, 0xFF7043,
+                                            0x26A69A};
 // base pay at level 1 before distance/time/bonus (scaled in job_pay)
 static const int JOB_BASE[JOB_COUNT] = {120, 110, 190, 170, 200,
-                                        210, 180, 190};
+                                        210, 180, 190, 150, 160};
 struct Job {
     int type = -1;     // JobType or -1 = none
     int phase = 0;     // 0 go to pickup/target, 1 carrying/riding/escorting
@@ -5105,9 +5168,9 @@ struct Job {
     float aux = 0;        // v0.7.0 socorro: vida do ferido
 };
 static Job g_job;
-static int g_job_level[JOB_COUNT] = {1, 1, 1, 1, 1, 1, 1, 1};
-static int g_job_done[JOB_COUNT] = {0, 0, 0, 0, 0, 0, 0, 0};
-static long long g_job_earned[JOB_COUNT] = {0,0,0,0,0,0,0,0};
+static int g_job_level[JOB_COUNT] = {1,1,1,1,1,1,1,1,1,1};
+static int g_job_done[JOB_COUNT] = {0,0,0,0,0,0,0,0,0,0};
+static long long g_job_earned[JOB_COUNT] = {0,0,0,0,0,0,0,0,0,0};
 static int g_job_streak = 0, g_job_best_streak = 0;
 static int g_job_sel = 0; // TRABALHOS menu selection
 static bool is_job_vehicle(int veh) {
@@ -5640,9 +5703,9 @@ static DirectorCaps director_caps(int stars) {
     int want_police = stars == 0 ? 0 : 2 + stars; // 2*->4 .. 5*->7
     DirectorCaps c;
     switch (director_tier()) {
-    case 2: c = {2, 6, want_police < 3 ? want_police : 3, 9, 120.0f}; break; // TESTE +NPCs civ 3->6
-    case 1: c = {3, 12, want_police < 6 ? want_police : 6, 16, 180.0f}; break; // TESTE +NPCs civ 6->12
-    default: c = {4, 20, want_police, 22, 340.0f}; break; // TESTE +NPCs civ 9->20
+    case 2: c = {2, 6, want_police < 3 ? want_police : 3, 9, 200.0f}; break;
+    case 1: c = {3, 12, want_police < 6 ? want_police : 6, 16, 260.0f}; break;
+    default: c = {4, 20, want_police, 22, 380.0f}; break;
     }
     // chuva/efeitos cedem transito antes da resolucao cair
     if (g_weather_intensity > 0.25f) c.traffic -= 4;
@@ -5689,6 +5752,8 @@ static float g_frame_dt = 1.0f / 60.0f;
 static int g_dev_sel = 0;
 static int g_dev_teleport = 0; // v3.19 destino do teleporte dev
 static int g_tuning_sel = 0; // v3.1 oficina menu cursor
+#include "aircraft_lowpoly.h" // v1.2.23 aeronaves do Arthur
+#include "dealer_lowpoly.h" // v1.2.23 crupie do Arthur
 // ---- v1.2.23 vida na cidade: radio, negocios, cassino,
 // sobrevivencia (estado salvo em linhas tolerantes) ----
 static const float CASINO_X = 168.0f, CASINO_Z = 168.0f;
@@ -5699,14 +5764,37 @@ static const char *BIZ_NAMES[BIZ_N] = {
     "LANCHONETE CENTRO", "LOJA DE ROUPAS", "BAR DO PORTO",
     "ACADEMIA"};
 static const int BIZ_PRICE[BIZ_N] = {4000, 6500, 9000, 12000};
-static const int BIZ_INCOME[BIZ_N] = {260, 430, 650, 920}; // por dia
+static const float BIZ_RATE = 5.0f;   // $5 por segundo, todo negocio
+static const float BIZ_CAP = 5000.0f; // teto guardado por negocio
 static int g_biz_level[BIZ_N] = {0, 0, 0, 0}; // 0 = nao comprado
 static float g_biz_cash[BIZ_N] = {0, 0, 0, 0}; // caixa p/ coletar
+// Trafego aereo ambiente: ate 3 aeronaves do pacote cruzando
+// o ceu de tempos em tempos (196-312 tris cada, leve p/ FPS).
+struct SkyCraft { bool active; int model; float x, y, z;
+                  float vx, vz, yaw, scale; };
+static SkyCraft g_sky[3] = {};
+static float g_sky_next_t = 18.0f;
 static int g_radio_station = 1; // 0 desligado, 1..4 estacoes
-static bool g_survival_on = false;
-static float g_surv_fome = 100, g_surv_sede = 100,
-             g_surv_energia = 100;
+// Sobrevivencia = ondas de inimigos (solo ou LAN, host manda).
+// Teto de vivos simultaneos segura o FPS no Xbox 360.
+static bool g_wave_active = false;
+static int g_wave = 0, g_wave_left = 0, g_wave_best = 0;
+static int g_wave_score = 0, g_wave_kills = 0; // pontuacao da partida
+static float g_wave_spawn_t = 0, g_wave_break_t = 0;
+static bool g_wave_ped[MAX_PEDS] = {}; // host/solo: inimigo da onda
+static void wave_stop(bool announce);
 static int g_casino_won = 0, g_casino_lost = 0;
+// Blackjack (dinheiro do jogo): mao em andamento fica no menu.
+static int g_casino_game = 0; // 0 salao 1 blackjack 2 poker
+                              // 3 caca-niqueis 4 roleta de dados
+static bool g_bj_active = false;
+static int g_bj_bet = 0, g_bj_pn = 0, g_bj_dn = 0;
+static int g_bj_player[12] = {}, g_bj_dealer[12] = {};
+// Poker 5 cartas: carta = naipe*13 + (valor-1), valor 1..13
+static bool g_pk_active = false;
+static int g_pk_bet = 0;
+static int g_pk_player[5] = {}, g_pk_dealer[5] = {};
+static bool g_pk_swap[5] = {};
 static int g_life_kind = 0; // 0 cassino, 1 negocio, 2 sobrevivencia
 static int g_life_idx = 0, g_life_sel = 0;
 static char g_life_result[96] = "";
@@ -6400,9 +6488,7 @@ static bool save_game() {
     for (int i = 0; i < BIZ_N; i++)
         fprintf(f, " %d %.0f", g_biz_level[i], g_biz_cash[i]);
     fprintf(f, "\ncassino %d %d\n", g_casino_won, g_casino_lost);
-    fprintf(f, "sobrevivencia %d %.0f %.0f %.0f\n",
-            g_survival_on ? 1 : 0, g_surv_fome, g_surv_sede,
-            g_surv_energia);
+    fprintf(f, "ondas %d\n", g_wave_best); // recorde sobrevivencia
     fprintf(f, "check %u\n", save_checksum());
     bool ok = close_tmp_rename(f, tmp, save_path());
     g_save_last_ok = ok; // v1.2.20 indicador SALVANDO
@@ -6445,8 +6531,13 @@ static void load_game() {
     for (int i = 0; i < BIZ_N; i++) {
         g_biz_level[i] = 0; g_biz_cash[i] = 0;
     }
-    g_radio_station = 1; g_survival_on = false;
-    g_surv_fome = g_surv_sede = g_surv_energia = 100;
+    g_radio_station = 1; g_wave_active = false;
+    g_wave = g_wave_left = g_wave_best = 0;
+    g_wave_score = g_wave_kills = 0;
+    g_wave_spawn_t = g_wave_break_t = 0;
+    for (int i = 0; i < MAX_PEDS; i++) g_wave_ped[i] = false;
+    g_bj_active = false; g_bj_bet = g_bj_pn = g_bj_dn = 0;
+    g_pk_active = false; g_pk_bet = 0; g_casino_game = 0;
     g_casino_won = g_casino_lost = 0;
     FILE *f = fopen(save_path(), "r");
     if (!f) return;
@@ -6661,7 +6752,7 @@ static void load_game() {
                 for (int i = 0; i < BIZ_N; i++) {
                     g_biz_level[i] = clampi(lv[i], 0, 3);
                     g_biz_cash[i] = ca[i] == ca[i]
-                        ? clampf(ca[i], 0, 200000.0f) : 0;
+                        ? clampf(ca[i], 0, BIZ_CAP) : 0;
                 }
         } else if (!strcmp(key, "cassino")) {
             int a, b;
@@ -6669,16 +6760,12 @@ static void load_game() {
                 g_casino_won = clampi(a, 0, 999999999);
                 g_casino_lost = clampi(b, 0, 999999999);
             }
-        } else if (!strcmp(key, "sobrevivencia")) {
-            int on; float a, b, c;
-            if (sscanf(line, "%*s %d %f %f %f", &on, &a, &b,
-                       &c) == 4) {
-                g_survival_on = on != 0;
-                g_surv_fome = clampf(a, 0, 100);
-                g_surv_sede = clampf(b, 0, 100);
-                g_surv_energia = clampf(c, 0, 100);
-            }
+        } else if (!strcmp(key, "ondas")) {
+            int best;
+            if (sscanf(line, "%*s %d", &best) == 1)
+                g_wave_best = clampi(best, 0, 999);
         }
+        // linha antiga de sobrevivencia e ignorada
         // unknown keys are skipped line by line (forward compatible)
     }
     fclose(f);
@@ -6808,7 +6895,7 @@ static void update_parked_respawn(float dt) {
         if (pr.kind != 6 || !pr.taken) continue;
         pr.respawn_t -= dt;
         if (pr.respawn_t > 0) continue;
-        bool clear = len2_xz(pr.x - P.x, pr.z - P.z) > 70.0f;
+        bool clear = len2_xz(pr.x - P.x, pr.z - P.z) > 110.0f;
         if (clear)
             for (int j = 0; j < MAX_VEHICLES && clear; j++)
                 if (g_vehicles[j].active &&
@@ -6879,11 +6966,14 @@ static const SpecialSpot SPECIAL_SPOTS[14] = {
     {228.0f, 40.0f, 0.0f, VT_BIKE, 0x43A047},
     {182.0f, 182.0f, 0.0f, VT_BIKE, 0xFDD835},
 };
+static bool g_special_init = false;
 static void ensure_special_vehicles() {
     if (sync_is_guest()) return; // host owns bus/police/boats
     for (int i = 0; i < 14; i++) {
         const SpecialSpot &sp = SPECIAL_SPOTS[i];
-        if (dist_nearest_player(sp.x, sp.z) < 70.0f) continue;
+        // primeira vez: todos existem; reposicao so longe
+        if (g_special_init &&
+            dist_nearest_player(sp.x, sp.z) < 110.0f) continue;
         bool present = false;
         float near_r = is_water_type(sp.type) ? 34.0f : 28.0f;
         for (int j = 0; j < MAX_VEHICLES; j++) {
@@ -6896,6 +6986,7 @@ static void ensure_special_vehicles() {
             spawn_vehicle(sp.x, sp.z, sp.yaw, sp.type, false,
                           sp.color);
     }
+    g_special_init = true;
 }
 static void spawn_traffic_far() {
     if (sync_is_guest()) return; // host traffic only, no duplicates
@@ -6915,11 +7006,11 @@ static void spawn_traffic_far() {
         float anchor_along = vertical ? az : ax;
         float anchor_line = vertical ? ax : az;
         int line = clampi((int)roundf(anchor_line / PITCH) + GRID / 2 +
-                              rnd_int(5) - 2,
+                              rnd_int(7) - 3,
                           1, GRID - 1);
         float along = anchor_along +
                       (rnd_f() < 0.5f ? -1.0f : 1.0f) *
-                          rnd_range(32.0f, 80.0f); // TESTE anel perto
+                          rnd_range(85.0f, 155.0f); // nasce longe
         along = clampf(along, -CITY_HALF + 20, CITY_HALF - 20);
         int dir = rnd_f() < 0.5f ? 1 : -1;
         float x, z, yaw;
@@ -6933,8 +7024,8 @@ static void spawn_traffic_far() {
             yaw = dir > 0 ? (float)M_PI * 0.5f : -(float)M_PI * 0.5f;
         }
         // v2.6 director: spawn farther out when high/fast (no pop-in)
-        float min_d = director_tier() == 2 ? 80.0f :
-                      director_tier() == 1 ? 50.0f : 30.0f; // TESTE
+        float min_d = director_tier() == 2 ? 120.0f :
+                      director_tier() == 1 ? 95.0f : 80.0f;
         if (len2_xz(x - ax, z - az) < min_d) continue;
         bool gap = true; // do not spawn inside another vehicle
         for (int k = 0; k < MAX_VEHICLES; k++)
@@ -6966,6 +7057,7 @@ static void spawn_ped(int kind, float x, float z) {
     if (sync_is_guest() && kind != PED_ALLY) return; // host NPCs only
     Ped *p = free_ped(kind == PED_ALLY);
     if (!p) return;
+    g_wave_ped[p - g_peds] = false;
     g_sync_gen_ped[p - g_peds]++;
     memset(p, 0, sizeof(*p));
     p->x = x; p->z = z; p->kind = kind; p->active = true;
@@ -7600,6 +7692,11 @@ static void kill_ped(Ped &p, bool by_player) {
     if (sync_is_host() && slot < SYNC_PED_SLOTS && p.kind != PED_ALLY)
         sync_on_npc_death(LAN_ENT_PED, slot, p.x, p.z);
     bool guest_kill = sync_is_host() && g_damage_credit == 1;
+    if (g_wave_ped[slot] && by_player) {
+        g_wave_kills++;
+        g_wave_score += (p.kind == PED_POLICE ? 150 : 100) +
+                        g_wave * 10;
+    }
     if (by_player && !guest_kill &&
         (p.kind == PED_RIVAL || p.kind == PED_POLICE ||
          p.kind == PED_CORRUPT))
@@ -7625,10 +7722,17 @@ static void kill_ped(Ped &p, bool by_player) {
     } else if (p.kind == PED_RIVAL) {
         drop_money(p.x, p.z, 40 + rnd_int(60));
         if (guest_kill) sync_reward_guest(25, 0);
-        else if (by_player) { add_money(25); set_msg("RIVAL ELIMINADO +$25"); }
+        else if (by_player) {
+            add_money(25);
+            if (!g_wave_ped[slot]) set_msg("RIVAL ELIMINADO +$25");
+        }
     } else if (p.kind == PED_POLICE) {
         drop_money(p.x, p.z, 30);
-        if (guest_kill) add_heat_guest(1.0f);
+        if (g_wave_ped[slot]) {
+            // policial da onda: sem estrela extra, recompensa da onda
+            if (guest_kill) sync_reward_guest(25, 0);
+            else if (by_player) add_money(25);
+        } else if (guest_kill) add_heat_guest(1.0f);
         else if (by_player) add_heat(1.0f);
     } else if (p.kind == PED_CORRUPT) {
         drop_money(p.x, p.z, 80);
@@ -8704,6 +8808,7 @@ static void clear_player_vehicle_state() {
 }
 
 static void respawn_player(bool arrested) {
+    if (g_wave_active) wave_stop(true); // morreu/preso: fim das ondas
     if (arrested) g_stats.arrests++; else g_stats.deaths++;
     v070_on_respawn(arrested); // v0.7.0 tomada/contrato falham
     int stars_before = wanted_stars();
@@ -9006,7 +9111,8 @@ static void exit_shop() {
     g_cam_yaw = P.yaw;
     int was = g_interior;
     g_interior = 0;
-    set_msg(was == 8 ? "SAIU DO BANCO" :
+    set_msg(was == 11 ? "SAIU DO CASSINO" :
+            was == 8 ? "SAIU DO BANCO" :
             was == 9 ? "SAIU DA DELEGACIA" :
             was == 10 ? "SAIU DO HOSPITAL" : "SAIU DA LOJA");
     sfx(880, 660, 0.15f, 0.15f, 0);
@@ -9213,9 +9319,34 @@ static int interior_station(float max_d) {
     return best;
 }
 static void tunnel_rb(); // v3.19 (defined with verticality)
+static void life_open(int kind, int idx); // v1.2.23 cassino/negocios
 static void interior_buy() {
     if (g_interior >= 20) { tunnel_rb(); return; } // v3.19 subsolo
     if (P.z > 4.6f) { exit_shop(); return; } // RB at the door leaves
+    if (g_interior == 11) { // salao do cassino: RB na mesa/maquina
+        struct T { float x, z; int game; const char *name; };
+        static const T TABLES[4] = {
+            {-4.6f, -2.6f, 1, "BLACKJACK"},
+            {4.6f, -2.6f, 2, "POQUER"},
+            {-7.3f, 0.0f, 3, "CACA-NIQUEIS"},
+            {0.0f, -0.2f, 4, "ROLETA DE DADOS"}};
+        int best = -1;
+        float bd = 2.6f;
+        for (int i = 0; i < 4; i++) {
+            float d = len2_xz(TABLES[i].x - P.x,
+                              TABLES[i].z - P.z);
+            if (d < bd) { bd = d; best = i; }
+        }
+        // maquinas da parede leste tambem sao caca-niqueis
+        if (best < 0 && P.x > 6.2f && fabsf(P.z) < 3.4f) best = 2;
+        if (best < 0) {
+            set_msg("ENCOSTE NUMA MESA/MAQUINA E APERTE RB");
+            return;
+        }
+        g_casino_game = TABLES[best].game;
+        life_open(0, g_casino_game);
+        return;
+    }
     if (g_interior >= 8) { place_interior_rb(); return; } // v3.14
     int st = interior_station(2.6f);
     if (st < 0) {
@@ -9899,41 +10030,213 @@ static void radio_tick(float dt) {
     }
     step++;
 }
-static int biz_income_day(int i) {
-    if (g_biz_level[i] <= 0) return 0;
-    return (int)(BIZ_INCOME[i] *
-                 (1.0f + 0.6f * (g_biz_level[i] - 1)));
+static float biz_rate(int i) {
+    return g_biz_level[i] > 0 ? BIZ_RATE : 0.0f;
+}
+
+// ---- Sobrevivencia: ondas de inimigos na praca ----
+// Solo ou LAN: quem comanda e o host (inimigos sao rivais nos
+// slots sincronizados, o convidado ve/atira neles pelo snapshot
+// v7, sem mudar o protocolo). Teto de vivos ao mesmo tempo
+// (6 solo / 8 LAN) + nascimento espacado = FPS protegido no 360.
+static const float WAVE_X = 24.0f, WAVE_Z = 168.0f; // praca
+static int wave_cap() { return sync_is_host() ? 8 : 6; }
+static int wave_total(int n) {
+    int t = 5 + n * 2; // onda 1 = 7, cresce devagar
+    return t > 25 ? 25 : t;
+}
+static int wave_reward(int n) { return 250 + 200 * n + 25 * n * n; }
+static int wave_alive() {
+    int n = 0;
+    for (int i = 0; i < SYNC_PED_SLOTS; i++)
+        if (g_wave_ped[i] && g_peds[i].active) n++;
+    return n;
+}
+static int g_wave_spawned = 0;
+static bool wave_spawn_one() {
+    Ped *pd = free_ped(false); // slot sincronizado (LAN)
+    if (!pd) return false;
+    float x = WAVE_X + 30.0f, z = WAVE_Z;
+    for (int tries = 0; tries < 24; tries++) {
+        float a = rnd_f() * 6.2831853f;
+        float d = rnd_range(26.0f, 40.0f);
+        float cx = clampf(WAVE_X + cosf(a) * d,
+                          -CITY_HALF + 6, CITY_HALF - 6);
+        float cz = clampf(WAVE_Z + sinf(a) * d,
+                          -CITY_HALF + 6, CITY_HALF - 6);
+        if (tries & 1) snap_to_road(cx, cz); // chega pela rua
+        if (point_in_building(cx, 1.0f, cz)) continue;
+        if (dist_nearest_player(cx, cz) < 22.0f) continue;
+        x = cx; z = cz;
+        break;
+    }
+    int slot = (int)(pd - g_peds);
+    g_sync_gen_ped[slot]++;
+    memset(pd, 0, sizeof(*pd));
+    // Formas diferentes: rival avanca de perto (pistola/SMG/
+    // escopeta/faca); policial mantem distancia, usa cobertura
+    // e atira de longe (pistola/SMG, cassetete de perto).
+    // Policial entra da onda 2 e a fracao cresce com a onda.
+    int police_every = g_wave < 2 ? 0
+                       : g_wave < 4 ? 4
+                       : g_wave < 7 ? 3 : 2;
+    bool police = police_every > 0 &&
+                  (g_wave_spawned % police_every) ==
+                      police_every - 1;
+    g_wave_spawned++;
+    pd->x = x; pd->z = z;
+    pd->kind = police ? PED_POLICE : PED_RIVAL;
+    pd->active = true;
+    pd->camp_weapon = police
+                          ? (g_wave >= 4 && rnd_int(2) == 0
+                                 ? W_SMG : W_PISTOL)
+                      : g_wave >= 5 && rnd_int(4) == 0 ? W_SHOTGUN
+                      : g_wave >= 3 && rnd_int(2) == 0 ? W_SMG
+                                                       : W_PISTOL;
+    pd->camp_target = -1;
+    pd->hp = fminf(police ? 170.0f : 150.0f,
+                   (police ? 80.0f : 60.0f) + g_wave * 8.0f);
+    pd->color = police ? 0x2456A6
+                       : (slot & 1) ? 0x922B21 : 0xC0392B;
+    pd->yaw = atan2f(P.x - x, P.z - z);
+    pd->tx = WAVE_X; pd->tz = WAVE_Z;
+    ped_arm_init(*pd);
+    g_wave_ped[slot] = true;
+    return true;
+}
+static void wave_begin(int n) {
+    g_wave = n;
+    g_wave_left = wave_total(n);
+    g_wave_spawned = 0;
+    g_wave_spawn_t = 0;
+    g_wave_break_t = 0;
+    note_provocation(); // atacam mesmo de arma guardada
+    char buf[96];
+    snprintf(buf, sizeof(buf),
+             "SOBREVIVENCIA: ONDA %d (%d INIMIGOS, MAX %d VIVOS)",
+             n, g_wave_left, wave_cap());
+    set_msg(buf);
+    sfx(330, 660, 0.3f, 0.2f, 1);
+}
+static void wave_stop(bool announce) {
+    if (!g_wave_active) return;
+    for (int i = 0; i < MAX_PEDS; i++) {
+        if (g_wave_ped[i]) g_peds[i].active = false;
+        g_wave_ped[i] = false;
+    }
+    g_wave_active = false;
+    g_wave_left = 0;
+    g_wave_break_t = 0;
+    if (announce) {
+        char buf[96];
+        snprintf(buf, sizeof(buf),
+                 "FIM: ONDA %d PONTOS %d ABATES %d (RECORDE %d)",
+                 g_wave, g_wave_score, g_wave_kills, g_wave_best);
+        set_msg(buf);
+    }
+    save_game();
+}
+static bool wave_start() {
+    if (sync_is_guest()) {
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "NO ONLINE QUEM COMECA E O HOST (NA PRACA)");
+        return false;
+    }
+    if (g_wave_active) wave_stop(false);
+    g_wave_active = true;
+    g_wave_score = 0;
+    g_wave_kills = 0;
+    wave_begin(1);
+    return true;
+}
+static void wave_tick(float dt) {
+    if (!g_wave_active || sync_is_guest()) return;
+    if (g_wave_break_t > 0) {
+        g_wave_break_t -= dt;
+        if (g_wave_break_t <= 0) wave_begin(g_wave + 1);
+        return;
+    }
+    g_wave_spawn_t -= dt;
+    int alive = wave_alive();
+    if (g_wave_left > 0 && alive < wave_cap() &&
+        g_wave_spawn_t <= 0) {
+        if (wave_spawn_one()) {
+            g_wave_left--;
+            alive++;
+        }
+        g_wave_spawn_t = 1.1f; // um por vez, sem pico de FPS
+    }
+    if (g_wave_left == 0 && alive == 0) {
+        int reward = wave_reward(g_wave);
+        g_wave_score += 500 + g_wave * 100; // bonus por fechar a onda
+        if (g_wave > g_wave_best) g_wave_best = g_wave;
+        add_money(reward);
+        if (sync_is_host()) {
+            int saved = g_damage_credit_slot;
+            g_damage_credit_slot = 0; // convidado foco
+            sync_reward_guest(reward, 3);
+            g_damage_credit_slot = saved;
+        }
+        char buf[96];
+        snprintf(buf, sizeof(buf),
+                 "ONDA %d VENCIDA +$%d! PONTOS %d. PROXIMA EM 6S",
+                 g_wave, reward, g_wave_score);
+        set_msg(buf);
+        sfx(880, 1760, 0.35f, 0.22f, 0);
+        g_wave_break_t = 6.0f;
+        save_game();
+    }
+}
+static void sky_craft_update(float dt) {
+    if (g_interior) return;
+    g_sky_next_t -= dt;
+    for (int i = 0; i < 3; i++) {
+        SkyCraft &c = g_sky[i];
+        if (!c.active) continue;
+        c.x += c.vx * dt;
+        c.z += c.vz * dt;
+        if (fabsf(c.x) > 560.0f || fabsf(c.z) > 560.0f)
+            c.active = false;
+    }
+    if (g_sky_next_t > 0) return;
+    g_sky_next_t = rnd_range(35.0f, 70.0f);
+    for (int i = 0; i < 3; i++) {
+        SkyCraft &c = g_sky[i];
+        if (c.active) continue;
+        // qualquer modelo do pacote: 4 avioes + 4 helicopteros
+        c.model = rnd_int(AIRCRAFT_N);
+        bool heli = c.model >= 4;
+        c.scale = c.model == 2 ? 3.0f : heli ? 2.0f : 1.8f;
+        float dir = rnd_f() * 6.283f;
+        float speed = heli ? rnd_range(16.0f, 22.0f)
+                           : rnd_range(28.0f, 42.0f);
+        float off = rnd_range(-180.0f, 180.0f);
+        c.x = P.x - sinf(dir) * 480.0f + cosf(dir) * off;
+        c.z = P.z - cosf(dir) * 480.0f - sinf(dir) * off;
+        c.y = rnd_range(70.0f, 115.0f);
+        c.yaw = dir;
+        c.vx = sinf(dir) * speed;
+        c.vz = cosf(dir) * speed;
+        c.active = true;
+        return;
+    }
 }
 static void life_update(const Input &in, float dt) {
+    sky_craft_update(dt);
     // radio: D-pad esq/dir dentro do carro (touch: botao RADIO)
     if (radio_in_car()) {
         if (in.pressed(XEX_PAD_RIGHT)) radio_cycle(1);
         else if (in.pressed(XEX_PAD_LEFT)) radio_cycle(-1);
     }
     radio_tick(dt);
-    // negocios rendem com o relogio do jogo (caixa p/ coletar)
+    // negocios: $5/segundo cada, guardado ate $5000; recolher
+    // zera o contador e ele volta a subir (sem melhoria de taxa)
     for (int i = 0; i < BIZ_N; i++) {
         if (g_biz_level[i] <= 0) continue;
-        g_biz_cash[i] = fminf(200000.0f, g_biz_cash[i] +
-            biz_income_day(i) * dt / DAY_CYCLE_S);
+        g_biz_cash[i] = fminf(BIZ_CAP,
+                              g_biz_cash[i] + BIZ_RATE * dt);
     }
-    if (!g_survival_on || g_interior) return;
-    float drain = dt / 60.0f; // por minuto de jogo real
-    g_surv_fome = fmaxf(0.0f, g_surv_fome - drain * 2.2f);
-    g_surv_sede = fmaxf(0.0f, g_surv_sede - drain * 3.0f);
-    g_surv_energia = fmaxf(0.0f, g_surv_energia - drain * 1.4f);
-    static float warn_t = 0, hurt_t = 0;
-    warn_t -= dt; hurt_t -= dt;
-    const char *low = g_surv_sede <= 20 ? "SEDE! BEBA AGUA (PRACA/CASA)"
-                      : g_surv_fome <= 20 ? "FOME! COMA ALGO (PRACA/LOJA)"
-                      : g_surv_energia <= 20 ? "CANSADO! DURMA EM CASA (RB)"
-                                             : NULL;
-    if (low && warn_t <= 0) { set_msg(low); warn_t = 25.0f; }
-    if ((g_surv_fome <= 0 || g_surv_sede <= 0) && hurt_t <= 0 &&
-        P.hp > 5.0f) {
-        hurt_t = 4.0f;
-        damage_player(2.0f); // passando mal, sem matar de uma vez
-    }
+    wave_tick(dt); // sobrevivencia: ondas (host/solo)
 }
 static void life_open(int kind, int idx) {
     g_life_kind = kind; g_life_idx = idx; g_life_sel = 0;
@@ -9941,11 +10244,21 @@ static void life_open(int kind, int idx) {
     g_overlay = OV_LIFE;
     sfx(520, 780, 0.15f, 0.16f, 0);
 }
-// RB a pe perto de cassino/negocio/praca/casa (sobrevivencia)
+// RB a pe perto de cassino/negocio/praca (sobrevivencia)
 static bool life_rb() {
     if (g_interior || P.vehicle >= 0 || P.heli >= 0) return false;
     if (len2_xz(P.x - CASINO_X, P.z - (CASINO_Z + 14.5f)) < 6.5f) {
-        life_open(0, 0);
+        // entra no salao do cassino (interior 11)
+        g_interior = 11;
+        g_int_variant = 0;
+        g_int_ret_x = P.x; g_int_ret_z = P.z;
+        g_int_ret_yaw = P.yaw;
+        P.x = 0; P.z = 4.4f; P.y = 0; P.vy = 0;
+        P.yaw = (float)M_PI;
+        g_cam_yaw = P.yaw;
+        g_cam_pitch = 0.30f;
+        set_msg("CASSINO ROYALE: RB NA MESA JOGA - SAIDA AO SUL");
+        sfx(660, 990, 0.2f, 0.18f, 0);
         return true;
     }
     for (int i = 0; i < BIZ_N; i++)
@@ -9956,17 +10269,6 @@ static bool life_rb() {
         }
     if (len2_xz(P.x - 24.0f, P.z - 168.0f) < 7.0f) { // praca
         life_open(2, 0);
-        return true;
-    }
-    if (g_survival_on && in_casa_zone(P.x, P.z)) {
-        g_clock_h = fmodf(g_clock_h + 8.0f, 24.0f); // dormiu 8h
-        g_surv_energia = 100;
-        g_surv_fome = fmaxf(0.0f, g_surv_fome - 18.0f);
-        g_surv_sede = fmaxf(0.0f, g_surv_sede - 22.0f);
-        P.hp = clampf(P.hp + 35.0f, 0, 100);
-        set_msg("DORMIU EM CASA: ENERGIA CHEIA (+8H)");
-        sfx(440, 880, 0.3f, 0.18f, 0);
-        save_game();
         return true;
     }
     return false;
@@ -10026,18 +10328,354 @@ static void casino_roulette(bool red) {
     }
     save_game();
 }
+
+// ---- Blackjack: pedir/parar, banca para no 17, natural 3:2 ----
+static const char *bj_card_name(int c) {
+    static const char *N[14] = {"?", "A", "2", "3", "4", "5", "6",
+                                "7", "8", "9", "10", "J", "Q", "K"};
+    return N[c >= 1 && c <= 13 ? c : 0];
+}
+static int bj_total(const int *cards, int n) {
+    int total = 0, aces = 0;
+    for (int i = 0; i < n; i++) {
+        int c = cards[i];
+        if (c == 1) { aces++; total += 11; }
+        else total += c > 10 ? 10 : c;
+    }
+    while (total > 21 && aces > 0) { total -= 10; aces--; }
+    return total;
+}
+static void bj_hand_str(char *buf, int cap, const int *cards,
+                        int n, bool hide_second) {
+    int off = 0;
+    buf[0] = 0;
+    for (int i = 0; i < n && off < cap - 8; i++) {
+        const char *nm = hide_second && i == 1
+                             ? "?"
+                             : bj_card_name(cards[i]);
+        off += snprintf(buf + off, cap - off, "%s%s",
+                        i ? "+" : "", nm);
+    }
+}
+static void bj_finish(int pay, const char *what) {
+    // pay = total devolvido (aposta incluida); 0 = perdeu tudo
+    if (pay > 0) add_money(pay);
+    if (pay > g_bj_bet) g_casino_won += pay - g_bj_bet;
+    else if (pay < g_bj_bet) g_casino_lost += g_bj_bet - pay;
+    char ph[40], dh[40];
+    bj_hand_str(ph, sizeof(ph), g_bj_player, g_bj_pn, false);
+    bj_hand_str(dh, sizeof(dh), g_bj_dealer, g_bj_dn, false);
+    snprintf(g_life_result, sizeof(g_life_result),
+             "BJ VOCE %s=%d BANCA %s=%d: %s", ph,
+             bj_total(g_bj_player, g_bj_pn), dh,
+             bj_total(g_bj_dealer, g_bj_dn), what);
+    sfx(pay > g_bj_bet ? 880 : 320, pay > g_bj_bet ? 1760 : 140,
+        0.3f, 0.2f, pay > g_bj_bet ? 0 : 1);
+    g_bj_active = false;
+    g_bj_bet = 0;
+    save_game();
+}
+static int bj_draw() { return 1 + rnd_int(13); }
+static void casino_blackjack_start(int bet) {
+    if (g_bj_active) return;
+    if (!spend_money(bet)) {
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "SEM DINHEIRO PRA APOSTAR $%d", bet);
+        sfx(300, 200, 0.15f, 0.18f, 2);
+        return;
+    }
+    g_bj_bet = bet;
+    g_bj_pn = g_bj_dn = 0;
+    g_bj_player[g_bj_pn++] = bj_draw();
+    g_bj_dealer[g_bj_dn++] = bj_draw();
+    g_bj_player[g_bj_pn++] = bj_draw();
+    g_bj_dealer[g_bj_dn++] = bj_draw();
+    g_bj_active = true;
+    int pt = bj_total(g_bj_player, g_bj_pn);
+    int dt2 = bj_total(g_bj_dealer, g_bj_dn);
+    if (pt == 21 && dt2 == 21) bj_finish(bet, "EMPATE, APOSTA VOLTA");
+    else if (pt == 21)
+        bj_finish(bet + bet * 3 / 2, "BLACKJACK! PAGA 3:2");
+    else if (dt2 == 21) bj_finish(0, "BANCA TEM BLACKJACK");
+    else {
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "BLACKJACK $%d: PEDIR OU PARAR?", bet);
+        sfx(660, 990, 0.18f, 0.16f, 0);
+    }
+    save_game();
+}
+static void casino_blackjack_stand();
+static void casino_blackjack_hit() {
+    if (!g_bj_active || g_bj_pn >= 12) return;
+    g_bj_player[g_bj_pn++] = bj_draw();
+    int pt = bj_total(g_bj_player, g_bj_pn);
+    if (pt > 21) bj_finish(0, "ESTOUROU, PERDEU");
+    else if (pt == 21) casino_blackjack_stand();
+    else sfx(700, 900, 0.12f, 0.14f, 0);
+}
+static void casino_blackjack_stand() {
+    if (!g_bj_active) return;
+    while (bj_total(g_bj_dealer, g_bj_dn) < 17 && g_bj_dn < 12)
+        g_bj_dealer[g_bj_dn++] = bj_draw();
+    int pt = bj_total(g_bj_player, g_bj_pn);
+    int dt2 = bj_total(g_bj_dealer, g_bj_dn);
+    if (dt2 > 21) bj_finish(g_bj_bet * 2, "BANCA ESTOUROU, GANHOU 2X");
+    else if (pt > dt2) bj_finish(g_bj_bet * 2, "GANHOU 2X");
+    else if (pt == dt2) bj_finish(g_bj_bet, "EMPATE, APOSTA VOLTA");
+    else bj_finish(0, "BANCA VENCEU");
+}
+
+// ---- Poker 5 cartas (troca) e roleta de dados ----
+// Carta: naipe*13+(valor-1). Mao avaliada por categoria +
+// desempate simples pela soma dos valores altos.
+static const char *pk_card_name(int c, char *buf, int cap) {
+    static const char *SUIT[4] = {"E", "C", "O", "P"}; // espadas...
+    snprintf(buf, cap, "%s%s", bj_card_name(c % 13 + 1),
+             SUIT[(c / 13) & 3]);
+    return buf;
+}
+static void pk_hand_str(char *buf, int cap, const int *cards) {
+    int off = 0;
+    buf[0] = 0;
+    for (int i = 0; i < 5 && off < cap - 8; i++) {
+        char cb[8];
+        off += snprintf(buf + off, cap - off, "%s%s", i ? " " : "",
+                        pk_card_name(cards[i], cb, sizeof(cb)));
+    }
+}
+// categoria 0 carta alta .. 8 straight flush; score desempata
+static int pk_eval(const int *cards, int &score) {
+    int rank[14] = {}, suit[4] = {}, vals[5];
+    for (int i = 0; i < 5; i++) {
+        vals[i] = cards[i] % 13 + 1;
+        rank[vals[i]]++;
+        suit[cards[i] / 13]++;
+    }
+    bool flush = suit[0] == 5 || suit[1] == 5 || suit[2] == 5 ||
+                 suit[3] == 5;
+    int distinct = 0, pairs = 0, trips = 0, quads = 0;
+    int hi = 0;
+    for (int r = 1; r <= 13; r++) {
+        if (rank[r]) distinct++;
+        if (rank[r] == 2) pairs++;
+        if (rank[r] == 3) trips++;
+        if (rank[r] == 4) quads++;
+        int v = r == 1 ? 14 : r;
+        if (rank[r] && v > hi) hi = v;
+    }
+    bool straight = false;
+    if (distinct == 5) {
+        int lo = 14, top = 0;
+        for (int i = 0; i < 5; i++) {
+            int v = vals[i] == 1 ? 14 : vals[i];
+            if (v < lo) lo = v;
+            if (v > top) top = v;
+        }
+        straight = top - lo == 4 ||
+                   (rank[1] && rank[2] && rank[3] && rank[4] &&
+                    rank[5]); // A-2-3-4-5
+        if (straight && rank[1] && rank[5] && !rank[13]) hi = 5;
+    }
+    score = hi;
+    for (int r = 13; r >= 1; r--)
+        if (rank[r] >= 2) score += (r == 1 ? 14 : r) * 20;
+    if (straight && flush) return 8;
+    if (quads) return 7;
+    if (trips && pairs) return 6;
+    if (flush) return 5;
+    if (straight) return 4;
+    if (trips) return 3;
+    if (pairs == 2) return 2;
+    if (pairs == 1) return 1;
+    return 0;
+}
+static const char *pk_cat_name(int cat) {
+    static const char *N[9] = {"CARTA ALTA", "PAR", "DOIS PARES",
+                               "TRINCA", "SEQUENCIA", "FLUSH",
+                               "FULL HOUSE", "QUADRA",
+                               "STRAIGHT FLUSH"};
+    return N[cat >= 0 && cat <= 8 ? cat : 0];
+}
+static int pk_draw_card(bool used[52]) {
+    for (;;) {
+        int c = rnd_int(52);
+        if (!used[c]) { used[c] = true; return c; }
+    }
+}
+static void casino_poker_start(int bet) {
+    if (g_pk_active) return;
+    if (!spend_money(bet)) {
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "SEM DINHEIRO PRA APOSTAR $%d", bet);
+        sfx(300, 200, 0.15f, 0.18f, 2);
+        return;
+    }
+    bool used[52] = {};
+    for (int i = 0; i < 5; i++) {
+        g_pk_player[i] = pk_draw_card(used);
+        g_pk_swap[i] = false;
+    }
+    for (int i = 0; i < 5; i++) g_pk_dealer[i] = pk_draw_card(used);
+    g_pk_bet = bet;
+    g_pk_active = true;
+    snprintf(g_life_result, sizeof(g_life_result),
+             "POQUER $%d: MARQUE CARTAS P/ TROCAR", bet);
+    sfx(660, 990, 0.18f, 0.16f, 0);
+    save_game();
+}
+static void casino_poker_finish() {
+    if (!g_pk_active) return;
+    bool used[52] = {};
+    for (int i = 0; i < 5; i++) {
+        used[g_pk_player[i]] = true;
+        used[g_pk_dealer[i]] = true;
+    }
+    for (int i = 0; i < 5; i++)
+        if (g_pk_swap[i]) g_pk_player[i] = pk_draw_card(used);
+    // banca troca ate 3 cartas baixas se nao tiver nem par
+    int dscore;
+    if (pk_eval(g_pk_dealer, dscore) == 0) {
+        int swapped = 0;
+        for (int i = 0; i < 5 && swapped < 3; i++) {
+            int v = g_pk_dealer[i] % 13 + 1;
+            if (v != 1 && v < 10) {
+                g_pk_dealer[i] = pk_draw_card(used);
+                swapped++;
+            }
+        }
+    }
+    int pscore;
+    int pcat = pk_eval(g_pk_player, pscore);
+    int dcat = pk_eval(g_pk_dealer, dscore);
+    static const int PAY[9] = {2, 1, 2, 3, 4, 6, 8, 15, 40};
+    int pay = 0;
+    const char *what;
+    if (pcat > dcat || (pcat == dcat && pscore > dscore)) {
+        pay = g_pk_bet * PAY[pcat];
+        what = "GANHOU";
+    } else if (pcat == dcat && pscore == dscore) {
+        pay = g_pk_bet;
+        what = "EMPATE, APOSTA VOLTA";
+    } else what = "BANCA VENCEU";
+    if (pay > 0) add_money(pay);
+    if (pay > g_pk_bet) g_casino_won += pay - g_pk_bet;
+    else if (pay < g_pk_bet) g_casino_lost += g_pk_bet - pay;
+    char ph[48], dh[48];
+    pk_hand_str(ph, sizeof(ph), g_pk_player);
+    pk_hand_str(dh, sizeof(dh), g_pk_dealer);
+    snprintf(g_life_result, sizeof(g_life_result),
+             "POQUER VOCE %s (%s) BANCA %s (%s): %s%s",
+             ph, pk_cat_name(pcat), dh, pk_cat_name(dcat), what,
+             pay > g_pk_bet ? "!" : "");
+    sfx(pay > g_pk_bet ? 880 : 320, pay > g_pk_bet ? 1760 : 140,
+        0.3f, 0.2f, pay > g_pk_bet ? 0 : 1);
+    g_pk_active = false;
+    g_pk_bet = 0;
+    save_game();
+}
+// Roleta de dados: dois dados, apostas simples de $100
+static void casino_dice(int choice) {
+    const int bet = 100;
+    if (!spend_money(bet)) {
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "SEM DINHEIRO PRA APOSTAR $%d", bet);
+        sfx(300, 200, 0.15f, 0.18f, 2);
+        return;
+    }
+    int a = 1 + rnd_int(6), b = 1 + rnd_int(6), sum = a + b;
+    // 0 baixo 2-6 (2x) 1 sete (5x) 2 alto 8-12 (2x)
+    // 3 par (2x) 4 impar (2x) 5 duplo (6x)
+    bool win = choice == 0 ? sum <= 6
+               : choice == 1 ? sum == 7
+               : choice == 2 ? sum >= 8
+               : choice == 3 ? (sum & 1) == 0
+               : choice == 4 ? (sum & 1) != 0
+                             : a == b;
+    int mult = choice == 1 ? 5 : choice == 5 ? 6 : 2;
+    static const char *NM[6] = {"BAIXO", "SETE", "ALTO",
+                                "PAR", "IMPAR", "DUPLO"};
+    if (win) {
+        add_money(bet * mult);
+        g_casino_won += bet * (mult - 1);
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "DADOS %d+%d=%d %s: GANHOU $%d!", a, b, sum,
+                 NM[choice], bet * mult);
+        sfx(880, 1760, 0.3f, 0.2f, 0);
+    } else {
+        g_casino_lost += bet;
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "DADOS %d+%d=%d %s: PERDEU $%d", a, b, sum,
+                 NM[choice], bet);
+        sfx(320, 140, 0.3f, 0.2f, 1);
+    }
+    save_game();
+}
 static int life_rows() {
-    return g_life_kind == 0 ? 6 : g_life_kind == 1 ? 4 : 5;
+    if (g_life_kind == 0) {
+        if (g_bj_active) return 3;
+        if (g_pk_active) return 7; // 5 cartas + trocar + desistir
+        if (g_casino_game == 1 || g_casino_game == 2) return 3;
+        if (g_casino_game == 3) return 4;
+        if (g_casino_game == 4) return 7;
+        return 8;
+    }
+    return g_life_kind == 1 ? 3 : 4;
 }
 static void life_buy() {
     int sel = g_life_sel;
     if (sel == life_rows() - 1) { g_overlay = OV_NONE; return; }
-    if (g_life_kind == 0) { // cassino
-        if (sel == 0) casino_slots(50);
-        else if (sel == 1) casino_slots(200);
-        else if (sel == 2) casino_slots(1000);
-        else if (sel == 3) casino_roulette(true);
-        else casino_roulette(false);
+    if (g_life_kind == 0) { // cassino (mesa do salao)
+        if (g_bj_active) {
+            if (sel == 0) casino_blackjack_hit();
+            else if (sel == 1) casino_blackjack_stand();
+            else bj_finish(0, "DESISTIU DA MAO");
+            if (!g_bj_active) g_life_sel = 0;
+            return;
+        }
+        if (g_pk_active) {
+            if (sel < 5) {
+                g_pk_swap[sel] = !g_pk_swap[sel];
+                sfx(700, 700, 0.06f, 0.1f, 2);
+            } else if (sel == 5) {
+                casino_poker_finish();
+                g_life_sel = 0;
+            } else {
+                g_casino_lost += g_pk_bet;
+                snprintf(g_life_result, sizeof(g_life_result),
+                         "POQUER: DESISTIU DA MAO (-$%d)", g_pk_bet);
+                g_pk_active = false;
+                g_pk_bet = 0;
+                g_life_sel = 0;
+                save_game();
+            }
+            return;
+        }
+        if (g_casino_game == 1) { // mesa de blackjack
+            if (sel == 0) casino_blackjack_start(100);
+            else if (sel == 1) casino_blackjack_start(500);
+            else g_overlay = OV_NONE;
+        } else if (g_casino_game == 2) { // mesa de poker
+            if (sel == 0) casino_poker_start(100);
+            else if (sel == 1) casino_poker_start(500);
+            else g_overlay = OV_NONE;
+        } else if (g_casino_game == 3) { // caca-niqueis
+            if (sel == 0) casino_slots(50);
+            else if (sel == 1) casino_slots(200);
+            else if (sel == 2) casino_slots(1000);
+            else g_overlay = OV_NONE;
+        } else if (g_casino_game == 4) { // roleta de dados
+            if (sel < 6) casino_dice(sel);
+            else g_overlay = OV_NONE;
+        } else { // menu geral (compatibilidade)
+            if (sel == 0) casino_slots(50);
+            else if (sel == 1) casino_slots(200);
+            else if (sel == 2) casino_slots(1000);
+            else if (sel == 3) casino_blackjack_start(100);
+            else if (sel == 4) casino_blackjack_start(500);
+            else if (sel == 5) casino_roulette(true);
+            else casino_roulette(false);
+        }
+        if (g_bj_active || g_pk_active) g_life_sel = 0;
         return;
     }
     if (g_life_kind == 1) { // negocio
@@ -10052,8 +10690,8 @@ static void life_buy() {
             else {
                 g_biz_level[i] = 1;
                 snprintf(g_life_result, sizeof(g_life_result),
-                         "%s COMPRADO! RENDE $%d/DIA",
-                         BIZ_NAMES[i], biz_income_day(i));
+                         "%s COMPRADO! RENDE $5/SEG (TETO $5000)",
+                         BIZ_NAMES[i]);
                 sfx(660, 990, 0.25f, 0.2f, 0);
                 save_game();
             }
@@ -10073,71 +10711,27 @@ static void life_buy() {
                 sfx(990, 1480, 0.25f, 0.2f, 0);
                 save_game();
             }
-        } else { // melhorar
-            int cost = (int)(BIZ_PRICE[i] * 0.6f);
-            if (g_biz_level[i] <= 0)
-                snprintf(g_life_result, sizeof(g_life_result),
-                         "COMPRE O NEGOCIO PRIMEIRO");
-            else if (g_biz_level[i] >= 3)
-                snprintf(g_life_result, sizeof(g_life_result),
-                         "JA ESTA NO NIVEL MAXIMO (3)");
-            else if (!spend_money(cost))
-                snprintf(g_life_result, sizeof(g_life_result),
-                         "CUSTA $%d. SEM DINHEIRO!", cost);
-            else {
-                g_biz_level[i]++;
-                snprintf(g_life_result, sizeof(g_life_result),
-                         "NIVEL %d! RENDE $%d/DIA", g_biz_level[i],
-                         biz_income_day(i));
-                sfx(660, 1320, 0.25f, 0.2f, 0);
-                save_game();
-            }
         }
         return;
     }
-    // sobrevivencia (praca)
+    // sobrevivencia: ondas de inimigos (praca)
     if (sel == 0) {
-        g_survival_on = !g_survival_on;
-        if (g_survival_on) {
-            g_surv_fome = g_surv_sede = g_surv_energia = 100;
+        if (g_wave_active) {
+            wave_stop(true);
             snprintf(g_life_result, sizeof(g_life_result),
-                     "SOBREVIVENCIA LIGADA: COMA, BEBA, DURMA");
-        } else
-            snprintf(g_life_result, sizeof(g_life_result),
-                     "SOBREVIVENCIA DESLIGADA");
-        sfx(660, 990, 0.2f, 0.18f, 0);
-        save_game();
-    } else if (sel == 1) { // comer
-        if (!spend_money(30))
-            snprintf(g_life_result, sizeof(g_life_result),
-                     "LANCHE CUSTA $30. SEM DINHEIRO!");
-        else {
-            g_surv_fome = clampf(g_surv_fome + 55, 0, 100);
-            P.hp = clampf(P.hp + 15, 0, 100);
-            snprintf(g_life_result, sizeof(g_life_result),
-                     "COMEU: FOME %d%% (-$30)", (int)g_surv_fome);
-            sfx(700, 1000, 0.18f, 0.16f, 0);
-            save_game();
+                     "ONDAS PARADAS. RECORDE: ONDA %d", g_wave_best);
+        } else if (wave_start()) {
+            g_overlay = OV_NONE; // direto pra luta
         }
-    } else if (sel == 2) { // beber
-        if (!spend_money(15))
-            snprintf(g_life_result, sizeof(g_life_result),
-                     "AGUA CUSTA $15. SEM DINHEIRO!");
-        else {
-            g_surv_sede = clampf(g_surv_sede + 60, 0, 100);
-            snprintf(g_life_result, sizeof(g_life_result),
-                     "BEBEU: SEDE %d%% (-$15)", (int)g_surv_sede);
-            sfx(800, 1200, 0.18f, 0.16f, 0);
-            save_game();
-        }
-    } else { // descansar no banco da praca
-        g_clock_h = fmodf(g_clock_h + 2.0f, 24.0f);
-        g_surv_energia = clampf(g_surv_energia + 45, 0, 100);
+    } else if (sel == 1) {
         snprintf(g_life_result, sizeof(g_life_result),
-                 "DESCANSOU 2H: ENERGIA %d%%",
-                 (int)g_surv_energia);
-        sfx(440, 660, 0.25f, 0.16f, 0);
-        save_game();
+                 "MAX %d VIVOS POR VEZ (FPS). SOLO OU LAN: HOST COMANDA",
+                 wave_cap());
+    } else {
+        snprintf(g_life_result, sizeof(g_life_result),
+                 "RECOMPENSA ONDA N: $%d. RECORDE: ONDA %d",
+                 wave_reward(g_wave_active ? g_wave : 1),
+                 g_wave_best);
     }
 }
 static void life_frame(const Input &in) {
@@ -10186,25 +10780,47 @@ static void draw_life_menu() {
                        cy, money_buf, 0xFFE082, big);
     cy += title_h + 2;
     char buf[128];
-    if (g_life_kind == 0)
-        snprintf(buf, sizeof(buf), "GANHOU $%d  PERDEU $%d NO TOTAL",
+    if (g_life_kind == 0 && g_bj_active) {
+        char ph[40], dh[40];
+        bj_hand_str(ph, sizeof(ph), g_bj_player, g_bj_pn, false);
+        bj_hand_str(dh, sizeof(dh), g_bj_dealer, g_bj_dn, true);
+        snprintf(buf, sizeof(buf),
+                 "BLACKJACK $%d  VOCE %s=%d  BANCA %s",
+                 g_bj_bet, ph, bj_total(g_bj_player, g_bj_pn), dh);
+    } else if (g_life_kind == 0 && g_pk_active) {
+        char ph[48];
+        pk_hand_str(ph, sizeof(ph), g_pk_player);
+        int sc;
+        snprintf(buf, sizeof(buf), "POQUER $%d  SUA MAO %s (%s)",
+                 g_pk_bet, ph,
+                 pk_cat_name(pk_eval(g_pk_player, sc)));
+    } else if (g_life_kind == 0)
+        snprintf(buf, sizeof(buf), "%s  GANHOU $%d PERDEU $%d",
+                 g_casino_game == 1 ? "MESA BLACKJACK"
+                 : g_casino_game == 2 ? "MESA POQUER"
+                 : g_casino_game == 3 ? "CACA-NIQUEIS"
+                 : g_casino_game == 4 ? "ROLETA DE DADOS"
+                                      : "CASSINO",
                  g_casino_won, g_casino_lost);
     else if (g_life_kind == 1) {
         int i = g_life_idx;
         if (g_biz_level[i] > 0)
             snprintf(buf, sizeof(buf),
-                     "SEU NIVEL %d  RENDE $%d/DIA  CAIXA $%d",
-                     g_biz_level[i], biz_income_day(i),
+                     "SEU NEGOCIO  RENDE $5/SEG  CAIXA $%d/$5000",
                      (int)g_biz_cash[i]);
         else
             snprintf(buf, sizeof(buf),
-                     "A VENDA: $%d  RENDE $%d/DIA", BIZ_PRICE[i],
-                     BIZ_INCOME[i]);
-    } else
-        snprintf(buf, sizeof(buf), "%s  FOME %d%% SEDE %d%% ENERGIA %d%%",
-                 g_survival_on ? "LIGADA" : "DESLIGADA",
-                 (int)g_surv_fome, (int)g_surv_sede,
-                 (int)g_surv_energia);
+                     "A VENDA: $%d  RENDE $5/SEG  TETO $5000",
+                     BIZ_PRICE[i]);
+    } else if (g_wave_active)
+        snprintf(buf, sizeof(buf),
+                 "ONDA %d  INIMIGOS %d  PONTOS %d  RECORDE %d",
+                 g_wave, wave_alive() + g_wave_left, g_wave_score,
+                 g_wave_best);
+    else
+        snprintf(buf, sizeof(buf),
+                 "ONDAS INFINITAS: RIVAIS E POLICIAIS. RECORDE %d",
+                 g_wave_best);
     draw_text(bx + pad_x, cy, buf, 0xB9F6CA, 1);
     cy += line_dy;
     draw_text(bx + pad_x, cy,
@@ -10218,40 +10834,81 @@ static void draw_life_menu() {
                    title_h + 4, 0x37474F, 255);
         const char *cur = i == g_life_sel ? ">" : " ";
         if (g_life_kind == 0) {
-            static const char *OPT[6] = {
-                "CACA-NIQUEL $50 (PAR 2X, TRINCA 12X)",
-                "CACA-NIQUEL $200", "CACA-NIQUEL $1000",
-                "ROLETA VERMELHO $100 (2X)",
-                "ROLETA PRETO $100 (2X)", "SAIR DO CASSINO"};
-            snprintf(buf, sizeof(buf), "%s %s", cur, OPT[i]);
+            if (g_bj_active) {
+                static const char *BJOPT[3] = {
+                    "PEDIR CARTA", "PARAR", "DESISTIR DA MAO"};
+                snprintf(buf, sizeof(buf), "%s %s", cur, BJOPT[i]);
+            } else if (g_pk_active) {
+                if (i < 5) {
+                    char cb[8];
+                    snprintf(buf, sizeof(buf), "%s CARTA %s %s", cur,
+                             pk_card_name(g_pk_player[i], cb,
+                                          sizeof(cb)),
+                             g_pk_swap[i] ? "[TROCAR]" : "[MANTER]");
+                } else if (i == 5)
+                    snprintf(buf, sizeof(buf),
+                             "%s TROCAR MARCADAS E REVELAR", cur);
+                else
+                    snprintf(buf, sizeof(buf),
+                             "%s DESISTIR DA MAO", cur);
+            } else if (g_casino_game == 1) {
+                static const char *OPT[3] = {
+                    "BLACKJACK $100 (NATURAL 3:2)",
+                    "BLACKJACK $500", "SAIR DA MESA"};
+                snprintf(buf, sizeof(buf), "%s %s", cur, OPT[i]);
+            } else if (g_casino_game == 2) {
+                static const char *OPT[3] = {
+                    "POQUER $100 (5 CARTAS, TROCA)",
+                    "POQUER $500", "SAIR DA MESA"};
+                snprintf(buf, sizeof(buf), "%s %s", cur, OPT[i]);
+            } else if (g_casino_game == 3) {
+                static const char *OPT[4] = {
+                    "CACA-NIQUEL $50 (PAR 2X, TRINCA 12X)",
+                    "CACA-NIQUEL $200", "CACA-NIQUEL $1000",
+                    "SAIR DAS MAQUINAS"};
+                snprintf(buf, sizeof(buf), "%s %s", cur, OPT[i]);
+            } else if (g_casino_game == 4) {
+                static const char *OPT[7] = {
+                    "BAIXO 2-6 $100 (2X)", "SETE $100 (5X)",
+                    "ALTO 8-12 $100 (2X)", "PAR $100 (2X)",
+                    "IMPAR $100 (2X)", "DUPLO $100 (6X)",
+                    "SAIR DA MESA"};
+                snprintf(buf, sizeof(buf), "%s %s", cur, OPT[i]);
+            } else {
+                static const char *OPT[8] = {
+                    "CACA-NIQUEL $50 (PAR 2X, TRINCA 12X)",
+                    "CACA-NIQUEL $200", "CACA-NIQUEL $1000",
+                    "BLACKJACK $100 (PEDIR/PARAR, NATURAL 3:2)",
+                    "BLACKJACK $500",
+                    "ROLETA VERMELHO $100 (2X)",
+                    "ROLETA PRETO $100 (2X)", "SAIR DO CASSINO"};
+                snprintf(buf, sizeof(buf), "%s %s", cur, OPT[i]);
+            }
         } else if (g_life_kind == 1) {
             int bi = g_life_idx;
             if (i == 0)
                 snprintf(buf, sizeof(buf), "%s COMPRAR NEGOCIO $%d",
                          cur, BIZ_PRICE[bi]);
             else if (i == 1)
-                snprintf(buf, sizeof(buf), "%s COLETAR CAIXA $%d",
-                         cur, (int)g_biz_cash[bi]);
-            else if (i == 2)
                 snprintf(buf, sizeof(buf),
-                         "%s MELHORAR (NIVEL %d/3) $%d", cur,
-                         g_biz_level[bi],
-                         (int)(BIZ_PRICE[bi] * 0.6f));
+                         "%s RECOLHER CAIXA $%d/$5000", cur,
+                         (int)g_biz_cash[bi]);
             else
                 snprintf(buf, sizeof(buf), "%s SAIR", cur);
         } else {
             if (i == 0)
-                snprintf(buf, sizeof(buf), "%s %s SOBREVIVENCIA",
-                         cur, g_survival_on ? "DESLIGAR" : "LIGAR");
+                snprintf(buf, sizeof(buf), "%s %s",
+                         cur, g_wave_active
+                                  ? "CANCELAR SOBREVIVENCIA"
+                                  : "INICIAR ONDAS INFINITAS");
             else if (i == 1)
-                snprintf(buf, sizeof(buf), "%s COMER LANCHE $30",
-                         cur);
-            else if (i == 2)
-                snprintf(buf, sizeof(buf), "%s BEBER AGUA $15",
-                         cur);
-            else if (i == 3)
                 snprintf(buf, sizeof(buf),
-                         "%s DESCANSAR NO BANCO (+2H)", cur);
+                         "%s COMO FUNCIONA (MAX %d VIVOS)", cur,
+                         wave_cap());
+            else if (i == 2)
+                snprintf(buf, sizeof(buf),
+                         "%s RECOMPENSA E RECORDE (ONDA %d)", cur,
+                         g_wave_best);
             else
                 snprintf(buf, sizeof(buf), "%s SAIR", cur);
         }
@@ -10261,24 +10918,21 @@ static void draw_life_menu() {
         cy += opt_dy;
     }
 }
-// HUD discreto: barras de sobrevivencia + estacao do radio
+// HUD discreto: onda/pontos da sobrevivencia + radio
 static void draw_life_hud(int cx, int cy, int w) {
-    if (g_survival_on) {
-        const float vals[3] = {g_surv_fome, g_surv_sede,
-                               g_surv_energia};
-        const char *lab[3] = {"FOME", "SEDE", "ENERG"};
-        const uint32_t cols[3] = {0xFFA726, 0x29B6F6, 0xAB47BC};
-        for (int i = 0; i < 3; i++) {
-            int bw = w * 2 / 3, bx = cx + w - bw;
-            rect2d(bx - 1, cy - 1, bw + 2, 6, 0xFFFFFF, 140);
-            rect2d(bx, cy, bw, 4, 0x263238, 220);
-            int fw = (int)(bw * clampf(vals[i], 0, 100) / 100.0f);
-            if (fw > 0)
-                rect2d(bx, cy, fw, 4,
-                       vals[i] <= 20 ? 0xE53935 : cols[i], 240);
-            draw_text_shadow_f(cx, cy - 2, lab[i], 0xFFFFFF, 1.0f);
-            cy += 9;
-        }
+    (void)w;
+    if (g_wave_active) {
+        char buf[80];
+        if (g_wave_break_t > 0)
+            snprintf(buf, sizeof(buf),
+                     "ONDA %d VENCIDA  PONTOS %d", g_wave,
+                     g_wave_score);
+        else
+            snprintf(buf, sizeof(buf),
+                     "ONDA %d  INIMIGOS %d  PONTOS %d", g_wave,
+                     wave_alive() + g_wave_left, g_wave_score);
+        draw_text_shadow_f(cx, cy, buf, 0xFF8A65, 1.0f);
+        cy += 10;
     }
     if (radio_in_car() && g_radio_station > 0)
         draw_text_shadow_f(cx, cy, RADIO_NAMES[g_radio_station],
@@ -11537,7 +12191,7 @@ static void update_player(const Input &in, float dt) {
         g_fall_peak = P.y; g_fall_cap = 0; // never fall damage
         collide_buildings(P.x, P.z, 0.45f, P.y);
         P.x = clampf(P.x, -CITY_HALF - 190, CITY_HALF + 190);
-        P.z = clampf(P.z, -CITY_HALF - 190, 725.0f); // v3.19 ilhas
+        P.z = clampf(P.z, -775.0f, 725.0f); // rural norte + ilhas
         if (P.aiming && trigger_axis(in.pad.right_trigger) > 0.22f)
             player_shoot();
         return;
@@ -11747,6 +12401,21 @@ static void update_player(const Input &in, float dt) {
     } else if (g_interior) { // room bounds + counter collision
         P.x = clampf(P.x, -7.4f, 7.4f);
         P.z = clampf(P.z, -3.35f, 5.5f); // counter/vitrines to the north
+        if (g_interior == 11) { // mesas do cassino
+            static const float CX[3] = {-4.6f, 4.6f, 0.0f};
+            static const float CZ[3] = {-2.6f, -2.6f, -0.2f};
+            static const float CR[3] = {1.55f, 1.55f, 1.75f};
+            for (int i = 0; i < 3; i++) {
+                float dx = P.x - CX[i], dz = P.z - CZ[i];
+                float d2 = dx * dx + dz * dz;
+                if (d2 < CR[i] * CR[i] && d2 > 0.0001f) {
+                    float d = sqrtf(d2);
+                    P.x = CX[i] + dx / d * CR[i];
+                    P.z = CZ[i] + dz / d * CR[i];
+                }
+            }
+            P.x = clampf(P.x, -6.8f, 6.8f); // maquinas nas paredes
+        }
         if (g_interior == 2 || g_interior == 10) { // tables/beds
             static const float TX[4] = {-4.5f, -1.5f, 1.5f, 4.5f};
             for (int i = 0; i < 4; i++) {
@@ -11800,7 +12469,7 @@ static void update_player(const Input &in, float dt) {
         }
         // etapa 2: pode ir ate a areia/pier e nadar no anel
         P.x = clampf(P.x, -CITY_HALF - 190, CITY_HALF + 190);
-        P.z = clampf(P.z, -CITY_HALF - 190, 725.0f); // v3.19 ilhas
+        P.z = clampf(P.z, -775.0f, 725.0f); // rural norte + ilhas
         if (swimming) { // flutua com balanco, cabeca fora
             P.y = -0.55f + sinf(g_time * 2.2f) * 0.08f;
             P.vy = 0;
@@ -12194,6 +12863,19 @@ static float traffic_lane_offset(int dx, int dz) {
     if (dz != 0) return dz > 0 ? -3.5f : 3.5f;
     return dx > 0 ? 3.5f : -3.5f;
 }
+// v1.2.23 semaforo: ciclo 24 s por cruzamento par; eixo NS verde
+// 0-10, amarelo 10-12, eixo EW verde 12-22, amarelo 22-24
+static bool traffic_light_red(float jx, float jz, int dx, int dz) {
+    int i = (int)lroundf(jx / PITCH), j = (int)lroundf(jz / PITCH);
+    if ((i & 1) || (j & 1)) return false; // so cruzamentos com poste
+    float cyc = fmodf(g_time + (float)((i * 7 + j * 3) & 7) * 3.0f,
+                      24.0f);
+    bool ns_green = cyc < 10.0f;
+    bool ns_yellow = cyc >= 10.0f && cyc < 12.0f;
+    if (dz != 0) return !ns_green && !ns_yellow;
+    return ns_green || ns_yellow ||
+           (cyc >= 22.0f); // EW para no amarelo/vermelho dele
+}
 static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
     const VehicleDef &def = veh_def(v.type);
     float recycle_r = director_tier() == 2 ? 150.0f :
@@ -12340,6 +13022,13 @@ static bool update_traffic_vehicle(Vehicle &v, int self, float dt) {
         // distance to the decided junction (not the next one ahead,
         // which jumps by a full block once we cross the centre)
         dist_centre = (jx - v.x) * dx + (jz - v.z) * dz;
+    }
+    // v1.2.23 para no semaforo vermelho antes da faixa
+    if (dist_centre > 8.0f && dist_centre < 34.0f &&
+        traffic_light_red(jx, jz, dx, dz)) {
+        float stop = fmaxf(0.0f, (dist_centre - 10.5f) * 0.75f);
+        if (stop < target) target = stop;
+        if (dist_centre < 15.0f) blocker = true;
     }
     int edx = dx, edz = dz; // exit direction after the decided turn
     // heading +z: right is +x, left is -x (yaw grows toward +x)
@@ -13177,10 +13866,10 @@ static void update_vehicles(const Input &in, float dt) {
                 }
             }
             if (fabsf(v.x) > CITY_HALF + 190.0f ||
-                v.z < -CITY_HALF - 190.0f || v.z > 725.0f) {
+                v.z < -775.0f || v.z > 725.0f) {
                 v.x = clampf(v.x, -CITY_HALF - 190.0f,
                              CITY_HALF + 190.0f);
-                v.z = clampf(v.z, -CITY_HALF - 190.0f, 725.0f);
+                v.z = clampf(v.z, -775.0f, 725.0f);
                 boat_hit = true;
             }
             if (boat_hit) {
@@ -14123,29 +14812,31 @@ static void update_peds(float dt) {
     g_spawn_budget_t -= dt;
     // at most one director spawn per 0.6 s: descending back to the
     // ground refills the city gradually, never in a pop-in burst
-    if (!sync_is_guest() && rival_timer <= 0 && g_spawn_budget_t <= 0) {
+    if (!sync_is_guest() && !g_wave_active && rival_timer <= 0 &&
+        g_spawn_budget_t <= 0) {
         rival_timer = rnd_range(9, 16) * rate;
         if (count_peds(PED_RIVAL) < caps.rival) {
-            spawn_ped_near(PED_RIVAL, dtier == 2 ? 70 : 46,
-                           dtier == 2 ? 110 : 68);
+            spawn_ped_near(PED_RIVAL, dtier == 2 ? 110 : 85,
+                           dtier == 2 ? 160 : 140);
             g_spawn_budget_t = 0.35f; // TESTE +NPCs (era 0.6)
         }
     }
     if (!sync_is_guest() && civ_timer <= 0 && g_spawn_budget_t <= 0) {
         civ_timer = 1.1f * rate; // TESTE +NPCs (era 2.5)
         if (count_peds(PED_CIV) < caps.civ) {
-            spawn_ped_near(PED_CIV, dtier == 2 ? 60 : 18,
-                           dtier == 2 ? 100 : 45); // TESTE era 35-70
+            spawn_ped_near(PED_CIV, dtier == 2 ? 110 : 70,
+                           dtier == 2 ? 160 : 125);
             g_spawn_budget_t = 0.35f; // TESTE +NPCs (era 0.6)
         }
     }
-    if (!sync_is_guest() && police_timer <= 0 && g_spawn_budget_t <= 0) {
+    if (!sync_is_guest() && !g_wave_active && police_timer <= 0 &&
+        g_spawn_budget_t <= 0) {
         // v0.9.1: reforco policial escalonado, nao instantaneo
         police_timer = (stars >= 5 ? 2.2f : stars == 4 ? 2.8f :
                         stars == 3 ? 3.5f : 4.5f) * rate;
         if (count_peds(PED_POLICE) < caps.police) {
-            spawn_ped_near(PED_POLICE, dtier == 2 ? 70 : 44,
-                           dtier == 2 ? 110 : 64);
+            spawn_ped_near(PED_POLICE, dtier == 2 ? 110 : 85,
+                           dtier == 2 ? 160 : 140);
             g_spawn_budget_t = 0.35f; // TESTE +NPCs (era 0.6)
         }
     }
@@ -14174,7 +14865,8 @@ static void update_peds(float dt) {
                 float far_d = -1;
                 for (int i = 0; i < MAX_PEDS; i++) {
                     Ped &q = g_peds[i];
-                    if (!q.active || q.kind != kinds[k] || is_mission_ped(i))
+                    if (!q.active || q.kind != kinds[k] ||
+                        is_mission_ped(i) || g_wave_ped[i])
                         continue;
                     float nd = dist_nearest_player(q.x, q.z);
                     float d = nd * nd;
@@ -14272,7 +14964,8 @@ static void update_peds(float dt) {
         float dist_near = dist_nearest_player(p.x, p.z);
         // v2.6: despawn radius shrinks when high/fast (340 -> 180 -> 120)
         if (dist_near > caps.despawn_r && p.kind != PED_ALLY &&
-            p.kind != PED_CORRUPT && !is_mission_ped(i)) {
+            p.kind != PED_CORRUPT && !is_mission_ped(i) &&
+            !g_wave_ped[i]) {
             p.active = false;
             continue;
         }
@@ -14488,12 +15181,20 @@ static void update_peds(float dt) {
             // range but never shoot.
             bool calm = (tg ? (g_guest_holstered &&
                                g_guest_provoked_t <= 0)
-                            : holster_calm()) && !is_mission_ped(i);
+                            : holster_calm()) && !is_mission_ped(i) &&
+                        !g_wave_ped[i]; // onda ataca de qualquer jeito
+            // Onda: policial atira de longe/cobertura (19 m),
+            // rival avanca pra perto (11 m). Sem prisao na onda.
+            int wtstars = g_wave_ped[i] && p.kind == PED_POLICE
+                              ? (tstars < 3 ? 3 : tstars) : tstars;
             float want_range = p.kind == PED_POLICE
-                                   ? (calm ? 2.0f : tstars >= 2 ? 17.0f : 2.0f)
-                                   : 16.0f; // v0.9.1 nao cola tanto
-            bool safe = tg ? (in_safe_zone(tpx, tpz) && tpy < 6.0f)
-                           : player_safe();
+                                   ? (calm ? 2.0f
+                                           : wtstars >= 2 ? 19.0f : 2.0f)
+                               : g_wave_ped[i] ? 11.0f
+                                               : 16.0f;
+            bool safe = !g_wave_ped[i] &&
+                        (tg ? (in_safe_zone(tpx, tpz) && tpy < 6.0f)
+                            : player_safe());
             // ---- v0.4.15 IA de cobertura ----
             // Tomou tiro ou entrou em combate: procura parede
             // (encosta e espia pela lateral) ou carro/muro baixo
@@ -14505,7 +15206,7 @@ static void update_peds(float dt) {
             {
                 bool combat = !safe && !calm && tpy < 25.0f &&
                               dist < 42.0f && dist > 4.5f &&
-                              !(p.kind == PED_POLICE && tstars < 2);
+                              !(p.kind == PED_POLICE && wtstars < 2);
                 if (combat) {
                     // excesso de multidao dispersa (v2.6), nao
                     // fica encostado em cobertura perto do alvo
@@ -14682,7 +15383,7 @@ static void update_peds(float dt) {
                 } else {
                     tx = p.x; tz = p.z; move_speed = 0;
                 }
-            } else if (p.kind == PED_POLICE && tstars == 0) {
+            } else if (p.kind == PED_POLICE && wtstars == 0) {
                 // stand down and walk away
                 tx = p.x - dx; tz = p.z - dz;
                 move_speed = 2.4f;
@@ -14802,7 +15503,8 @@ static void update_peds(float dt) {
             // espiando (3) atira a rajada
             if (!safe && !calm && p.shoot_cd <= 0 &&
                 p.cover_state != 1 && p.cover_state != 2) {
-                bool police_holds_fire = p.kind == PED_POLICE && tstars < 2;
+                bool police_holds_fire = p.kind == PED_POLICE &&
+                                         !g_wave_ped[i] && tstars < 2;
                 if (!police_holds_fire) {
                     // an ally closer than the player draws the shot
                     int ally_idx = -1;
@@ -14854,7 +15556,7 @@ static void update_peds(float dt) {
             }
             // arrest: police next to a slow, on-foot player (never in
             // the safe zone / respawn grace)
-            if (!safe && p.kind == PED_POLICE && tstars > 0 && dist < 2.4f &&
+            if (!safe && p.kind == PED_POLICE && tstars > 0 && !g_wave_ped[i] && dist < 2.4f &&
                 tpy < 0.5f &&
                 (tg ? g_guest_mode == 0
                     : (P.vehicle < 0 && P.heli < 0))) {
@@ -14917,7 +15619,9 @@ static void update_peds(float dt) {
         // his spot, job peds only nudge (never despawn a job).
         if (!std::isfinite(p.x) || !std::isfinite(p.z) || !std::isfinite(p.hp)) {
             if (p.kind == PED_ALLY) { p.x = P.x; p.z = P.z; p.hp = 100; }
-            else if (!is_mission_ped(i)) { p.active = false; continue; }
+            else if (!is_mission_ped(i) && !g_wave_ped[i]) {
+                p.active = false; continue;
+            }
             else { p.x = p.tx; p.z = p.tz; p.hp = 50; }
         }
         if (move_speed > 1.0f && md > 2.0f && !p.riding) {
@@ -14958,7 +15662,7 @@ static void update_peds(float dt) {
                         p.tx = P.x; p.tz = P.z;
                     } else if (p.kind == PED_CORRUPT) {
                         // ja tem tx/tz no ponto dele: anda de volta
-                    } else if (!is_mission_ped(i)) {
+                    } else if (!is_mission_ped(i) && !g_wave_ped[i]) {
                         p.active = false; // respawn far via director
                         continue;
                     } else {
@@ -15874,6 +16578,8 @@ static void job_unlock_check(int type, int new_level) {
         {5, VT_SUV, 0xFF9100, "SUV LARANJA NA GARAGEM"},
         {5, VT_VAN, 0xECF0F1, "VAN BRANCA SOCORRO NA GARAGEM"},
         {5, VT_PICKUP, 0x90CAF9, "PICAPE AZUL NA GARAGEM"},
+        {5, VT_MOBILETE, 0xFF7043, "MOBILETE PIZZA NA GARAGEM"},
+        {5, VT_SUV, 0x26A69A, "SUV TURISMO NA GARAGEM"},
     };
     const Unlock &u = UNLOCKS[type];
     if (new_level != u.level) return;
@@ -16009,6 +16715,7 @@ static bool job_start(int type) {
     float far_d = 240.0f + lv * 36.0f;   // delivery / destination
     char buf[112];
     switch (type) {
+    case JOB_PIZZA:
     case JOB_ENTREGA: {
         job_point_at(near_d, near_d + 90.0f, g_job.ox, g_job.oz);
         float px = P.x, pz = P.z;
@@ -16021,6 +16728,7 @@ static bool job_start(int type) {
                  "ENTREGA NV%d: PEGUE O PACOTE NO MARCADOR CIANO", lv);
         break;
     }
+    case JOB_TURISTA:
     case JOB_TAXI: {
         job_point_at(near_d, near_d + 90.0f, g_job.ox, g_job.oz);
         g_job.ped = job_spawn_ped(PED_CIV, g_job.ox, g_job.oz, 80.0f,
@@ -16279,6 +16987,7 @@ static void update_jobs(const Input &in, float dt) {
         g_job.last_veh_hp = 0;
     }
     switch (g_job.type) {
+    case JOB_PIZZA:
     case JOB_ENTREGA: {
         if (g_job.phase == 0) {
             if (pdist < 4.5f && P.heli < 0) {
@@ -16302,6 +17011,7 @@ static void update_jobs(const Input &in, float dt) {
         }
         break;
     }
+    case JOB_TURISTA:
     case JOB_TAXI: {
         Ped *pass = g_job.ped >= 0 ? &g_peds[g_job.ped] : NULL;
         if (!pass || !pass->active || pass->hp <= 0) {
@@ -20017,15 +20727,15 @@ static void cam_faces(const Building &b, F fn) {
 // v2.7 streetlights at road intersections: pole + arm always, warm
 // glow sprite + light pool on the asphalt at night. Near camera only.
 static void draw_streetlights() {
-    int i0 = clampi(block_index(cam_pos.x - 122.0f), 0, GRID);
-    int i1 = clampi(block_index(cam_pos.x + 122.0f) + 1, 0, GRID);
-    int j0 = clampi(block_index(cam_pos.z - 122.0f), 0, GRID);
-    int j1 = clampi(block_index(cam_pos.z + 122.0f) + 1, 0, GRID);
+    int i0 = clampi(block_index(cam_pos.x - 190.0f), 0, GRID);
+    int i1 = clampi(block_index(cam_pos.x + 190.0f) + 1, 0, GRID);
+    int j0 = clampi(block_index(cam_pos.z - 190.0f), 0, GRID);
+    int j1 = clampi(block_index(cam_pos.z + 190.0f) + 1, 0, GRID);
     for (int i = i0; i <= i1; i++) {
         for (int j = j0; j <= j1; j++) {
             float x = road_line(i) + 6.5f, z = road_line(j) + 6.5f;
             float d2 = dist2_xz(x - cam_pos.x, z - cam_pos.z);
-            if (d2 > 118.0f * 118.0f) continue;
+            if (d2 > 185.0f * 185.0f) continue;
             if (!sphere_visible(x, 3.4f, z, 9.0f)) continue;
             draw_box(V3(x, 3.4f, z), 0.14f, 3.4f, 0.14f, 0, 0x37474F);
             draw_box(V3(x - 1.1f, 6.85f, z), 1.1f, 0.10f, 0.14f, 0, 0x37474F);
@@ -20057,10 +20767,10 @@ static void draw_streetlights() {
                 // semaforo pendurado na ponta do braco
                 draw_box(V3(x - 2.1f, 5.95f, z), 0.30f, 0.62f,
                          0.30f, 0, 0x1B1B1B);
-                int ph71 = (int)(g_time * 0.22f +
-                                 (float)((i * 3 + j) & 3)) % 3;
-                uint32_t sig71 = ph71 == 0 ? 0x00E676 :
-                                 ph71 == 1 ? 0xFFC107 : 0xFF1744;
+                float cyc71 = fmodf(g_time +
+                    (float)((i * 7 + j * 3) & 7) * 3.0f, 24.0f);
+                uint32_t sig71 = cyc71 < 10.0f ? 0x00E676 :
+                    cyc71 < 12.0f ? 0xFFC107 : 0xFF1744;
                 if (g_darkness > 0.22f) g_no_tint++;
                 quad_world(V3(x - 2.42f, 5.95f, z - 0.13f),
                            V3(x - 2.42f, 5.95f, z + 0.13f),
@@ -21230,17 +21940,56 @@ static void draw_building(const Building &b) {
 static void draw_vehicle(const Vehicle &v, bool is_player);
 // v2.8 props: roof boxes/tanks, fences, dumpsters, planters, benches,
 // parked cars, fountain. Drawn per visible block from draw_scene.
+static int g_stat_occl = 0, g_stat_frustum = 0; // v1.2.23 medicao
+static bool prop_occluded(const Prop &p) {
+    // occlusion culling simples: segmento camera->prop cruza predio
+    // do mesmo quarteirao (AABB) bem antes do prop = nao desenha.
+    // O depth buffer ja corta pixel; isto economiza o desenho todo.
+    if (dist2_xz(p.x - cam_pos.x, p.z - cam_pos.z) < 25.0f * 25.0f)
+        return false;
+    int bi = block_index(p.x), bj = block_index(p.z);
+    if (bi < 0 || bi >= GRID || bj < 0 || bj >= GRID) return false;
+    int blk = bi * GRID + bj;
+    for (int k = 0; k < g_block_nbld[blk]; k++) {
+        const Building &b = g_buildings[g_block_bld[blk][k]];
+        if (b.h < 6.0f) continue;
+        float dx = p.x - cam_pos.x, dz = p.z - cam_pos.z;
+        float t0 = 0.0f, t1 = 1.0f;
+        bool ok = true;
+        const float lo[2] = {b.x - b.hx, b.z - b.hz};
+        const float hi[2] = {b.x + b.hx, b.z + b.hz};
+        const float o[2] = {cam_pos.x, cam_pos.z};
+        const float d[2] = {dx, dz};
+        for (int a = 0; a < 2 && ok; a++) {
+            if (fabsf(d[a]) < 0.001f) {
+                if (o[a] < lo[a] || o[a] > hi[a]) ok = false;
+            } else {
+                float ta = (lo[a] - o[a]) / d[a];
+                float tb = (hi[a] - o[a]) / d[a];
+                if (ta > tb) { float tmp = ta; ta = tb; tb = tmp; }
+                if (ta > t0) t0 = ta;
+                if (tb < t1) t1 = tb;
+                if (t0 > t1) ok = false;
+            }
+        }
+        if (ok && t0 > 0.05f && t1 < 0.92f) return true;
+    }
+    return false;
+}
 static void draw_prop(const Prop &p) {
     if (p.kind == 2 && (p.subtype == 77 || p.subtype == 78))
         return; // v1.2.20 vidro/bloqueador do salao: desenho proprio
     float d2 = dist2_xz(p.x - cam_pos.x, p.z - cam_pos.z);
-    float prop_r = detail_tight() ? (p.kind == 6 ? 125.0f : 95.0f)
-                                     : (p.kind == 6 ? 165.0f : 135.0f); // v0.4.12
+    float prop_r = detail_tight() ? (p.kind == 6 ? 210.0f : 180.0f)
+                                     : (p.kind == 6 ? 240.0f : 205.0f);
     if (d2 > prop_r * prop_r)
         return;
     if (!sphere_visible(p.x, p.y + p.h * 0.5f, p.z,
-                        p.hx + p.hz + p.h + 4.0f))
+                        p.hx + p.hz + p.h + 4.0f)) {
+        g_stat_frustum++;
         return;
+    }
+    if (p.kind != 6 && prop_occluded(p)) { g_stat_occl++; return; }
     if (p.kind == 6) { // parked vehicle: full v3.1 model by subtype
         if (p.taken) return; // v3.5: converted / empty bay
         bool vert = p.hz > p.hx;
@@ -21569,7 +22318,7 @@ static void draw_tree(const Tree &t) {
     }
     // v1.2.21 perto: 45 arvores Quaternius da teste (1 em 12
     // seca); longe: desenho leve procedural abaixo
-    if (d2 < g_detail_trees * g_detail_trees * 0.05f) {
+    if (d2 < g_detail_trees * g_detail_trees * 0.30f) {
         int vi = th71 % 12 == 0
                      ? QTREES_LIVE + (th71 >> 8) % (45 - QTREES_LIVE)
                      : (th71 >> 8) % QTREES_LIVE;
@@ -22493,11 +23242,92 @@ static void draw_jetski_parts(const Vehicle &v, uint32_t body,
                     true, false, is_player ? 1001 : 777, -1,
                     POSE_SEATED, v.pitch);
 }
+
+// Aeronave do pacote do Arthur: geometria/cores exatas do GLB
+// (sem decimacao), so escala uniforme + rotacao da helice/
+// rotor em volta do centro da peca (animacao do GLB, 2 s/volta
+// na velocidade base; angle ja vem multiplicado).
+static void draw_aircraft_model(int model, float x, float y,
+                                float z, float yaw, float pitch,
+                                float roll, float scale,
+                                float anim_angle, bool burning) {
+    const AircraftModel &m = AIRCRAFT_MODELS[model];
+    if (!sphere_visible(x, y + 1.0f, z, 9.0f * scale)) return;
+    for (int pi = 0; pi < m.nparts; pi++) {
+        const AircraftPart &part = m.parts[pi];
+        float cx = 0, cy = 0, cz = 0;
+        if (part.anim) {
+            for (int i = 0; i < part.nv; i++) {
+                cx += part.v[i * 3];
+                cy += part.v[i * 3 + 1];
+                cz += part.v[i * 3 + 2];
+            }
+            cx /= part.nv; cy /= part.nv; cz /= part.nv;
+        }
+        bool main_rotor = part.anim &&
+                          strstr(part.name, "principal") != NULL;
+        float ca = cosf(anim_angle), sa = sinf(anim_angle);
+        static V3 wv[64];
+        int nv = part.nv < 64 ? part.nv : 64;
+        for (int i = 0; i < nv; i++) {
+            float gx = part.v[i * 3], gy = part.v[i * 3 + 1];
+            float gz = part.v[i * 3 + 2];
+            if (part.anim && main_rotor) { // gira no plano XY
+                float dx = gx - cx, dy = gy - cy;
+                gx = cx + dx * ca - dy * sa;
+                gy = cy + dx * sa + dy * ca;
+            } else if (part.anim) { // helice/rotor de cauda: YZ
+                float dy = gy - cy, dz = gz - cz;
+                gy = cy + dy * ca - dz * sa;
+                gz = cz + dy * sa + dz * ca;
+            }
+            // GLB X=comprimento Y=largura Z=altura ->
+            // jogo: frente +Z local, cima +Y
+            wv[i] = rot_local(V3(x, y, z), gy * scale,
+                              gz * scale + 1.0f * scale,
+                              gx * scale, yaw, pitch, roll);
+        }
+        uint32_t col = burning ? shade(part.col, 0.35f) : part.col;
+        for (int t = 0; t < part.ntri; t++) {
+            const V3 &a = wv[part.idx[t * 3]];
+            const V3 &b = wv[part.idx[t * 3 + 1]];
+            const V3 &cc = wv[part.idx[t * 3 + 2]];
+            V3 e1 = b - a, e2 = cc - a;
+            V3 n(e1.y * e2.z - e1.z * e2.y,
+                 e1.z * e2.x - e1.x * e2.z,
+                 e1.x * e2.y - e1.y * e2.x);
+            if (dot3(n, cam_pos - a) <= 0) continue;
+            float nl = sqrtf(dot3(n, n)) + 0.0001f;
+            float ndl = (n.x * 0.42f + n.y * 0.82f +
+                         n.z * 0.34f) / nl;
+            float li = 0.70f + 0.42f * clampf(ndl, -1.0f, 1.0f);
+            tri_world(a, b, cc, shade(col, li));
+        }
+    }
+}
+static void draw_sky_aircraft() {
+    // ceu: ignora o fog do chao p/ ver a aeronave longe
+    float keep_near = FOG_NEAR, keep_far = FOG_FAR;
+    float keep_gnear = g_fog_near, keep_gfar = g_fog_far;
+    FOG_NEAR = 500.0f; FOG_FAR = 900.0f;
+    g_fog_near = 500.0f; g_fog_far = 900.0f;
+    g_fog_lut_ready = false;
+    for (int i = 0; i < 3; i++) {
+        const SkyCraft &c = g_sky[i];
+        if (!c.active) continue;
+        draw_aircraft_model(c.model, c.x, c.y, c.z, c.yaw, 0, 0,
+                            c.scale, g_time * 9.0f + i * 2.1f,
+                            false);
+    }
+    FOG_NEAR = keep_near; FOG_FAR = keep_far;
+    g_fog_near = keep_gnear; g_fog_far = keep_gfar;
+    g_fog_lut_ready = false;
+}
 static void draw_vehicle(const Vehicle &v, bool is_player) {
     float d2 = dist2_xz(v.x - cam_pos.x, v.z - cam_pos.z);
-    if (d2 > 215.0f * 215.0f) return;
-    bool far = d2 > 95.0f * 95.0f && !is_player;
-    bool near = is_player || d2 < 62.0f * 62.0f; // v0.4.12 LOD mais longe
+    if (d2 > 265.0f * 265.0f) return;
+    bool far = d2 > 150.0f * 150.0f && !is_player;
+    bool near = is_player || d2 < 95.0f * 95.0f;
     const VehicleDef &def = veh_def(v.type);
     if (!sphere_visible(v.x, 1.2f, v.z, def.radius + 3.0f)) return;
     if (!far) {
@@ -22592,7 +23422,7 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
         uint32_t paint = v.type == VT_TAXI && !v.burning ? 0xF9C825 :
                          v.type == VT_POLICE_VAN && !v.burning ? 0xECEFF1 :
                          body;
-        if (d2 > 135.0f * 135.0f && !is_player) {
+        if (d2 > 195.0f * 195.0f && !is_player) {
             // longe: silhueta simples na cor da pintura (LOD)
             part(0, m.h * msy * 0.32f, 0, def.half_w * 0.92f,
                  m.h * msy * 0.32f, def.half_l * 0.94f, paint);
@@ -23445,40 +24275,19 @@ static void draw_vehicle(const Vehicle &v, bool is_player) {
                         POSE_SEATED, v.pitch);
         }
     } else if (v.type == VT_PLANE) {
-        // v1.2.23 aviao leve: fuselagem, asa alta, cauda, helice
-        // girando com a velocidade e trem de pouso fixo
-        part_top(0, 1.05f, -0.2f, 0.62f, 0.55f, 2.45f, body,
-                 shade(body, 1.06f)); // fuselagem
-        part(0, 1.02f, 2.45f, 0.52f, 0.46f, 0.55f,
-             shade(body, 0.92f)); // capota do motor
-        part(0, 1.48f, 0.55f, 0.54f, 0.34f, 0.95f, GLASS); // cabine
-        part(0, 1.86f, 0.35f, 4.60f, 0.07f, 0.72f, body); // asa
-        for (int sd = -1; sd <= 1; sd += 2) {
-            part(sd * 4.55f, 1.86f, 0.35f, 0.12f, 0.10f, 0.72f,
-                 0xE53935); // pontas da asa
-            part(sd * 0.55f, 0.45f, 0.75f, 0.07f, 0.45f, 0.07f,
-                 0x37474F); // perna do trem
-            part(sd * 0.55f, 0.22f, 0.75f, 0.13f, 0.22f, 0.22f,
-                 0x212121); // roda
-            part(sd * 1.15f, 1.42f, -2.75f, 1.15f, 0.06f, 0.42f,
-                 body); // estabilizador
-        }
-        part(0, 1.78f, -2.80f, 0.06f, 0.62f, 0.48f, 0xE53935); // leme
-        part(0, 0.28f, -2.55f, 0.10f, 0.16f, 0.16f, 0x212121);
-        float pa = v.wheel_spin * 6.0f +
-                   (v.engine_on ? g_time * 22.0f : 0);
-        for (int k = 0; k < 2; k++) {
-            float a = pa + k * 3.14159f;
-            line_world(part_center(0, 1.02f, 3.05f),
-                       part_center(cosf(a) * 1.05f,
-                                   1.02f + sinf(a) * 1.05f, 3.05f),
-                       0x263238); // helice
-        }
+        // v1.2.23: aviao do porto = aviao_monomotor do pacote
+        // do Arthur, geometria/cores exatas (196 tris), so
+        // escala uniforme 1,6x. Helice gira com motor/velocidade.
+        float pa = v.engine_on
+                       ? g_time * (6.0f + fabsf(v.speed) * 0.55f)
+                       : v.wheel_spin * 2.0f;
+        draw_aircraft_model(0, v.x, v.y, v.z, v.yaw, v.pitch,
+                            v.roll, 1.6f, pa, v.burning);
         if (v.engine_on && !v.burning && g_darkness > 0.25f) {
             g_no_tint++;
-            part(-4.55f, 1.86f, 0.35f, 0.10f, 0.10f, 0.10f,
+            part(-3.68f, 1.85f, -0.4f, 0.10f, 0.10f, 0.10f,
                  0xFF1744);
-            part(4.55f, 1.86f, 0.35f, 0.10f, 0.10f, 0.10f,
+            part(3.68f, 1.85f, -0.4f, 0.10f, 0.10f, 0.10f,
                  0x00E676);
             g_no_tint--;
         }
@@ -26353,6 +27162,8 @@ static void sync_apply_npc_event(const LanNpcEvent &e) {
             else if (e.weapon == 2)
                 snprintf(buf, sizeof(buf),
                          "HELICOPTERO DA POLICIA DERRUBADO +$%d", amount);
+            else if (e.weapon == 3)
+                snprintf(buf, sizeof(buf), "ONDA VENCIDA +$%d", amount);
             else
                 snprintf(buf, sizeof(buf), "+$%d", amount);
             set_msg(buf);
@@ -27982,7 +28793,8 @@ static uint32_t icon_color(char ch) {
 // job hub -> its icon (entrega/taxi/perseguicao/cacada/escolta)
 static const int JOB_ICON[JOB_COUNT] = {
     ICON_BOX, ICON_TAXI, ICON_SIREN, ICON_TARGET, ICON_SHIELD,
-    ICON_FLAG, ICON_CROSS, ICON_WRENCH}; // v0.7.0 novos
+    ICON_FLAG, ICON_CROSS, ICON_WRENCH, ICON_BOX,
+    ICON_TAXI}; // v1.2.23 pizza/turista
 // draw one icon centred at (cx,cy), box `size` px. clip_mm clips to
 // the minimap circle. Always upright: pure screen-space drawing.
 static void draw_map_icon(int icon, int cx, int cy, int size,
@@ -28863,9 +29675,21 @@ static void lan_draw_menu() {
     }
     if (g_lan_mode == LUI_MENU || g_lan_mode == LUI_SUBMENU) {
         for (int i = 0; i < nopts; i++) {
-            if (i == sel)
+            if (i == sel) {
                 rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
                        title_h + 4, 0x37474F, 255);
+                rect2d(bx + pad_x - 4, cy - 2, SM(4, 2),
+                       title_h + 4, 0xFFCA28, 255);
+            }
+            if (g_lan_mode == LUI_MENU &&
+                (i == 0 || i == 1 || i == 4))
+                draw_text(bx + bw - pad_x -
+                              text_w_f(i == 0 ? "JOGAR" :
+                                       i == 1 ? "ONLINE" :
+                                                "SISTEMA", 1.0f),
+                          cy + 2, i == 0 ? "JOGAR" :
+                                  i == 1 ? "ONLINE" : "SISTEMA",
+                          0x607D8B, 1);
             char buf[56];
             snprintf(buf, sizeof(buf), "%s %s",
                      i == sel ? ">" : " ", OPTS[i]);
@@ -29022,15 +29846,46 @@ static const char *CHANGELOG[] = {
     "  Radio no carro (D-PAD",
     "  esq/dir): funk, rock,",
     "  sertanejo e noticias.",
-    "  Cassino Royale: caca-",
-    "  niquel e roleta (RB).",
-    "  4 negocios compraveis",
-    "  que rendem por dia.",
+    "  Salao do cassino:",
+    "  blackjack, poker,",
+    "  caca-niqueis e roleta",
+    "  de dados nas mesas.",
+    "  Jogadores de terno;",
+    "  crupie de gravata",
+    "  borboleta e colete",
+    "  vermelho.",
+    "  4 negocios: $5/seg,",
+    "  caixa ate $5000.",
+    "  Objetos nascem e sao",
+    "  vistos bem mais longe",
+    "  (sem pop-in perto).",
+    "  Android: resolucao",
+    "  ate 1440p nas opcoes.",
     "  Bicicletas na cidade.",
-    "  Aviao na pista do porto:",
-    "  acelera e puxa o analog.",
+    "  Aviao do porto com o",
+    "  modelo monomotor do",
+    "  pacote (helice gira).",
+    "  Aeronaves do pacote",
+    "  passando no ceu.",
+    "  Crupie com o modelo",
+    "  exato enviado.",
+    "  Zona rural ao norte:",
+    "  estrada tortuosa,",
+    "  fazenda, animais e",
+    "  montanhas.",
+    "  Vida na cidade:",
+    "  ambulantes, onibus,",
+    "  semaforo que para o",
+    "  transito.",
+    "  Empregos PIZZA e",
+    "  TURISTA. Menus",
+    "  organizados.",
     "  Sobrevivencia na praca:",
-    "  fome, sede e energia.",
+    "  ondas de inimigos,",
+    "  solo ou em LAN (host",
+    "  comanda, poucos vivos",
+    "  por vez p/ nao travar).",
+    "  Recompensa por onda.",
     "",
     "V1.2.22",
     "  Correcao visual dos",
@@ -29370,11 +30225,12 @@ static bool changelog_frame(const Input &in) {
     return false;
 }
 
+// v1.2.23 pausa organizada: JOGO / MUNDO / SISTEMA
 static const char *PAUSE_OPTS[12] = {
-    "CONTINUAR", "TRABALHOS", "MAPA", "OPCOES",
-    "NOVIDADES", "AJUDA E CONTROLES", "CREDITOS",
-    "MODO DESENVOLVEDOR", "ESTATISTICAS", "PERSONAGEM",
-    "VOLTAR AO INICIO", "SAIR DO JOGO"}; // v0.7.0 +2
+    "CONTINUAR", "MAPA", "TRABALHOS", "PERSONAGEM",
+    "ESTATISTICAS", "OPCOES", "NOVIDADES", "AJUDA E CONTROLES",
+    "CREDITOS", "MODO DESENVOLVEDOR",
+    "VOLTAR AO INICIO", "SAIR DO JOGO"};
 static int g_opt_sel = 0; // OPCOES: 0 resolucao
 
 // v3.3 TRABALHOS menu (pause > TRABALHOS): five jobs with level,
@@ -29974,7 +30830,11 @@ static void draw_options_menu() {
     snprintf(rows[16], 96, "SALVAR AO ENTRAR NA CASA: %s",
              g_cfg_save_house ? "LIGADO" : "DESLIGADO");
     static const char *HINT[OPTIONS_N] = {
+#if defined(ANDROID)
+        "854P SEGURO. SOBE ATE 1440P; ESCOLHA SALVA.",
+#else
         "520P E O PADRAO FLUIDO. 720P E MAIS NITIDO.",
+#endif
         "AUTOMATICA E A RECOMENDADA. VALE AO REABRIR.",
         "ENVIA A IMAGEM P/ TV EM PARALELO.",
         "DOIS NUCLEOS DESENHAM A TELA JUNTOS.",
@@ -30317,10 +31177,20 @@ static void draw_pause_menu() {
     }
     cy += 2 * line_dy + SM(6, 3);
     for (int i = 0; i < 12; i++) {
-        if (i == 7 && !g_dev_unlocked) continue; // v3.20 hidden
-        if (i == g_pause_sel)
+        if (i == 9 && !g_dev_unlocked) continue; // v3.20 hidden
+        if (i == 0 || i == 5 || i == 10) // v1.2.23 grupos
+            draw_text(bx + bw - pad_x -
+                          text_w_f(i == 0 ? "JOGO" :
+                                   i == 5 ? "SISTEMA" : "SAIR", 1.0f),
+                      cy + 2, i == 0 ? "JOGO" :
+                              i == 5 ? "SISTEMA" : "SAIR",
+                      0x607D8B, 1);
+        if (i == g_pause_sel) {
             rect2d(bx + pad_x - 4, cy - 2, bw - 2 * pad_x + 8,
                    title_h + 4, 0x37474F, 255);
+            rect2d(bx + pad_x - 4, cy - 2, SM(4, 2), title_h + 4,
+                   0xFFCA28, 255); // barra de destaque
+        }
         char buf[48];
         snprintf(buf, sizeof(buf), "%s %.70s", i == g_pause_sel ? ">" : " ",
                  PAUSE_OPTS[i]);
@@ -30481,12 +31351,12 @@ static int pause_frame(const Input &in) {
     if (konami_feed(in, g_frame_dt, &g_pause_sel)) return 0;
     if (in.pressed(XEX_PAD_UP)) {
         do { g_pause_sel = (g_pause_sel + 11) % 12; }
-        while (g_pause_sel == 7 && !g_dev_unlocked);
+        while (g_pause_sel == 9 && !g_dev_unlocked);
         sfx(700, 700, 0.05f, 0.1f, 2);
     }
     if (in.pressed(XEX_PAD_DOWN)) {
         do { g_pause_sel = (g_pause_sel + 1) % 12; }
-        while (g_pause_sel == 7 && !g_dev_unlocked);
+        while (g_pause_sel == 9 && !g_dev_unlocked);
         sfx(700, 700, 0.05f, 0.1f, 2);
     }
     if (in.pressed(XEX_PAD_B)) { g_overlay = OV_NONE; return 0; }
@@ -30494,20 +31364,20 @@ static int pause_frame(const Input &in) {
     sfx(880, 880, 0.08f, 0.15f, 2);
     switch (g_pause_sel) {
     case 0: g_overlay = OV_NONE; break;
-    case 1: g_job_sel = 0; g_overlay = OV_JOBS; break;
-    case 2: g_overlay = OV_NONE; g_bigmap = true; break;
-    case 3: g_opt_sel = 0; g_overlay = OV_OPTIONS; break;
-    case 4: g_changelog_scroll = 0; g_overlay = OV_CHANGELOG; break;
-    case 5: g_overlay = OV_CONTROLS; break;
-    case 6: g_overlay = OV_CREDITS; break;
-    case 7: // v3.20: hidden until the secret code
-        if (g_dev_unlocked) { g_dev_sel = 0; g_overlay = OV_DEV; }
-        break;
-    case 8: g_overlay = OV_STATS; break; // v0.7.0
-    case 9: // v0.7.0 personagem/roupa
+    case 1: g_overlay = OV_NONE; g_bigmap = true; break;
+    case 2: g_job_sel = 0; g_overlay = OV_JOBS; break;
+    case 3: // personagem/roupa
         g_outfit_sel = 0;
         for (int i = 0; i < 3; i++) g_outfit_preview[i] = g_outfit[i];
         g_overlay = OV_OUTFIT;
+        break;
+    case 4: g_overlay = OV_STATS; break;
+    case 5: g_opt_sel = 0; g_overlay = OV_OPTIONS; break;
+    case 6: g_changelog_scroll = 0; g_overlay = OV_CHANGELOG; break;
+    case 7: g_overlay = OV_CONTROLS; break;
+    case 8: g_overlay = OV_CREDITS; break;
+    case 9: // hidden until the secret code
+        if (g_dev_unlocked) { g_dev_sel = 0; g_overlay = OV_DEV; }
         break;
     case 10: return_to_title(); break; // VOLTAR AO INICIO (LAN)
     case 11: save_game(); lan_shutdown(); return 1;
@@ -31245,8 +32115,226 @@ static void draw_bank_interior() {
                        g_tracers[i].color);
     g_amb_r = sr; g_amb_g = sg; g_amb_b = sb;
 }
+
+// ---- Salao do cassino (interior 11): mesas acessiveis ----
+// NPCs das mesas de terno; quem comanda a mesa (crupie) usa
+// gravata borboleta preta e colete vermelho sobre camiseta
+// branca de manga longa. So visual do cassino: NPC de fora
+// nao muda de caracteristica.
+
+// Crupie: modelo EXATO do pacote do Arthur (colete vermelho
+// sem avental, 1116 tris), so escala uniforme p/ 1,85 m.
+static void draw_dealer_model(float x, float z, float yaw) {
+    const float scale = 0.69f;
+    for (int pi = 0; pi < DEALER_NPARTS; pi++) {
+        const DealerPart &part = DEALER_PARTS[pi];
+        static V3 wv[192];
+        int nv = part.nv < 192 ? part.nv : 192;
+        for (int i = 0; i < nv; i++) {
+            float gx = part.v[i * 3], gy = part.v[i * 3 + 1];
+            float gz = part.v[i * 3 + 2];
+            wv[i] = rot_local(V3(x, 0, z), gx * scale,
+                              gz * scale, gy * scale, yaw, 0, 0);
+        }
+        for (int t = 0; t < part.ntri; t++) {
+            const V3 &a = wv[part.idx[t * 3]];
+            const V3 &b = wv[part.idx[t * 3 + 2]];
+            const V3 &cc = wv[part.idx[t * 3 + 1]];
+            V3 e1 = b - a, e2 = cc - a;
+            V3 n(e1.y * e2.z - e1.z * e2.y,
+                 e1.z * e2.x - e1.x * e2.z,
+                 e1.x * e2.y - e1.y * e2.x);
+            if (dot3(n, cam_pos - a) <= 0) continue;
+            float nl = sqrtf(dot3(n, n)) + 0.0001f;
+            float ndl = (n.x * 0.42f + n.y * 0.82f +
+                         n.z * 0.34f) / nl;
+            float li = 0.72f + 0.40f * clampf(ndl, -1.0f, 1.0f);
+            tri_world(a, b, cc, shade(part.col, li));
+        }
+    }
+}
+static void draw_casino_npc(float x, float z, float yaw, int seed,
+                            uint32_t suit, bool seated,
+                            bool dealer) {
+    draw_shadow_blob(x, z, 0.7f);
+    if (dealer) { draw_dealer_model(x, z, yaw); return; }
+    draw_person(x, 0, z, yaw, suit, 0,
+                false, false, false, seed, -1,
+                seated ? POSE_SEATED : POSE_NORMAL, 0, -1.0f, 0,
+                dealer ? 0x212121 : shade(suit, 0.75f), 0);
+    float fx = sinf(yaw), fz = cosf(yaw);
+    float rx = cosf(yaw), rz = -sinf(yaw);
+    float chest = seated ? 0.98f : 1.28f;
+    auto front_box = [&](float side, float y, float hx, float hy,
+                         uint32_t col) {
+        draw_box(V3(x + fx * 0.24f + rx * side, y,
+                    z + fz * 0.24f + rz * side),
+                 hx, hy, 0.035f, yaw, col);
+    };
+    if (dealer) {
+        // colete vermelho (duas frentes) sobre a camiseta branca
+        front_box(-0.13f, chest, 0.11f, 0.30f, 0xC62828);
+        front_box(0.13f, chest, 0.11f, 0.30f, 0xC62828);
+        front_box(0, chest - 0.28f, 0.24f, 0.05f, 0xB71C1C);
+        // gravata borboleta preta no pescoco
+        float ny = chest + 0.34f;
+        front_box(-0.075f, ny, 0.07f, 0.035f, 0x111111);
+        front_box(0.075f, ny, 0.07f, 0.035f, 0x111111);
+        front_box(0, ny, 0.025f, 0.03f, 0x000000);
+    } else {
+        // terno: camisa branca no meio, lapelas e gravata
+        front_box(0, chest, 0.075f, 0.30f, 0xF5F5F5);
+        front_box(-0.16f, chest, 0.08f, 0.30f, shade(suit, 0.8f));
+        front_box(0.16f, chest, 0.08f, 0.30f, shade(suit, 0.8f));
+        front_box(0, chest + 0.05f, 0.035f, 0.24f,
+                  (seed & 1) ? 0x6A1B9A : 0xB71C1C);
+    }
+}
+static void draw_casino_table(float x, float z, const char *name,
+                              uint32_t felt) {
+    draw_box(V3(x, 0.42f, z), 1.35f, 0.42f, 0.85f, 0, 0x4E342E,
+             0x5D4037); // base de madeira
+    draw_box(V3(x, 0.88f, z), 1.50f, 0.07f, 0.98f, 0, felt,
+             shade(felt, 1.15f)); // tampo de feltro
+    draw_box(V3(x, 0.97f, z), 1.50f, 0.035f, 0.10f, 0, 0xFFD54F);
+    draw_box(V3(x, 0.97f, z - 0.88f), 1.50f, 0.035f, 0.10f, 0,
+             0x6D4C41);
+    // cartas e fichas sobre a mesa
+    for (int i = 0; i < 4; i++)
+        draw_box(V3(x - 0.75f + i * 0.5f, 0.97f,
+                    z + (i & 1 ? 0.25f : -0.2f)),
+                 0.16f, 0.015f, 0.23f, 0.25f * i, 0xFFFFFF);
+    static const uint32_t CHIP[4] = {0xE53935, 0x1E88E5, 0x43A047,
+                                     0xFDD835};
+    for (int i = 0; i < 4; i++)
+        draw_box(V3(x - 1.05f + i * 0.7f, 1.0f, z + 0.62f),
+                 0.11f, 0.05f + 0.02f * i, 0.11f, 0, CHIP[i]);
+    draw_label_world(x, 2.75f, z, name, 0xFFE082, 1);
+}
+static void draw_casino_interior() {
+    float sr = g_amb_r, sg = g_amb_g, sb = g_amb_b;
+    g_amb_r = 1.0f; g_amb_g = 0.92f; g_amb_b = 0.80f;
+    render_clear();
+    // carpete vermelho + paredes roxas/douradas
+    for (int i = 0; i < 8; i++)
+        for (int j = 0; j < 6; j++) {
+            float x0 = -8 + i * 2.0f, z0 = -6 + j * 2.0f;
+            quad_world(V3(x0, 0, z0), V3(x0 + 2, 0, z0),
+                       V3(x0 + 2, 0, z0 + 2), V3(x0, 0, z0 + 2),
+                       ((i + j) & 1) ? 0x7F1D2D : 0x8E2434);
+        }
+    uint32_t wall = 0x3B2440;
+    draw_box(V3(0, 2.2f, -6.2f), 8.2f, 2.2f, 0.2f, 0, wall);
+    draw_box(V3(-8.2f, 2.2f, 0), 0.2f, 2.2f, 6.2f, 0,
+             shade(wall, 0.9f));
+    draw_box(V3(8.2f, 2.2f, 0), 0.2f, 2.2f, 6.2f, 0,
+             shade(wall, 0.9f));
+    draw_box(V3(-4.6f, 2.2f, 6.2f), 3.6f, 2.2f, 0.2f, 0, wall);
+    draw_box(V3(4.6f, 2.2f, 6.2f), 3.6f, 2.2f, 0.2f, 0, wall);
+    draw_box(V3(0, 3.9f, 6.2f), 1.1f, 0.55f, 0.2f, 0, wall);
+    draw_box(V3(0, 1.65f, 6.05f), 0.95f, 1.65f, 0.06f, 0, 0x4E342E);
+    draw_label_world(0, 3.1f, 5.8f, "SAIDA RB/X", 0xFFE082, 1);
+    quad_world(V3(-8.2f, 4.4f, -6.2f), V3(8.2f, 4.4f, -6.2f),
+               V3(8.2f, 4.4f, 6.2f), V3(-8.2f, 4.4f, 6.2f),
+               0x2A1A30);
+    for (int i = -1; i <= 1; i++) { // lustres
+        draw_box(V3(i * 4.5f, 4.05f, -0.5f), 0.06f, 0.35f, 0.06f,
+                 0, 0xFFD54F);
+        g_no_tint++;
+        draw_box(V3(i * 4.5f, 3.65f, -0.5f), 0.55f, 0.16f, 0.55f,
+                 0, 0xFFE9A8);
+        g_no_tint--;
+    }
+    draw_box(V3(0, 3.55f, -5.95f), 7.6f, 0.45f, 0.06f, 0, 0x6A1B9A);
+    draw_label_world(0, 3.55f, -5.8f, "CASSINO ROYALE",
+                     0xFFD54F, 1);
+    // mesas: blackjack, poker, roleta de dados
+    draw_casino_table(-4.6f, -2.6f, "BLACKJACK RB", 0x1B7A43);
+    draw_casino_table(4.6f, -2.6f, "POQUER RB", 0x14532D);
+    draw_casino_table(0.0f, -0.2f, "ROLETA DE DADOS RB",
+                      0x6A1B4D);
+    // dados grandes na mesa central
+    draw_box(V3(-0.35f, 1.08f, -0.2f), 0.14f, 0.14f, 0.14f, 0.4f,
+             0xFFFFFF);
+    draw_box(V3(0.35f, 1.08f, -0.35f), 0.14f, 0.14f, 0.14f, -0.3f,
+             0xFFFFFF);
+    draw_label_world(-0.35f, 1.35f, -0.2f, "5", 0x111111, 1);
+    draw_label_world(0.35f, 1.35f, -0.35f, "2", 0x111111, 1);
+    // caca-niqueis nas paredes laterais
+    for (int sd = -1; sd <= 1; sd += 2)
+        for (int i = 0; i < 3; i++) {
+            float x = sd * 7.55f, z = -2.6f + i * 2.6f;
+            draw_box(V3(x, 0.95f, z), 0.42f, 0.95f, 0.55f, 0,
+                     i == 1 ? 0x6A1B9A : 0x37474F, 0xFFD54F);
+            g_no_tint++;
+            draw_box(V3(x - sd * 0.44f, 1.35f, z), 0.03f, 0.34f,
+                     0.42f, 0, 0xFFF59D);
+            g_no_tint--;
+            draw_box(V3(x - sd * 0.5f, 1.0f, z + 0.62f), 0.04f,
+                     0.34f, 0.04f, 0, 0xB0BEC5); // alavanca
+            draw_box(V3(x - sd * 0.5f, 1.38f, z + 0.62f), 0.09f,
+                     0.09f, 0.09f, 0, 0xE53935);
+            draw_label_world(x - sd * 0.7f, 2.15f, z, "777 RB",
+                             0xFFE082, 1);
+        }
+    // cadeiras + jogadores de terno + crupies
+    auto chair = [&](float x, float z, float yaw) {
+        draw_box(V3(x, 0.45f, z), 0.34f, 0.05f, 0.34f, yaw,
+                 0x6D4C41);
+        float bx = x - sinf(yaw) * 0.36f;
+        float bz = z - cosf(yaw) * 0.36f;
+        draw_box(V3(bx, 0.85f, bz), 0.34f, 0.45f, 0.06f, yaw,
+                 0x5D4037);
+    };
+    const float PI_F = (float)M_PI;
+    // blackjack: 2 jogadores + crupie
+    chair(-5.6f, -0.95f, PI_F); chair(-3.6f, -0.95f, PI_F);
+    draw_casino_npc(-5.6f, -0.95f, PI_F, 4101, 0x212121, true,
+                    false);
+    draw_casino_npc(-3.6f, -0.95f, PI_F, 4102, 0x1A237E, true,
+                    false);
+    draw_casino_npc(-4.6f, -4.35f, 0, 4201, 0, false, true);
+    draw_label_world(-4.6f, 2.35f, -4.35f, "CRUPIE", 0xFFCDD2, 1);
+    // poker: 3 jogadores + crupie
+    chair(3.5f, -0.95f, PI_F); chair(4.6f, -0.85f, PI_F);
+    chair(5.7f, -0.95f, PI_F);
+    draw_casino_npc(3.5f, -0.95f, PI_F, 4103, 0x37474F, true,
+                    false);
+    draw_casino_npc(4.6f, -0.85f, PI_F, 4104, 0x4A148C, true,
+                    false);
+    draw_casino_npc(5.7f, -0.95f, PI_F, 4105, 0x263238, true,
+                    false);
+    draw_casino_npc(4.6f, -4.35f, 0, 4202, 0, false, true);
+    draw_label_world(4.6f, 2.35f, -4.35f, "CRUPIE", 0xFFCDD2, 1);
+    // dados: 2 jogadores + crupie
+    chair(-1.5f, 1.35f, PI_F); chair(1.5f, 1.35f, PI_F);
+    draw_casino_npc(-1.5f, 1.35f, PI_F, 4106, 0x1B1B2F, true,
+                    false);
+    draw_casino_npc(1.5f, 1.35f, PI_F, 4107, 0x3E2723, true,
+                    false);
+    draw_casino_npc(0.0f, -2.05f, 0, 4203, 0, false, true);
+    draw_label_world(0.0f, 2.35f, -2.05f, "CRUPIE", 0xFFCDD2, 1);
+    // jogadores de terno nas maquinas
+    draw_casino_npc(-6.55f, -2.6f, -PI_F / 2, 4108, 0x212121,
+                    false, false);
+    draw_casino_npc(6.55f, 2.6f, PI_F / 2, 4109, 0x1A237E,
+                    false, false);
+    // jogador
+    draw_shadow_blob(P.x, P.z, 0.8f);
+    draw_person(P.x, P.y, P.z, P.yaw, outfit_shirt(), P.walk_phase,
+                P.aiming && g_melee_t <= 0, P.crouch, false, 1001,
+                -1, POSE_NORMAL, 0,
+                g_melee_t > 0 ? 1.0f - g_melee_t / g_melee_dur
+                              : -1.0f,
+                g_melee_kind, outfit_pants(), outfit_cap());
+    if (!P.holstered)
+        draw_weapon_in_hand(1001, P.x, P.y, P.z, P.yaw, P.aiming,
+                            P.crouch, P.walk_phase, P.weapon);
+    g_amb_r = sr; g_amb_g = sg; g_amb_b = sb;
+}
 static void draw_interior() {
     if (g_interior == 8) { draw_bank_interior(); return; }
+    if (g_interior == 11) { draw_casino_interior(); return; }
     if (g_interior >= 20) { draw_tunnel(); return; } // v3.19
     // warm interior ambient regardless of time of day outside
     float sr = g_amb_r, sg = g_amb_g, sb = g_amb_b;
@@ -32283,6 +33371,222 @@ static void draw_life_world() {
                          "PORTO - AVIAO (Y)", 0xB3E5FC, 2);
     }
 }
+
+// v1.2.23 vida da cidade + zona rural (ambiente, sem pool novo:
+// atores deterministicos por relogio, so perto da camera)
+static void draw_ambient_person(float x, float z, float yaw,
+                                uint32_t shirt, float phase,
+                                bool walking) {
+    if (dist2_xz(x - cam_pos.x, z - cam_pos.z) > 130.0f * 130.0f)
+        return;
+    if (!sphere_visible(x, 1.0f, z, 2.2f)) return;
+    float feet = island_height(x, z);
+    draw_shadow_blob(x, z, 0.55f, 70, feet + 0.14f);
+    float bob = walking ? fabsf(sinf(phase)) * 0.06f : 0.0f;
+    float sw = walking ? sinf(phase) * 0.28f : 0.0f;
+    float fx = sinf(yaw), fz = cosf(yaw);
+    // pernas/tronco/cabeca/bracos simples (variacao por cor)
+    draw_box(V3(x + fz * 0.11f + fx * sw, feet + 0.42f, z - fx * 0.11f + fz * sw),
+             0.09f, 0.42f, 0.09f, yaw, 0x37474F);
+    draw_box(V3(x - fz * 0.11f - fx * sw, feet + 0.42f, z + fx * 0.11f - fz * sw),
+             0.09f, 0.42f, 0.09f, yaw, 0x263238);
+    draw_box(V3(x, feet + 1.08f + bob, z), 0.24f, 0.34f, 0.15f, yaw,
+             shirt, shade(shirt, 1.18f));
+    draw_box(V3(x + fz * 0.33f - fx * sw * 0.7f, feet + 1.02f + bob,
+                z - fx * 0.33f - fz * sw * 0.7f),
+             0.07f, 0.30f, 0.07f, yaw, shirt);
+    draw_box(V3(x - fz * 0.33f + fx * sw * 0.7f, feet + 1.02f + bob,
+                z + fx * 0.33f + fz * sw * 0.7f),
+             0.07f, 0.30f, 0.07f, yaw, shirt);
+    draw_box(V3(x, feet + 1.62f + bob, z), 0.16f, 0.18f, 0.16f, yaw,
+             0xC68642);
+    draw_box(V3(x - fx * 0.03f, feet + 1.80f + bob, z - fz * 0.03f),
+             0.17f, 0.07f, 0.17f, yaw, 0x263238); // cabelo/bone
+}
+static void draw_city_life() {
+    if (g_interior) return;
+    static const uint32_t SHIRTS[8] = {0xEF5350,0x42A5F5,0x66BB6A,
+        0xFFCA28,0xAB47BC,0x26A69A,0xFF7043,0xEC407A};
+    // entrando/saindo de estabelecimentos (portas conhecidas)
+    static const float DOORS[4][3] = {
+        {120,132.5f,0},{-120,132.5f,0},{216,-155.5f,0},{-216,132.5f,0}};
+    for (int i = 0; i < 4; i++) {
+        float cyc = fmodf(g_time * 0.055f + i * 0.37f, 1.0f);
+        float d = cyc < 0.5f ? cyc * 2.0f : (1.0f - cyc) * 2.0f;
+        float z = DOORS[i][1] + d * 7.0f;
+        draw_ambient_person(DOORS[i][0] + (i & 1 ? 1.6f : -1.6f), z,
+                            cyc < 0.5f ? 0.0f : 3.14159f,
+                            SHIRTS[i], g_time * 7.0f + i * 2.0f, true);
+    }
+    // esperando onibus no ponto da praca (17,188)
+    for (int i = 0; i < 3; i++)
+        draw_ambient_person(15.2f + i * 1.7f, 190.5f,
+                            3.14159f + sinf(g_time * 0.4f + i) * 0.3f,
+                            SHIRTS[(i + 3) & 7], g_time * 1.5f + i,
+                            false);
+    // vendedores ambulantes com barraca (praca/porto/centro)
+    static const float STALLS[3][2] = {{30,176},{-52,-44},{100,404}};
+    for (int i = 0; i < 3; i++) {
+        float x = STALLS[i][0], z = STALLS[i][1];
+        if (dist2_xz(x - cam_pos.x, z - cam_pos.z) > 120.0f * 120.0f)
+            continue;
+        if (!sphere_visible(x, 1.4f, z, 3.4f)) continue;
+        draw_box(V3(x, 0.55f, z), 1.5f, 0.55f, 0.8f, 0, 0x8D6E63);
+        draw_box(V3(x, 2.25f, z), 1.8f, 0.10f, 1.15f, 0,
+                 SHIRTS[i], shade(SHIRTS[i], 1.2f)); // toldo
+        for (int sd = -1; sd <= 1; sd += 2)
+            draw_box(V3(x + sd * 1.65f, 1.1f, z), 0.06f, 1.1f, 0.06f,
+                     0, 0x455A64);
+        for (int k = 0; k < 4; k++) // mercadoria colorida
+            draw_box(V3(x - 1.05f + k * 0.7f, 1.28f, z), 0.26f, 0.18f,
+                     0.3f, 0, SHIRTS[(k + i + 2) & 7]);
+        draw_ambient_person(x, z - 1.5f, 0.0f, SHIRTS[(i + 5) & 7],
+                            g_time * 2.0f + i, false);
+        draw_ambient_person(x + 0.8f, z + 1.9f, 3.14159f,
+                            SHIRTS[(i + 1) & 7], g_time * 2.0f, false);
+    }
+    // pedestres atravessando na faixa perto da camera (2 cruzamentos)
+    for (int i = 0; i < 2; i++) {
+        float jx = roundf(cam_pos.x / PITCH) * PITCH;
+        float jz = roundf(cam_pos.z / PITCH) * PITCH + i * PITCH;
+        if (fabsf(jx) > CITY_HALF - 20 || fabsf(jz) > CITY_HALF - 20)
+            continue;
+        float cyc = fmodf(g_time * 0.045f + i * 0.53f, 1.0f);
+        float d = cyc < 0.5f ? cyc * 2.0f : (1.0f - cyc) * 2.0f;
+        float x = jx - 8.5f + d * 17.0f;
+        draw_ambient_person(x, jz + 9.8f,
+                            cyc < 0.5f ? 1.5708f : -1.5708f,
+                            SHIRTS[(i + 6) & 7], g_time * 7.5f + i,
+                            true);
+    }
+}
+static void draw_animal(float x, float z, float yaw, uint32_t col,
+                        float phase, bool horse) {
+    float feet = island_height(x, z);
+    float fx = sinf(yaw), fz = cosf(yaw);
+    float graze = sinf(phase * 0.35f) * 0.5f + 0.5f;
+    draw_shadow_blob(x, z, 1.15f, 80, feet + 0.16f);
+    draw_box(V3(x, feet + 1.05f, z), 0.42f, 0.42f, 0.95f, yaw, col,
+             shade(col, 1.15f));
+    if (!horse) // manchas da vaca
+        draw_box(V3(x + fz * 0.43f, feet + 1.12f, z - fx * 0.43f),
+                 0.03f, 0.26f, 0.4f, yaw, 0x5D4037);
+    float hy = feet + (horse ? 1.75f : 1.45f - graze * 0.55f);
+    draw_box(V3(x + fx * 1.18f, hy, z + fz * 1.18f), 0.20f, 0.24f,
+             0.34f, yaw, col);
+    draw_box(V3(x + fx * 0.82f, feet + 1.38f, z + fz * 0.82f), 0.22f,
+             0.34f, 0.30f, yaw, horse ? 0x4E342E : col); // pescoco/crina
+    for (int a = -1; a <= 1; a += 2)
+        for (int b = -1; b <= 1; b += 2)
+            draw_box(V3(x + fz * a * 0.28f + fx * b * 0.68f,
+                        feet + 0.38f,
+                        z - fx * a * 0.28f + fz * b * 0.68f),
+                     0.09f, 0.38f, 0.09f, yaw, shade(col, 0.8f));
+    float tw = sinf(phase * 2.2f) * 0.25f; // rabo
+    draw_box(V3(x - fx * 1.02f + fz * tw, feet + 1.0f,
+                z - fz * 1.02f - fx * tw), 0.06f, 0.42f, 0.06f, yaw,
+             shade(col, 0.7f));
+}
+static void draw_rural() {
+    if (cam_pos.z > -300.0f) return; // so quando olhando p/ norte
+    // terreno em tiles 24 m no alcance (streaming por distancia)
+    float R = detail_tight() ? 230.0f : 330.0f;
+    float x0 = floorf((cam_pos.x - R) / 24.0f) * 24.0f;
+    float z0 = floorf((cam_pos.z - R) / 24.0f) * 24.0f;
+    for (float x = x0; x < cam_pos.x + R; x += 24.0f)
+        for (float z = z0; z < cam_pos.z + R; z += 24.0f) {
+            if (z > -CITY_HALF + 12.0f || z < -780.0f) continue;
+            if (fabsf(x) > 560.0f) continue;
+            float cx = x + 12.0f, cz = z + 12.0f;
+            if (dist2_xz(cx - cam_pos.x, cz - cam_pos.z) > R * R)
+                continue;
+            if (!sphere_visible(cx, rural_height(cx, cz), cz, 26.0f))
+                continue;
+            float h = rural_height(cx, cz);
+            uint32_t c = h > 34.0f ? 0x8D9B9B : h > 20.0f ? 0x6E8B5E :
+                         h > 8.0f ? 0x558B4C : 0x4E7D46;
+            if (((int)(x / 24.0f) + (int)(z / 24.0f)) & 1)
+                c = shade(c, 0.94f);
+            quad_world(V3(x, rural_height(x, z), z),
+                       V3(x + 24, rural_height(x + 24, z), z),
+                       V3(x + 24, rural_height(x + 24, z + 24), z + 24),
+                       V3(x, rural_height(x, z + 24), z + 24), c);
+        }
+    // estrada tortuosa (segmentos de 16 m)
+    for (float z = -432.0f; z > -760.0f; z -= 16.0f) {
+        float cx = rural_road_x(z - 8.0f);
+        if (dist2_xz(cx - cam_pos.x, z - 8.0f - cam_pos.z) > R * R)
+            continue;
+        float x1 = rural_road_x(z), x2 = rural_road_x(z - 16.0f);
+        float dx = x2 - x1, dz = -16.0f;
+        float dl = len2_xz(dx, dz);
+        float px = -dz / dl * 4.6f, pz = dx / dl * 4.6f;
+        quad_world(V3(x1 - px, rural_height(x1, z) + 0.12f, z - pz),
+                   V3(x1 + px, rural_height(x1, z) + 0.12f, z + pz),
+                   V3(x2 + px, rural_height(x2, z - 16) + 0.12f,
+                      z - 16 + pz),
+                   V3(x2 - px, rural_height(x2, z - 16) + 0.12f,
+                      z - 16 - pz), 0x6D6257);
+    }
+    // vegetacao densa deterministica (hash de grade 18 m)
+    float TR = detail_tight() ? 130.0f : 185.0f;
+    float tx0 = floorf((cam_pos.x - TR) / 18.0f) * 18.0f;
+    float tz0 = floorf((cam_pos.z - TR) / 18.0f) * 18.0f;
+    for (float x = tx0; x < cam_pos.x + TR; x += 18.0f)
+        for (float z = tz0; z < cam_pos.z + TR; z += 18.0f) {
+            if (z > -CITY_HALF - 6.0f || z < -770.0f) continue;
+            uint32_t hsh = hash2((int)(x / 18.0f), (int)(z / 18.0f));
+            if ((hsh % 100u) > 62u) continue; // denso, mas nao tudo
+            float px = x + (float)(hsh % 13u);
+            float pz = z + (float)((hsh >> 4) % 13u);
+            if (fabsf(px - rural_road_x(pz)) < 9.0f) continue;
+            if (dist2_xz(px - cam_pos.x, pz - cam_pos.z) > TR * TR)
+                continue;
+            float feet = rural_height(px, pz);
+            if (!sphere_visible(px, feet + 3.0f, pz, 4.5f)) continue;
+            float sc = 0.85f + (float)((hsh >> 8) % 50u) / 90.0f;
+            draw_box(V3(px, feet + 1.1f * sc, pz), 0.22f * sc,
+                     1.1f * sc, 0.22f * sc, 0, 0x5D4037);
+            draw_box(V3(px, feet + 3.1f * sc, pz), 1.55f * sc,
+                     1.7f * sc, 1.55f * sc, (float)(hsh % 7u) * 0.4f,
+                     0x2E6B34, 0x3E8B47);
+            draw_box(V3(px, feet + 4.6f * sc, pz), 1.0f * sc,
+                     1.1f * sc, 1.0f * sc, (float)(hsh % 5u) * 0.6f,
+                     0x35793C, 0x479A52);
+        }
+    // fazenda + cerca + animais pastando
+    static const float FARM[2] = {-120.0f, -560.0f};
+    if (dist2_xz(FARM[0] - cam_pos.x, FARM[1] - cam_pos.z) <
+        260.0f * 260.0f) {
+        float fy = rural_height(FARM[0], FARM[1]);
+        draw_box(V3(FARM[0], fy + 2.2f, FARM[1]), 6.0f, 2.2f, 4.5f,
+                 0, 0xEFEBE9, 0xFFFFFF);
+        draw_box(V3(FARM[0], fy + 5.0f, FARM[1]), 6.6f, 0.9f, 5.1f,
+                 0, 0xB71C1C, 0xD32F2F);
+        draw_box(V3(FARM[0] + 14.0f, fy + 1.8f, FARM[1] + 4.0f),
+                 4.0f, 1.8f, 3.2f, 0, 0xA1887F); // celeiro
+        draw_box(V3(FARM[0] + 14.0f, fy + 4.1f, FARM[1] + 4.0f),
+                 4.4f, 0.7f, 3.6f, 0, 0x6D4C41);
+        draw_label_world(FARM[0], fy + 8.0f, FARM[1],
+                         "FAZENDA", 0xC5E1A5, 1);
+        for (int i = 0; i < 8; i++) {
+            float ax = FARM[0] - 18.0f + (i % 4) * 9.0f +
+                       sinf(g_time * 0.11f + i * 1.7f) * 3.0f;
+            float az = FARM[1] + 16.0f + (i / 4) * 10.0f +
+                       cosf(g_time * 0.09f + i * 2.3f) * 2.5f;
+            draw_animal(ax, az, sinf(g_time * 0.07f + i) * 2.4f,
+                        i < 5 ? 0xECEFF1 : 0x8D6E63,
+                        g_time + i * 3.0f, i >= 5);
+        }
+    }
+    if (dist2_xz(rural_road_x(-470.0f) - cam_pos.x,
+                 -470.0f - cam_pos.z) < 180.0f * 180.0f)
+        draw_label_world(rural_road_x(-470.0f),
+                         rural_height(rural_road_x(-470.0f), -470.0f) +
+                             6.0f,
+                         -470.0f, "ZONA RURAL", 0xC5E1A5, 1);
+}
+
 static void draw_scene_inner() {
     facades_frame_begin(); // v1.2.0 fachadas/decalques HD
     g_person_tris = 0;
@@ -32497,6 +33801,7 @@ static void draw_scene_inner() {
                              0xFFE082, 1);
         }
     }
+    draw_rural(); // v1.2.23 zona rural/montanhas
     draw_puddles(); // v3.14 wet ground reflections
 #ifdef HOST_TEST
     g_perf_phase=1;
@@ -32523,6 +33828,7 @@ static void draw_scene_inner() {
 #ifdef HOST_TEST
     g_perf_phase=2;
 #endif
+    draw_city_life(); // v1.2.23 vida da cidade
     draw_streetlights(); // after buildings: glow depth-tests correctly
 #ifdef HOST_TEST
     g_perf_phase=3;
@@ -32547,6 +33853,7 @@ static void draw_scene_inner() {
 #endif
     for (int i = 0; i < MAX_VEHICLES; i++)
         if (g_vehicles[i].active) draw_vehicle(g_vehicles[i], i == P.vehicle);
+    draw_sky_aircraft(); // aeronaves passando no ceu
     for (int i = 0; i < HELIPAD_N; i++)
         if (g_helis[i].active) draw_heli(g_helis[i], i == P.heli);
     if (g_police_heli.active) draw_heli(g_police_heli, false);
@@ -32645,7 +33952,7 @@ static void draw_scene_inner() {
     for (int i = 0; i < 32; i++) {
         const Pickup &pk = g_pickups[i];
         if (!pk.active || pk.interior != g_interior) continue;
-        if (dist2_xz(pk.x - cam_pos.x, pk.z - cam_pos.z) > 120.0f * 120.0f) continue;
+        if (dist2_xz(pk.x - cam_pos.x, pk.z - cam_pos.z) > 200.0f * 200.0f) continue;
         float bob = pk.y + 0.55f + sinf(g_time * 3.0f + i) * 0.18f;
         if (pk.kind == 1) { // v0.4.15 caixa de municao oliva/dourada
             float yaw = g_time * 2.0f + i;
@@ -33054,12 +34361,12 @@ static void draw_bigmap() {
     }
     add(GARAGE_X, GARAGE_Z, ICON_WHEEL, "GARAGEM", 2);
     add(DEALER_X, DEALER_Z, ICON_TAXI, "LOJA DE VEICULOS", 1);
-    add(CASINO_X, CASINO_Z, ICON_DOLLAR, "CASSINO (RB APOSTA)", 1);
+    add(CASINO_X, CASINO_Z, ICON_DOLLAR, "CASSINO (RB ENTRA)", 1);
     for (int i = 0; i < BIZ_N; i++)
         add(BIZ_X[i], BIZ_Z[i], ICON_BOX,
             g_biz_level[i] > 0 ? "SEU NEGOCIO (RB COLETA)"
                                : "NEGOCIO A VENDA (RB)", 1);
-    add(24.0f, 168.0f, ICON_CROSS, "SOBREVIVENCIA (RB NA PRACA)", 2);
+    add(24.0f, 168.0f, ICON_CROSS, "SOBREVIVENCIA ONDAS (RB)", 2);
     add(CITY_HALF + 2.0f, PIER_EAST_Z + 18.0f, ICON_HELI,
         "AVIAO NO PORTO (Y ENTRA)", 4);
     }
@@ -36264,15 +37571,19 @@ int main(int, char **) {
                     g_overlay = OV_PAUSE; g_pause_sel = 0; g_bigmap = false;
                     pause_frame(mk_input(XEX_PAD_DOWN, 0, 0, 0, 0));
                     bool pause_nav = g_pause_sel == 1;
-                    pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0)); // TRABALHOS
-                    bool pause_jobs = g_overlay == OV_JOBS;
-                    pause_frame(mk_input(XEX_PAD_B, 0, 0, 0, 0));
+                    pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0)); // MAPA
+                    bool pause_jobs = g_overlay == OV_NONE && g_bigmap;
+                    g_bigmap = false; g_overlay = OV_PAUSE;
                     g_pause_sel = 2;
+                    pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0)); // TRABALHOS
+                    pause_jobs = pause_jobs && g_overlay == OV_JOBS;
+                    pause_frame(mk_input(XEX_PAD_B, 0, 0, 0, 0));
+                    g_pause_sel = 1;
                     pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0)); // MAPA
                     bool pause_map = pause_jobs &&
                                      g_overlay == OV_NONE && g_bigmap;
                     g_bigmap = false;
-                    g_overlay = OV_PAUSE; g_pause_sel = 4;
+                    g_overlay = OV_PAUSE; g_pause_sel = 6;
                     pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0)); // MUDANCAS
                     bool pause_log = g_overlay == OV_CHANGELOG;
                     for (int i = 0; i < 3; i++)
@@ -36280,7 +37591,7 @@ int main(int, char **) {
                     bool log_scroll = g_changelog_scroll == 3;
                     pause_frame(mk_input(XEX_PAD_B, 0, 0, 0, 0));
                     bool log_back = g_overlay == OV_PAUSE;
-                    g_pause_sel = 5;
+                    g_pause_sel = 7;
                     pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0)); // CONTROLES
                     bool pause_ctl = g_overlay == OV_CONTROLS;
                     pause_frame(mk_input(XEX_PAD_B, 0, 0, 0, 0));
@@ -36638,7 +37949,7 @@ int main(int, char **) {
                     dump_bmp("host-credits.bmp");
                     g_lan_mode = LUI_OFF;
                     // pause -> CREDITOS -> back (v3.23: sel 6)
-                    g_overlay = OV_PAUSE; g_pause_sel = 6;
+                    g_overlay = OV_PAUSE; g_pause_sel = 8;
                     pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0));
                     bool credits_nav = g_overlay == OV_CREDITS;
                     pause_frame(mk_input(XEX_PAD_B, 0, 0, 0, 0));
@@ -36729,7 +38040,9 @@ int main(int, char **) {
                     // (7..42 across seeds, traffic code unchanged);
                     // with the fixed seed it is 20 -- flow metrics
                     // (avg/still/end) are the real gate
-                    bool traffic_ok = avg_speed > 3.5f &&
+                    // v1.2.23: transito para no semaforo, media
+                    // cai por desenho (antes ignorava o vermelho)
+                    bool traffic_ok = avg_speed > 3.0f &&
                                       g_traffic_collisions <= 24 &&
                                       max_still < 12.0f && traffic_end >= 7;
                     // follow/brake: follower stops behind a stopped lead
@@ -36870,7 +38183,7 @@ int main(int, char **) {
                     g_garage_n = 0;
                     Input empty = mk_input(0, 0, 0, 0, 0);
                     // pause > TRABALHOS menu navigation + screenshot
-                    g_overlay = OV_PAUSE; g_pause_sel = 1;
+                    g_overlay = OV_PAUSE; g_pause_sel = 2;
                     pause_frame(mk_input(XEX_PAD_A, 0, 0, 0, 0));
                     bool menu_open = g_overlay == OV_JOBS;
                     set_tier(TIER_640);
@@ -37116,7 +38429,7 @@ int main(int, char **) {
                         P.holstered = false;
                         g_peds[ri].x = P.x; g_peds[ri].z = P.z + 8.0f;
                         g_peds[ri].shoot_cd = 0;
-                        for (int f = 0; f < 360 && P.hp == 100.0f; f++)
+                        for (int f = 0; f < 1500 && P.hp == 100.0f; f++) // cobertura pode demorar
                             update_peds(1.0f / 60);
                         bool draw_hostile = P.hp < 100.0f;
                         // police: wanted + holstered = pursue/arrest,
@@ -37150,7 +38463,7 @@ int main(int, char **) {
                         g_job.target_n = 1;
                         g_job.targets[0] = ri;
                         g_peds[ri].shoot_cd = 0;
-                        for (int f = 0; f < 360 && P.hp == 100.0f; f++)
+                        for (int f = 0; f < 1500 && P.hp == 100.0f; f++) // cobertura pode demorar
                             update_peds(1.0f / 60);
                         bool cacada_hostile = P.hp < 100.0f;
                         // provocation re-arms a normal rival
@@ -38587,6 +39900,7 @@ int main(int, char **) {
                         };
                         // especiais nascem: onibus/viatura/2 barcos
                         clear2(); P.x = 0; P.z = 0;
+                        g_special_init = false;
                         ensure_special_vehicles();
                         int nboat = 0;
                         for (int i = 0; i < MAX_VEHICLES; i++)
@@ -38639,6 +39953,7 @@ int main(int, char **) {
                         tuning_close(true);
                         // viatura: entra c/ policia perto = heat
                         clear2(); P.x = 0; P.z = 0;
+                        g_special_init = false;
                         ensure_special_vehicles();
                         int cop_car = find_type(VT_POLICE);
                         P.x = -60.0f; P.z = 82.2f;
@@ -38702,6 +40017,7 @@ int main(int, char **) {
                         dump_bmp("host-v314-viatura.bmp");
                         // barco: entra Y no pier leste e navega
                         clear2(); P.x = 0; P.z = 0;
+                        g_special_init = false;
                         ensure_special_vehicles();
                         int boat = -1;
                         for (int i = 0; i < MAX_VEHICLES; i++)
@@ -40357,7 +41673,7 @@ int main(int, char **) {
                             clear17(); spawn_initial_world();
                             weather_force(WX_CLEAR);
                             g_dev_unlocked = true; // v3.20 code
-                            g_overlay = OV_PAUSE; g_pause_sel = 7;
+                            g_overlay = OV_PAUSE; g_pause_sel = 9;
                             pause_frame(mk_input(XEX_PAD_A,0,0,0,0));
                             bool dev_open = g_overlay == OV_DEV;
                             draw_dev_menu();
@@ -41183,12 +42499,12 @@ int main(int, char **) {
                             clear17(); spawn_initial_world();
                             weather_force(WX_CLEAR);
                             bool locked0 = !g_dev_unlocked;
-                            g_overlay = OV_PAUSE; g_pause_sel = 6;
+                            g_overlay = OV_PAUSE; g_pause_sel = 8;
                             pause_frame(mk_input(XEX_PAD_DOWN,0,0,0,0));
-                            bool skip_down = g_pause_sel == 8;
+                            bool skip_down = g_pause_sel == 10;
                             pause_frame(mk_input(XEX_PAD_UP,0,0,0,0));
-                            bool skip_up = g_pause_sel == 6;
-                            g_pause_sel = 7; // forcado: inacessivel
+                            bool skip_up = g_pause_sel == 8;
+                            g_pause_sel = 9; // forcado: inacessivel
                             pause_frame(mk_input(XEX_PAD_A,0,0,0,0));
                             bool dev_blocked = g_overlay == OV_PAUSE;
                             draw_pause_menu();
@@ -41228,9 +42544,9 @@ int main(int, char **) {
                                 g_dev_flash_t > 0;
                             draw_pause_menu();
                             dump_bmp("host-v320-pause-com-dev.bmp");
-                            g_pause_sel = 6;
+                            g_pause_sel = 8;
                             pause_frame(mk_input(XEX_PAD_DOWN,0,0,0,0));
-                            bool nav_dev = g_pause_sel == 7;
+                            bool nav_dev = g_pause_sel == 9;
                             pause_frame(mk_input(XEX_PAD_A,0,0,0,0));
                             bool dev_open320 = g_overlay == OV_DEV;
                             g_overlay = OV_NONE;
@@ -43757,14 +45073,14 @@ int main(int, char **) {
                                     draw_stats_menu();
                                     dump_bmp("host-v070-stats.bmp");
                                     g_overlay = OV_PAUSE;
-                                    g_pause_sel = 8;
+                                    g_pause_sel = 4;
                                     pause_frame(mk_input(XEX_PAD_A, 0,
                                                          0, 0, 0));
                                     outfit70 = outfit70 &&
                                                g_overlay == OV_STATS;
                                     pause_frame(mk_input(XEX_PAD_B, 0,
                                                          0, 0, 0));
-                                    g_pause_sel = 9;
+                                    g_pause_sel = 3;
                                     pause_frame(mk_input(XEX_PAD_A, 0,
                                                          0, 0, 0));
                                     outfit70 = outfit70 &&
@@ -43824,7 +45140,7 @@ int main(int, char **) {
                                     save70 &&
                                     strcmp(VERSION, "V1.2.23") == 0 &&
                                     LAN_PROTO_VERSION == 7 &&
-                                    JOB_COUNT == 8 &&
+                                    JOB_COUNT == 10 &&
                                     RACE_COURSE_N == 3;
                                 printf("HOSTCHECK v070 excl=%d "
                                        "terr=%d fx=%d jobs=%d "
@@ -43851,7 +45167,7 @@ int main(int, char **) {
                                 int keep_out71 = g_output_sel;
                                 int keep_fx71 = g_fx_level;
                                 int keep_cap71 = g_tier_cap;
-                                g_tier_cap = 0; // libera 720p
+                                g_tier_cap = TIER_1280; // libera 720p
                                 split_set_enabled(false);
                                 g_sort_on = false;
                                 g_output_sel = 2;
@@ -44345,9 +45661,9 @@ int main(int, char **) {
                                 dump_bmp("host-v090-novidades.bmp");
                                 g_overlay = OV_NONE;
                                 bool menu_ok =
-                                    strcmp(PAUSE_OPTS[4],
+                                    strcmp(PAUSE_OPTS[6],
                                            "NOVIDADES") == 0 &&
-                                    strcmp(PAUSE_OPTS[5],
+                                    strcmp(PAUSE_OPTS[7],
                                            "AJUDA E CONTROLES") == 0;
                                 bool log_clean = true;
                                 for (int i = 0; i < CHANGELOG_N; i++)
@@ -45427,7 +46743,7 @@ int main(int, char **) {
                                               cosf(P.yaw)
                                         : 99.0f;
                                     // v1.2.23 vida na cidade
-                                    bool life_ok = false;
+                                    bool life_ok = true;
                                     {
                                         long long money0 = P.money;
                                         P.money = 50000;
@@ -45435,12 +46751,28 @@ int main(int, char **) {
                                         g_life_kind = 1; g_life_idx = 0;
                                         g_life_sel = 0; life_buy();
                                         bool biz_buy =
-                                            g_biz_level[0] == 1;
-                                        g_biz_cash[0] +=
-                                            biz_income_day(0);
+                                            g_biz_level[0] == 1 &&
+                                            BIZ_N == 4;
+                                        // $5/s, teto $5000,
+                                        // recolher zera e volta
+                                        g_biz_cash[0] = 4990.0f;
+                                        life_update(
+                                            mk_input(0,0,0,0,0),
+                                            10.0f);
+                                        bool biz_cap =
+                                            g_biz_cash[0] == 5000.0f;
+                                        long long m_biz = P.money;
                                         g_life_sel = 1; life_buy();
                                         bool biz_collect =
-                                            g_biz_cash[0] == 0;
+                                            g_biz_cash[0] == 0 &&
+                                            P.money == m_biz + 5000;
+                                        life_update(
+                                            mk_input(0,0,0,0,0),
+                                            2.0f);
+                                        biz_collect = biz_collect &&
+                                            biz_cap &&
+                                            g_biz_cash[0] == 10.0f &&
+                                            biz_rate(0) == 5.0f;
                                         // cassino: aposta sai do bolso
                                         long long m1 = P.money;
                                         casino_slots(50);
@@ -45448,19 +46780,166 @@ int main(int, char **) {
                                             P.money != m1 ||
                                             g_casino_won > 0;
                                         casino_roulette(true);
+                                        // blackjack: total com As
+                                        // flexivel + mao jogavel
+                                        int bj_t1[2] = {1, 13};
+                                        int bj_t2[3] = {1, 6, 10};
+                                        bool bj_totals =
+                                            bj_total(bj_t1, 2) == 21 &&
+                                            bj_total(bj_t2, 3) == 17;
+                                        casino_blackjack_start(100);
+                                        if (g_bj_active) {
+                                            if (bj_total(g_bj_player,
+                                                         g_bj_pn) < 12)
+                                                casino_blackjack_hit();
+                                            if (g_bj_active)
+                                                casino_blackjack_stand();
+                                        }
+                                        bool bj_ok = bj_totals &&
+                                            !g_bj_active &&
+                                            strstr(g_life_result,
+                                                   "BJ VOCE") != NULL;
+                                        // poker: mao completa
+                                        casino_poker_start(100);
+                                        bool pk_ok = g_pk_active;
+                                        if (g_pk_active) {
+                                            g_pk_swap[0] = true;
+                                            casino_poker_finish();
+                                        }
+                                        pk_ok = pk_ok &&
+                                            !g_pk_active &&
+                                            strstr(g_life_result,
+                                                   "POQUER VOCE") !=
+                                                NULL;
+                                        int pk_sf[5] = {9, 10, 11,
+                                                        12, 0};
+                                        int pk_sc;
+                                        pk_ok = pk_ok &&
+                                            pk_eval(pk_sf, pk_sc) ==
+                                                8;
+                                        // roleta de dados
+                                        casino_dice(1);
+                                        bool dice_ok =
+                                            strstr(g_life_result,
+                                                   "DADOS ") != NULL;
+                                        // salao: entra pela porta,
+                                        // RB na mesa abre o jogo
+                                        P.x = CASINO_X;
+                                        P.z = CASINO_Z + 14.5f;
+                                        P.vehicle = -1;
+                                        bool hall_ok =
+                                            life_rb() &&
+                                            g_interior == 11;
+                                        P.x = -4.6f; P.z = -0.9f;
+                                        interior_buy();
+                                        hall_ok = hall_ok &&
+                                            g_casino_game == 1 &&
+                                            g_overlay == OV_LIFE;
+                                        g_overlay = OV_NONE;
+                                        P.x = 4.6f; P.z = -0.9f;
+                                        interior_buy();
+                                        hall_ok = hall_ok &&
+                                            g_casino_game == 2;
+                                        g_overlay = OV_NONE;
+                                        P.x = 0; P.z = 1.6f;
+                                        interior_buy();
+                                        hall_ok = hall_ok &&
+                                            g_casino_game == 4;
+                                        g_overlay = OV_NONE;
+                                        P.x = -6.4f; P.z = 0;
+                                        interior_buy();
+                                        hall_ok = hall_ok &&
+                                            g_casino_game == 3;
+                                        g_overlay = OV_NONE;
+                                        // foto do salao (host)
+                                        P.x = 0; P.z = 4.6f;
+                                        P.y = 0; P.yaw =
+                                            (float)M_PI;
+                                        g_cam_yaw = P.yaw;
+                                        g_cam_pitch = 0.34f;
+                                        update_camera(0);
+                                        draw_scene();
+                                        dump_bmp(
+                                            "host-v1223-cassino.bmp");
+                                        g_interior = 0;
+                                        casino_ok = casino_ok &&
+                                            bj_ok && pk_ok &&
+                                            dice_ok && hall_ok;
                                         // radio: ciclo completo
                                         g_radio_station = 1;
                                         radio_cycle(1);
                                         bool radio_ok =
                                             g_radio_station == 2;
-                                        // sobrevivencia: liga e come
+                                        // sobrevivencia: ondas
+                                        // infinitas, teto de vivos,
+                                        // rival+policial, recompensa
+                                        P.x = WAVE_X; P.z = WAVE_Z;
                                         g_life_kind = 2; g_life_sel = 0;
-                                        life_buy();
-                                        g_surv_fome = 10;
-                                        g_life_sel = 1; life_buy();
-                                        bool surv_ok = g_survival_on &&
-                                            g_surv_fome > 50;
-                                        g_survival_on = false;
+                                        life_buy(); // iniciar
+                                        bool wave_start_ok =
+                                            g_wave_active &&
+                                            g_wave == 1 &&
+                                            g_wave_left ==
+                                                wave_total(1);
+                                        for (int k = 0; k < 20; k++)
+                                            wave_tick(1.2f);
+                                        bool wave_cap_ok =
+                                            wave_alive() == wave_cap() &&
+                                            wave_cap() == 6;
+                                        for (int i = 0;
+                                             i < SYNC_PED_SLOTS; i++)
+                                            if (g_wave_ped[i] &&
+                                                g_peds[i].active)
+                                                kill_ped(g_peds[i],
+                                                         true);
+                                        wave_tick(1.2f); // ultimo nasce
+                                        for (int i = 0;
+                                             i < SYNC_PED_SLOTS; i++)
+                                            if (g_wave_ped[i] &&
+                                                g_peds[i].active)
+                                                kill_ped(g_peds[i],
+                                                         true);
+                                        long long m_wave = P.money;
+                                        int score_wave = g_wave_score;
+                                        wave_tick(0.1f); // fecha onda 1
+                                        bool wave_reward_ok =
+                                            g_wave_break_t > 0 &&
+                                            P.money ==
+                                                m_wave +
+                                                    wave_reward(1) &&
+                                            g_wave_score > score_wave &&
+                                            g_wave_best >= 1;
+                                        wave_tick(6.1f); // onda 2 sozinha
+                                        bool wave_next_ok =
+                                            g_wave_active &&
+                                            g_wave == 2 &&
+                                            g_wave_left ==
+                                                wave_total(2);
+                                        for (int k = 0; k < 6; k++)
+                                            wave_tick(1.2f);
+                                        bool wave_police_ok = false;
+                                        bool wave_rival_ok = false;
+                                        for (int i = 0;
+                                             i < SYNC_PED_SLOTS; i++) {
+                                            if (!g_wave_ped[i] ||
+                                                !g_peds[i].active)
+                                                continue;
+                                            if (g_peds[i].kind ==
+                                                PED_POLICE)
+                                                wave_police_ok = true;
+                                            if (g_peds[i].kind ==
+                                                PED_RIVAL)
+                                                wave_rival_ok = true;
+                                        }
+                                        wave_stop(true); // cancelar
+                                        bool surv_ok = wave_start_ok &&
+                                            wave_cap_ok &&
+                                            wave_reward_ok &&
+                                            wave_next_ok &&
+                                            wave_police_ok &&
+                                            wave_rival_ok &&
+                                            !g_wave_active &&
+                                            wave_alive() == 0;
                                         g_overlay = OV_NONE;
                                         // bicicleta + aviao existem
                                         g_vehicles[SYNC_VEH_SLOTS - 1]
@@ -45479,7 +46958,61 @@ int main(int, char **) {
                                             g_vehicles[bi].type ==
                                                 VT_BIKE &&
                                             g_vehicles[pi].type ==
-                                                VT_PLANE;
+                                                VT_PLANE &&
+                                            AIRCRAFT_N == 8 &&
+                                            AIRCRAFT_MODELS[0].ntri ==
+                                                196 &&
+                                            AIRCRAFT_MODELS[2].ntri ==
+                                                300;
+                                        // trafego aereo periodico
+                                        for (int i = 0; i < 3; i++)
+                                            g_sky[i].active = false;
+                                        g_sky_next_t = 0;
+                                        sky_craft_update(0.1f);
+                                        bool sky_ok = false;
+                                        float sky_x0 = 0;
+                                        for (int i = 0; i < 3; i++)
+                                            if (g_sky[i].active) {
+                                                sky_ok = true;
+                                                sky_x0 = g_sky[i].x;
+                                            }
+                                        sky_craft_update(1.0f);
+                                        sky_ok = sky_ok &&
+                                            g_sky[0].x != sky_x0;
+                                        veh_ok = veh_ok && sky_ok;
+                                        // foto aviao do porto +
+                                        // aeronave no ceu (host)
+                                        if (pi >= 0) {
+                                            g_sky[0].active = true;
+                                            g_sky[0].model = 2;
+                                            g_sky[0].x =
+                                                g_vehicles[pi].x +
+                                                55.0f;
+                                            g_sky[0].y = 42.0f;
+                                            g_sky[0].z =
+                                                g_vehicles[pi].z -
+                                                30.0f;
+                                            g_sky[0].yaw =
+                                                1.5707963f;
+                                            g_sky[0].scale = 3.0f;
+                                            P.x = g_vehicles[pi].x -
+                                                  14.0f;
+                                            P.z = g_vehicles[pi].z +
+                                                  10.0f;
+                                            P.y = 0;
+                                            P.vehicle = -1;
+                                            g_cam_yaw = atan2f(
+                                                g_vehicles[pi].x -
+                                                    P.x,
+                                                g_vehicles[pi].z -
+                                                    P.z);
+                                            g_cam_pitch = 0.30f;
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp(
+                                                "host-v1223-aviao.bmp");
+                                            g_sky[0].active = false;
+                                        }
                                         // voo: acelera e puxa o analogico
                                         bool fly_ok = false;
                                         if (pi >= 0) {
@@ -45497,18 +47030,139 @@ int main(int, char **) {
                                                 g_vehicles[pi].y > 1.0f;
                                             P.vehicle = -1;
                                         }
+                                        // longe anti pop-in +
+                                        // tiers ate 1440p (tier
+                                        // recomendado do Xbox)
+                                        set_tier(TIER_928);
+                                        apply_detail();
+                                        P.y = 0; P.vy = 0;
+                                        bool far_ok =
+                                            g_detail_buildings >=
+                                                185.0f &&
+                                            g_detail_trees >= 95.0f &&
+                                            g_actor_dist >= 195.0f &&
+                                            FOG_FAR >= 205.0f &&
+                                            director_caps(0)
+                                                    .despawn_r >=
+                                                380.0f &&
+                                            TIER_W[TIER_2560] ==
+                                                2560 &&
+                                            TIER_H[TIER_2560] ==
+                                                1440 &&
+                                            TIER_W[TIER_1920] ==
+                                                1920;
+                                        // mede desenho cena central
+                                        // 928x520 (host, nao Xbox)
+                                        int keep_tier = g_tier;
+                                        int keep_cap = g_tier_cap;
+                                        g_tier_cap = TIER_928;
+                                        set_tier(TIER_928);
+                                        clear17();
+                                        spawn_initial_world();
+                                        P.x = 24; P.z = 120;
+                                        P.y = 0; P.vehicle = -1;
+                                        g_cam_yaw = 0;
+                                        g_cam_pitch = 0.32f;
+                                        update_camera(0);
+                                        draw_scene();
+                                        clock_t pt0 = clock();
+                                        for (int k = 0; k < 20; k++)
+                                            draw_scene();
+                                        double far_ms =
+                                            (double)(clock() - pt0) *
+                                            1000.0 / CLOCKS_PER_SEC /
+                                            20.0;
+                                        printf("HOSTCHECK v1223longe "
+                                               "predio=%.0f arv=%.0f "
+                                               "ator=%.0f fog=%.0f "
+                                               "despawn=%.0f "
+                                               "draw928_ms=%.2f %s\n",
+                                               g_detail_buildings,
+                                               g_detail_trees,
+                                               g_actor_dist, FOG_FAR,
+                                               director_caps(0)
+                                                   .despawn_r,
+                                               far_ms,
+                                               far_ok ? "OK"
+                                                      : "FAIL");
+                                        g_tier_cap = keep_cap;
+                                        set_tier(keep_tier);
                                         printf("HOSTCHECK v1223vida "
                                                "biz=%d/%d casino=%d "
-                                               "radio=%d surv=%d "
+                                               "radio=%d surv=%d bj=%d "
                                                "veh=%d fly=%d\n",
                                                biz_buy, biz_collect,
                                                casino_ok, radio_ok,
-                                               surv_ok, veh_ok,
+                                               surv_ok, bj_ok, veh_ok,
                                                fly_ok);
-                                        life_ok = biz_buy &&
+                                        { // v1.2.23 rural/vida/tech
+                                            bool rural_ok =
+                                                in_rural(0, -500) &&
+                                                !in_water(0, -500) &&
+                                                rural_height(0,-432) <
+                                                    0.6f &&
+                                                rural_height(
+                                                    rural_road_x(-650),
+                                                    -650) > 4.0f &&
+                                                rural_height(-140,-740) >
+                                                    30.0f &&
+                                                fabsf(rural_road_x(-700)) >
+                                                    20.0f;
+                                            float gt = g_time;
+                                            g_time = 1.0f;
+                                            bool light_ok =
+                                                !traffic_light_red(0,0,0,1) &&
+                                                traffic_light_red(0,0,1,0);
+                                            g_time = 15.0f;
+                                            light_ok = light_ok &&
+                                                traffic_light_red(0,0,0,1) &&
+                                                !traffic_light_red(0,0,1,0);
+                                            g_time = gt;
+                                            bool jobs_ok =
+                                                JOB_COUNT == 10 &&
+                                                job_start(JOB_PIZZA);
+                                            if (jobs_ok) job_cancel();
+                                            g_stat_occl = 0;
+                                            g_stat_frustum = 0;
+                                            P.x = 24; P.z = 120;
+                                            g_cam_yaw = 0;
+                                            update_camera(0);
+                                            draw_scene();
+                                            bool tech_ok =
+                                                g_stat_frustum > 0;
+                                            printf("HOSTCHECK v1223extra "
+                                                   "rural=%d semaforo=%d "
+                                                   "empregos=%d occl=%d "
+                                                   "frustum=%d pool=%d/%d "
+                                                   "%s\n",
+                                                   rural_ok, light_ok,
+                                                   jobs_ok, g_stat_occl,
+                                                   g_stat_frustum,
+                                                   MAX_PEDS,
+                                                   MAX_VEHICLES,
+                                                   (rural_ok && light_ok &&
+                                                    jobs_ok && tech_ok)
+                                                       ? "OK" : "FAIL");
+                                            if (!(rural_ok && light_ok &&
+                                                  jobs_ok && tech_ok))
+                                                life_ok = false;
+                                            // screenshot rural
+                                            P.x = rural_road_x(-520);
+                                            P.z = -500; P.y =
+                                                rural_height(P.x, P.z);
+                                            P.yaw = 3.14159f;
+                                            g_cam_yaw = 3.14159f;
+                                            g_cam_pitch = 0.22f;
+                                            update_camera(0);
+                                            draw_scene();
+                                            dump_bmp("host-v1223-rural.bmp");
+                                            P.x = 24; P.z = 120; P.y = 0;
+                                        }
+                                        life_ok = life_ok && biz_buy &&
                                             biz_collect && casino_ok &&
                                             radio_ok && surv_ok &&
-                                            veh_ok && fly_ok;
+                                            veh_ok && fly_ok &&
+                                            far_ok;
                                         P.money = money0;
                                         save_game();
                                     }
