@@ -90,7 +90,7 @@ echo "== clang: $("$CLANG" --version | head -1)"
 
 # ------------------------------------------------------------- LAN source
 LAN_SRC="$ROOT/src/lan_net.cpp"
-APK_NAME="FreeCity-1.2.28.apk"
+APK_NAME="FreeCity-1.2.29.apk"
 if [ ! -f "$LAN_SRC" ]; then
     if [ "${ALLOW_LAN_STUB:-0}" = "1" ]; then
         echo "!! src/lan_net.cpp missing: building with /tmp stub (NOT final)"

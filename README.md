@@ -58,6 +58,20 @@ da Microsoft). É um título homebrew: **só roda em console desbloqueado
 > package). Protocolo v7 intacto.
 > Pacote `free-city-v1.0-xbox.zip` + `FreeCity-1.0.apk`.
 > Rollback: v0.9.1.
+## Novidades v1.2.29
+
+Gráficos novos em **OPÇÕES > GRÁFICOS** (Desligado/Leve/Completo, padrão Leve): procedural noise, normal mapping e roughness aproximados, ambient occlusion, sombras direcionais suaves, subsurface scattering aproximado, reflexo planar e caustics na água, fresnel rim light, neblina volumétrica, emissive bloom e ACES filmic tone mapping. Como o renderer é por software (sem shaders/GPU no Xbox 360/Android), várias técnicas são aproximações por cor e profundidade; sob carga, bloom/caustics cedem sozinhos para manter o FPS.
+
+Visual sem mudar gameplay: luz direcional com sombras suaves, ambiente azul do entardecer, lanterna quente do jogador, névoa leve entre árvores, chão procedural com pedras, galhos e poças com reflexo, vegetação em camadas (grama, arbustos e pinheiros balançando com o vento), paleta low-poly verde/azul/roxo, céu com vinheta, bloom e correção de cor.
+
+Textura do chão: **Poly Haven — forest_ground_04** (diffuse/normal/roughness, CC0), reduzida e quantizada para o Xbox 360: https://polyhaven.com/a/forest_ground_04
+
+Logo, ícone e arte da capa: Balbino.
+
+### Screenshots v1.2.29
+
+![Antes/depois dos gráficos — captura do host (PC)](screenshots/v1.2.29-graficos-antes-depois-host.svg)
+
 ## Novidades v1.2.28
 
 ### Screenshots v1.2.28
